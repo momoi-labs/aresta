@@ -317,17 +317,24 @@ if not settings.traffic_lights_enabled or package.loaded["hypr.titlebars"] then
 end
 
 local BUTTON_POSITION = settings.traffic_lights_position == "right" and "right" or "left"
+local BAR_HEIGHT = 30
+
+local function button_inset(bar_height)
+  return (bar_height - BUTTON_SIZE + 1) // 2
+end
 
 local config = hl.config
 hl.config = function(values)
   local bars = values and values.plugin and values.plugin.hyprbars
   if bars then
+    local inset = button_inset(bars.bar_height or BAR_HEIGHT)
     bars.bar_buttons_alignment = BUTTON_POSITION
     bars.bar_text_align = settings.title_align
     bars.button_rounding = BUTTON_SIZE // 2
     bars.icon_on_hover = settings.traffic_light_icons_on_hover
     bars.inactive_button_color = settings.traffic_lights_grey_inactive and "rgba(8e8e9399)" or "rgba(00000000)"
-    bars.bar_button_padding = 8
+    bars.bar_padding = inset
+    bars.bar_button_padding = inset + (hl.get_config("general.border_size") or 0)
     if settings.title_bars_always then
       bars.workspace_tag = ""
     end
@@ -425,7 +432,7 @@ if settings.title_bars_always and titlebars_installed() then
         hyprbars = {
           enabled = true,
           workspace_tag = "",
-          bar_height = 30,
+          bar_height = BAR_HEIGHT,
           bar_color = colors.titlebar,
           col = { text = colors.foreground },
           bar_text_font = "monospace",
@@ -435,8 +442,6 @@ if settings.title_bars_always and titlebars_installed() then
           bar_buttons_alignment = "right",
           bar_part_of_window = true,
           bar_precedence_over_border = true,
-          bar_padding = 10,
-          bar_button_padding = 8,
           button_rounding = 0,
           icon_on_hover = false,
           inactive_button_color = colors.titlebar,

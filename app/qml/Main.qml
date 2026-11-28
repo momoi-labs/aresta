@@ -1371,6 +1371,8 @@ Window {
       readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
+      readonly property real lightInset: Math.round((30 - lightSize) / 2)
+      readonly property real lightGap: lightInset + borderSize
       readonly property bool dark: store.appearanceDark
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
       readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
@@ -1445,7 +1447,7 @@ Window {
             id: frame
             required property var modelData
             readonly property bool focused: modelData.focused
-            readonly property real lightsWidth: 3 * bars.lightSize + 2 * 8
+            readonly property real lightsWidth: 3 * bars.lightSize + 2 * bars.lightGap
             readonly property real omarchyWidth: 3 * 20 + 2 * 8
             readonly property real edge: bars.borderSize / 2
             readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
@@ -1533,9 +1535,11 @@ Window {
             Text {
               readonly property bool centered: bars.aresta && bars.align === "center"
               readonly property bool rightAligned: bars.aresta && bars.align === "right"
-              x: !bars.aresta ? 10 : centered ? (parent.width - width) / 2 : bars.buttonsRight ? 10 : 26 + frame.lightsWidth
+              x: !bars.aresta ? 10 : centered ? (parent.width - width) / 2
+                : bars.buttonsRight ? bars.lightInset : bars.lightInset + 2 * bars.lightGap + frame.lightsWidth
               width: !bars.aresta ? parent.width - 36 - frame.omarchyWidth
-                : centered ? parent.width - 52 - 2 * frame.lightsWidth : parent.width - 36 - frame.lightsWidth
+                : centered ? parent.width - 2 * bars.lightInset - 4 * bars.lightGap - 2 * frame.lightsWidth
+                : parent.width - 2 * bars.lightInset - 2 * bars.lightGap - frame.lightsWidth
               height: 30
               verticalAlignment: Text.AlignVCenter
               horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
@@ -1549,9 +1553,9 @@ Window {
             Row {
               id: lights
               visible: bars.aresta
-              x: bars.buttonsRight ? parent.width - width - 10 : 10
-              y: (30 - bars.lightSize) / 2
-              spacing: 8
+              x: bars.buttonsRight ? parent.width - width - bars.lightInset : bars.lightInset
+              y: bars.lightInset
+              spacing: bars.lightGap
 
               HoverHandler { id: lightsHover }
 
