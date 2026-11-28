@@ -1372,8 +1372,8 @@ Window {
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
-      readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 55
-      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 18
+      readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
+      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 0
       readonly property var themeColors: {
         var map = {}
         var list = store.themePalette(store.themeName)
@@ -1452,7 +1452,7 @@ Window {
                 : bars.themeColors.hyprland_inactive_border || "#aa595959")
               : Qt.rgba(1, 1, 1, store.number(focused ? "border_active_opacity" : "border_inactive_opacity") / 100)
             readonly property real shadowStrength: (store.revision >= 0
-              ? store.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 24 : 15) / 100
+              ? store.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13) / 100
             readonly property var shadowRings: {
               var rings = []
               var covered = 0
