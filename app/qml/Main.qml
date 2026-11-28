@@ -1371,8 +1371,17 @@ Window {
       readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
-      readonly property real lightInset: Math.round((30 - lightSize) / 2)
+      readonly property real barHeight: 30
+      readonly property real radius: rounding * roundingPower / 2
+      readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
       readonly property real lightGap: lightInset + borderSize
+      readonly property real sideInset: {
+        var outer = radius + borderSize
+        var row = borderSize + lightInset + lightSize / 2
+        if (row >= outer)
+          return lightInset
+        return lightInset + Math.round(outer - outer * Math.pow(1 - Math.pow((outer - row) / outer, roundingPower), 1 / roundingPower))
+      }
       readonly property bool dark: store.appearanceDark
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
       readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
@@ -1469,9 +1478,9 @@ Window {
               }
               return rings
             }
-            x: desk.width * modelData.x
+            x: Math.round(desk.width * modelData.x)
             y: modelData.y
-            width: desk.width * modelData.width
+            width: Math.round(desk.width * modelData.width)
             height: modelData.height
 
             Item {
@@ -1491,7 +1500,7 @@ Window {
                   id: ring
                   required property var modelData
                   readonly property real inset: bars.shadowRange - modelData.reach
-                  readonly property real corner: bars.rounding + modelData.reach
+                  readonly property real corner: bars.radius + modelData.reach
                   preferredRendererType: Shape.CurveRenderer
 
                   ShapePath {
@@ -1512,13 +1521,13 @@ Window {
               ShapePath {
                 strokeColor: "transparent"
                 fillColor: bars.barColor
-                PathSvg { path: bars.outline(0, 0, frame.width, frame.height, [bars.rounding, bars.rounding, bars.rounding, bars.rounding]) }
+                PathSvg { path: bars.outline(0, 0, frame.width, frame.height, [bars.radius, bars.radius, bars.radius, bars.radius]) }
               }
 
               ShapePath {
                 strokeColor: "transparent"
                 fillColor: bars.background
-                PathSvg { path: bars.outline(0, 30, frame.width, frame.height, [0, 0, bars.rounding, bars.rounding]) }
+                PathSvg { path: bars.outline(0, bars.barHeight, frame.width, frame.height, [0, 0, bars.radius, bars.radius]) }
               }
 
               ShapePath {
@@ -1527,7 +1536,7 @@ Window {
                 fillColor: "transparent"
                 PathSvg {
                   path: bars.outline(-frame.edge, -frame.edge, frame.width + frame.edge, frame.height + frame.edge,
-                    [bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge])
+                    [bars.radius + frame.edge, bars.radius + frame.edge, bars.radius + frame.edge, bars.radius + frame.edge])
                 }
               }
             }
@@ -1536,11 +1545,11 @@ Window {
               readonly property bool centered: bars.aresta && bars.align === "center"
               readonly property bool rightAligned: bars.aresta && bars.align === "right"
               x: !bars.aresta ? 10 : centered ? (parent.width - width) / 2
-                : bars.buttonsRight ? bars.lightInset : bars.lightInset + 2 * bars.lightGap + frame.lightsWidth
+                : bars.buttonsRight ? bars.sideInset : bars.sideInset + 2 * bars.lightGap + frame.lightsWidth
               width: !bars.aresta ? parent.width - 36 - frame.omarchyWidth
-                : centered ? parent.width - 2 * bars.lightInset - 4 * bars.lightGap - 2 * frame.lightsWidth
-                : parent.width - 2 * bars.lightInset - 2 * bars.lightGap - frame.lightsWidth
-              height: 30
+                : centered ? parent.width - 2 * bars.sideInset - 4 * bars.lightGap - 2 * frame.lightsWidth
+                : parent.width - 2 * bars.sideInset - 2 * bars.lightGap - frame.lightsWidth
+              height: bars.barHeight
               verticalAlignment: Text.AlignVCenter
               horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
               elide: Text.ElideRight
@@ -1553,7 +1562,7 @@ Window {
             Row {
               id: lights
               visible: bars.aresta
-              x: bars.buttonsRight ? parent.width - width - bars.lightInset : bars.lightInset
+              x: bars.buttonsRight ? parent.width - width - bars.sideInset : bars.sideInset
               y: bars.lightInset
               spacing: bars.lightGap
 
