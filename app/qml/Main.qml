@@ -1393,7 +1393,7 @@ Window {
         { icon: "−", color: "#febc2e" },
         { icon: "□", color: "#28c840" }
       ]
-      implicitHeight: 254
+      implicitHeight: 280
 
       function outline(left, top, right, bottom, radii) {
         var path = ""
@@ -1418,7 +1418,7 @@ Window {
         x: 12
         y: 12
         width: parent.width - 24
-        height: 230
+        height: 256
         radius: 10
         color: look.controlSoft
         border.width: 1
@@ -1437,8 +1437,8 @@ Window {
 
         Repeater {
           model: [
-            { focused: false, title: qsTr("Files"), x: 0.06, y: 16, width: 0.5, height: 120 },
-            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 46, width: 0.54, height: 120 }
+            { focused: false, title: qsTr("Files"), x: 0.06, y: 10, width: 0.5, height: 100 },
+            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 42, width: 0.54, height: 96 }
           ]
 
           Item {
