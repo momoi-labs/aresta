@@ -24,7 +24,7 @@ Item {
   readonly property string position: "top"
   readonly property bool vertical: false
   readonly property var settings: {
-    var values = { bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_width: 38, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
+    var values = { bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -440,9 +440,11 @@ Item {
 
     property real itemScale: 1
     property real cellWidth: 0
+    property bool trim: false
     readonly property bool tucked: root.controlCenter && !!root.controlCenterIcons[moduleName] && !root.settings[root.controlCenterIcons[moduleName]]
     readonly property bool alignRight: tucked && root.settings.panels_align_right
     readonly property real scaledWidth: activeItem ? activeItem.implicitWidth * itemScale : 0
+    readonly property bool trimmed: trim && !tucked && !!activeItem && activeItem.implicitWidth === Style.bar.iconSlot
     property var labelButton: null
     property var revealApi: null
     property bool peeking: false
@@ -453,7 +455,8 @@ Item {
 
     opacity: tucked ? 0 : 1
     enabled: !tucked
-    implicitWidth: !tucked && activeItem && activeItem.visible ? Math.max(cellWidth, Math.ceil(scaledWidth)) : 0
+    implicitWidth: !tucked && activeItem && activeItem.visible ? Math.max(cellWidth, Math.ceil(trimmed ? Style.bar.iconCanvas * itemScale : scaledWidth)) : 0
+    clip: trimmed
     implicitHeight: root.barSize
 
     function inject() {
@@ -628,7 +631,8 @@ Item {
               entry: root.statusEntries.entries[modelData] || ({ id: "" })
               peeking: barHover.peeking
               itemScale: root.settings.status_icon_scale / 100
-              cellWidth: root.settings.status_item_width
+              cellWidth: root.settings.status_item_space
+              trim: true
             }
           }
 
@@ -636,7 +640,7 @@ Item {
             visible: root.controlCenter
             entry: root.controlCenter ? root.controlCenterEntry : ({ id: "" })
             itemScale: root.settings.status_icon_scale / 100
-            cellWidth: root.settings.status_item_width
+            cellWidth: Math.max(38, root.settings.status_item_space)
           }
 
           WidgetSlot {

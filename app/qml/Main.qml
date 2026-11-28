@@ -312,7 +312,7 @@ Window {
       { title: qsTr("Menu Bar"), requires: { plugin: barPlugin }, warning: qsTr("These options need the Aresta menu bar. Turn on \"Use the Aresta menu bar\" in Menu Bar."), rows: [
         { type: "stepper", key: "bar_height", label: qsTr("Menu bar height"), min: 20, max: 48, unit: "px" },
         { type: "slider", key: "status_icon_scale", label: qsTr("Status icon size"), min: 100, max: 150, step: 5, unit: "%" },
-        { type: "stepper", key: "status_item_width", label: qsTr("Space per status item"), min: 20, max: 60, unit: "px" }
+        { type: "stepper", key: "status_item_space", label: qsTr("Space per status item"), min: 20, max: 60, unit: "px" }
       ] }
     ] }
   ]
