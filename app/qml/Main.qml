@@ -1437,8 +1437,8 @@ Window {
 
         Repeater {
           model: [
-            { focused: false, title: qsTr("Files"), x: 0.06, y: 22, width: 0.5, height: 140 },
-            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 66, width: 0.54, height: 144 }
+            { focused: false, title: qsTr("Files"), x: 0.06, y: 16, width: 0.5, height: 120 },
+            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 46, width: 0.54, height: 120 }
           ]
 
           Item {
@@ -1449,7 +1449,8 @@ Window {
             readonly property real omarchyWidth: 3 * 20 + 2 * 8
             readonly property real edge: bars.borderSize / 2
             readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
-              ? (focused ? bars.themeColors.hyprland_active_border || look.foreground : "#aa595959")
+              ? (focused ? bars.themeColors.hyprland_active_border || bars.themeColors.accent || look.foreground
+                : bars.themeColors.hyprland_inactive_border || "#aa595959")
               : Qt.rgba(1, 1, 1, store.number(focused ? "border_active_opacity" : "border_inactive_opacity") / 100)
             x: desk.width * modelData.x
             y: modelData.y
