@@ -17,9 +17,9 @@ Rectangle {
     switcher: { color: "#8e8e93", stroke: "M4.6 4.6 H11.4 Q14.2 4.6 14.2 8 Q14.2 11.4 11.4 11.4 H4.6 Q1.8 11.4 1.8 8 Q1.8 4.6 4.6 4.6 Z", fill: "M4.2 7 H6 V9 H4.2 Z M7.1 7 H8.9 V9 H7.1 Z M10 7 H11.8 V9 H10 Z" },
     keyboard: { color: "#8e8e93", stroke: "M3.8 4 H12.2 Q14.2 4 14.2 6 V10 Q14.2 12 12.2 12 H3.8 Q1.8 12 1.8 10 V6 Q1.8 4 3.8 4 Z M4.5 6.8 H4.6 M7 6.8 H7.1 M9.5 6.8 H9.6 M11.8 6.8 H11.9 M5 9.6 H11", fill: "" },
     search: { color: "#8e8e93", stroke: "M7 3 A4 4 0 1 1 7 11 A4 4 0 1 1 7 3 M9.9 9.9 L13 13", fill: "" },
-    aresta: { color: "#0a7aff", stroke: "M6.6 3 H9.4 Q13 3 13 6.6 V9.4 Q13 13 9.4 13 H6.6 Q3 13 3 9.4 V6.6 Q3 3 6.6 3 Z M6 8 H10 M8 6 V10", fill: "" }
+    windows: { color: "#0a7aff", stroke: "M4.6 10 H4 Q2.5 10 2.5 8.5 V4.5 Q2.5 3 4 3 H9.5 Q11 3 11 4.5 V5.2 M6.5 6.5 H12 Q13.5 6.5 13.5 8 V11.5 Q13.5 13 12 13 H6.5 Q5 13 5 11.5 V8 Q5 6.5 6.5 6.5 Z", fill: "M6.5 6.5 H12 Q13.5 6.5 13.5 8 V8.7 H5 V8 Q5 6.5 6.5 6.5 Z" }
   })
-  readonly property var shape: shapes[kind] || shapes.aresta
+  readonly property var shape: shapes[kind] || shapes.windows
 
   width: size
   height: size

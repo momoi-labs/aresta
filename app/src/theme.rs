@@ -53,11 +53,57 @@ fn is_hex(value: &str) -> bool {
     value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
+fn hypr_color(spec: &str, values: &[(String, String)]) -> Option<String> {
+    let token = spec
+        .split_whitespace()
+        .find(|part| !part.ends_with("deg"))?;
+    let color = values
+        .iter()
+        .find(|(key, _)| key == token)
+        .map_or(token, |(_, value)| value.as_str());
+    if is_hex(color) {
+        return Some(color.to_string());
+    }
+    let inner = color
+        .strip_prefix("rgba(")
+        .or_else(|| color.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+    if let [red, green, blue, rest @ ..] = parts.as_slice() {
+        let alpha = rest
+            .first()
+            .map_or(Some(1.0), |text| text.parse::<f64>().ok())?;
+        let channel = |text: &str| text.parse::<u8>().ok();
+        return Some(format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+            channel(red)?,
+            channel(green)?,
+            channel(blue)?
+        ));
+    }
+    if !inner.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    match inner.len() {
+        6 => Some(format!("#{inner}")),
+        8 => Some(format!("#{}{}", &inner[6..], &inner[..6])),
+        _ => None,
+    }
+}
+
 pub fn palette(directory: &Path) -> Vec<(String, String)> {
-    values(directory)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(_, value)| is_hex(value))
+    let values = values(directory).unwrap_or_default();
+    values
+        .iter()
+        .filter_map(|(key, value)| {
+            let color = if key.starts_with("hyprland_") {
+                hypr_color(value, &values)?
+            } else {
+                is_hex(value).then(|| value.clone())?
+            };
+            Some((key.clone(), color))
+        })
         .collect()
 }
 
@@ -278,6 +324,33 @@ mod tests {
         };
         switch_in(&home, slug, command, prepare).unwrap();
         (prepared, home.join("set").exists())
+    }
+
+    #[test]
+    fn the_palette_reads_hyprland_border_colors() {
+        let directory = scratch("borders");
+        fs::write(
+            directory.join("colors.toml"),
+            "cyan = \"#8be9fd\"\nnote = \"plain\"\nhyprland_active_border = \"cyan blue 45deg\"\nhyprland_inactive_border = \"rgba(68,71,90,0.8)\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            palette(&directory),
+            [
+                ("cyan".to_string(), "#8be9fd".to_string()),
+                ("hyprland_active_border".to_string(), "#8be9fd".to_string()),
+                (
+                    "hyprland_inactive_border".to_string(),
+                    "#cc44475a".to_string()
+                ),
+            ]
+        );
+        assert_eq!(
+            hypr_color("rgba(584e51aa)", &[]).as_deref(),
+            Some("#aa584e51")
+        );
+        assert_eq!(hypr_color("rgb(1e1e1e)", &[]).as_deref(), Some("#1e1e1e"));
+        assert_eq!(hypr_color("45deg", &[]), None);
     }
 
     #[test]
