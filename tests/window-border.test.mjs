@@ -52,29 +52,29 @@ function load(colors, settings = "") {
 test("a light theme gets a faint black line", () => {
   assert.deepEqual(load('mode = "light"\nbackground = "#f6f6f6"\n'), {
     size: "1",
-    active: "rgba(00000054)",
-    inactive: "rgba(00000054)",
+    active: "rgba(0000000d)",
+    inactive: "rgba(0000000d)",
   })
 })
 
 test("a dark theme gets a strong black line", () => {
   assert.deepEqual(load('mode = "dark"\nbackground = "#1e1e1e"\n'), {
     size: "1",
-    active: "rgba(000000db)",
-    inactive: "rgba(000000db)",
+    active: "rgba(00000026)",
+    inactive: "rgba(00000026)",
   })
 })
 
 test("a theme without a mode follows its background", () => {
-  assert.equal(load('background = "#fafafa"\n').active, "rgba(00000054)")
-  assert.equal(load('background = "#1a1b26"\n').active, "rgba(000000db)")
-  assert.equal(load("").active, "rgba(000000db)")
+  assert.equal(load('background = "#fafafa"\n').active, "rgba(0000000d)")
+  assert.equal(load('background = "#1a1b26"\n').active, "rgba(00000026)")
+  assert.equal(load("").active, "rgba(00000026)")
 })
 
 test("the theme reader agrees with the settings app on odd lines", () => {
-  assert.equal(load('mode = "light" # note\nbackground = "#1e1e1e"\n').active, "rgba(000000db)")
-  assert.equal(load("mode = light\nbackground = #1e1e1e\n").active, "rgba(00000054)")
-  assert.equal(load('background = "#ffffff" # note\n').active, "rgba(000000db)")
+  assert.equal(load('mode = "light" # note\nbackground = "#1e1e1e"\n').active, "rgba(00000026)")
+  assert.equal(load("mode = light\nbackground = #1e1e1e\n").active, "rgba(0000000d)")
+  assert.equal(load('background = "#ffffff" # note\n').active, "rgba(00000026)")
 })
 
 test("the stored opacity of each appearance sets its line", () => {
