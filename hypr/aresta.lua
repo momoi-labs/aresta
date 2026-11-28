@@ -80,18 +80,21 @@ end
 local BUTTON_SIZE = math.floor(settings.traffic_light_size)
 
 local function theme_is_dark()
-  local mode, background
+  local values = {}
   local file = io.open(os.getenv("HOME") .. "/.local/state/omarchy/current/theme/colors.toml", "r")
   if file then
     for line in file:lines() do
-      mode = mode or line:match('^%s*mode%s*=%s*"(%a+)"')
-      background = background or line:match('^%s*background%s*=%s*"#(%x%x%x%x%x%x)"')
+      local key, value = line:match("^%s*(.-)%s*=%s*(.-)%s*$")
+      if key and values[key] == nil then
+        values[key] = value:match('^"*(.-)"*$')
+      end
     end
     file:close()
   end
-  if mode == "dark" or mode == "light" then
-    return mode == "dark"
+  if values.mode == "dark" or values.mode == "light" then
+    return values.mode == "dark"
   end
+  local background = (values.background or ""):match("^#(%x%x%x%x%x%x)$")
   if not background then
     return true
   end

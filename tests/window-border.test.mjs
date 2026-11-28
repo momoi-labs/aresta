@@ -82,6 +82,12 @@ test("a theme without a mode follows its background", () => {
   assert.equal(load("").active, "rgba(000000db)")
 })
 
+test("the theme reader agrees with the settings app on odd lines", () => {
+  assert.equal(load('mode = "light" # note\nbackground = "#1e1e1e"\n').active, "rgba(000000db)")
+  assert.equal(load("mode = light\nbackground = #1e1e1e\n").active, "rgba(00000054)")
+  assert.equal(load('background = "#ffffff" # note\n').active, "rgba(000000db)")
+})
+
 test("the rim setting turns the rim off on a dark theme", () => {
   assert.deepEqual(load('mode = "dark"\n', "border_rim_enabled = false\n"), {
     size: "1",

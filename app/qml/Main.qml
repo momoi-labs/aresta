@@ -1535,7 +1535,12 @@ Window {
                 strokeColor: bars.rim ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
                 strokeWidth: 1
                 fillColor: "transparent"
-                PathSvg { path: bars.outline(0.5, 30.5, frame.width - 0.5, frame.height - 0.5, [0, 0, bars.rounding - 0.5, bars.rounding - 0.5]) }
+                PathSvg {
+                  path: "M" + bars.rounding + " 30.5 H" + (frame.width - bars.rounding)
+                    + " M" + bars.rounding + " " + (frame.height - 0.5) + " H" + (frame.width - bars.rounding)
+                    + " M0.5 " + (30 + bars.rounding) + " V" + (frame.height - bars.rounding)
+                    + " M" + (frame.width - 0.5) + " " + (30 + bars.rounding) + " V" + (frame.height - bars.rounding)
+                }
               }
             }
 
