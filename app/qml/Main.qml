@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Effects
 import QtQuick.Shapes
 import QtQuick.Window
 import Aresta as App
@@ -172,7 +173,6 @@ Window {
         { type: "theme", key: "light_theme", dark: false, label: qsTr("Light theme") },
         { type: "theme", key: "dark_theme", dark: true, label: qsTr("Dark theme") }
       ], note: qsTr("Each list shows only themes of its mode. \"Aresta Light\" and \"Aresta Dark\" are the defaults.") },
-      { title: qsTr("Windows"), rows: [{ type: "toggle", key: "shadow_enabled", label: qsTr("Show window shadows") }] },
       { title: qsTr("Panels"), rows: [
         { type: "toggle", key: "panels_translucent", label: qsTr("Translucent panels"), hint: qsTr("Translucent background for Control Center, Aresta Search and the app switcher") },
         { type: "slider", key: "panels_opacity", requires: "panels_translucent", label: qsTr("Panel background opacity"), min: 30, max: 100, step: 5, unit: "%" },
@@ -199,6 +199,11 @@ Window {
       ], note: qsTr("Desktops are the Hyprland workspaces of this monitor. In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.") },
       { requires: { plugin: barPlugin }, rows: [
         { type: "slider", key: "bar_opacity", label: qsTr("Menu bar background opacity"), hint: qsTr("Uses your theme background color"), min: 0, max: 100, step: 5, unit: "%" }
+      ] },
+      { title: qsTr("Size"), requires: { plugin: barPlugin }, rows: [
+        { type: "stepper", key: "bar_height", label: qsTr("Menu bar height"), min: 20, max: 48, unit: "px" },
+        { type: "slider", key: "status_icon_scale", label: qsTr("Status icon size"), min: 100, max: 150, step: 5, unit: "%" },
+        { type: "stepper", key: "status_item_space", label: qsTr("Space per status item"), min: 20, max: 60, unit: "px" }
       ] },
       { title: qsTr("Clock"), requires: { plugin: barPlugin }, rows: [
         { type: "text", key: "clock_format", label: qsTr("Clock format"), hint: qsTr("Qt date format, like ddd d MMM  HH:mm") }
@@ -240,6 +245,29 @@ Window {
         { type: "toggle", key: "traffic_light_icons_on_hover", requires: "traffic_lights_enabled", label: qsTr("Show icons in traffic lights on hover") },
         { type: "select", key: "title_align", requires: "traffic_lights_enabled", label: qsTr("Window title alignment"), options: titleAlignOptions },
         { type: "stepper", key: "traffic_light_size", requires: "traffic_lights_enabled", label: qsTr("Traffic light size"), min: 8, max: 24, unit: "px" }
+      ] }
+    ] },
+    { id: "windows", name: qsTr("Windows"), block: 1, groups: [
+      { rows: [
+        { type: "titlebars", label: qsTr("Window preview") }
+      ] },
+      { title: qsTr("Window Corners"), rows: [
+        { type: "toggle", key: "corners_enabled", label: qsTr("Rounded corners"), hint: qsTr("Off brings back Omarchy's square corners") },
+        { type: "slider", key: "window_rounding", requires: "corners_enabled", label: qsTr("Window corner radius"), min: 0, max: 24, step: 1, unit: "px" },
+        { type: "slider", key: "window_rounding_power", requires: "corners_enabled", label: qsTr("Window corner shape"), hint: qsTr("2 is a circle arc, 4 is a squircle"), min: 2, max: 5, step: 0.1 }
+      ] },
+      { title: qsTr("Window Border"), rows: [
+        { type: "toggle", key: "border_enabled", label: qsTr("Thin neutral border"), hint: qsTr("Off brings back Omarchy's colored border") },
+        { type: "stepper", key: "border_size", requires: "border_enabled", label: qsTr("Window border width"), min: 0, max: 8, unit: "px" },
+        { type: "slider", key: "border_active_opacity", requires: "border_enabled", label: qsTr("Border opacity, focused window"), min: 0, max: 100, step: 5, unit: "%" },
+        { type: "slider", key: "border_inactive_opacity", requires: "border_enabled", label: qsTr("Border opacity, unfocused window"), min: 0, max: 100, step: 5, unit: "%" }
+      ] },
+      { title: qsTr("Window Shadow"), rows: [
+        { type: "toggle", key: "shadow_enabled", label: qsTr("Show window shadows") },
+        { type: "slider", key: "shadow_range", requires: "shadow_enabled", label: qsTr("Shadow size"), min: 0, max: 60, step: 1, unit: "px" },
+        { type: "stepper", key: "shadow_offset", requires: "shadow_enabled", label: qsTr("Shadow vertical offset"), min: 0, max: 40, unit: "px" },
+        { type: "slider", key: "shadow_active_opacity", requires: "shadow_enabled", label: qsTr("Shadow strength, focused window"), min: 0, max: 100, step: 1, unit: "%" },
+        { type: "slider", key: "shadow_inactive_opacity", requires: "shadow_enabled", label: qsTr("Shadow strength, unfocused window"), min: 0, max: 100, step: 1, unit: "%" }
       ] }
     ] },
     { id: "controlcenter", name: qsTr("Control Center"), block: 1, groups: [
@@ -289,30 +317,6 @@ Window {
         { type: "toggle", key: "quake_enabled", label: qsTr("Use Aresta Quake console keys"), hint: qsTr("Off brings back Omarchy's Super+Shift+`. Super+` toggles the console while Cycle windows is off.") },
         { type: "shortcut", key: "shortcut_quake_toggle", label: qsTr("Toggle Quake console") },
         { type: "shortcut", key: "shortcut_quake_move", label: qsTr("Move window to Quake console") }
-      ] }
-    ] },
-    { id: "aresta", name: qsTr("Aresta"), block: 2, lead: qsTr("Options for window corners, the border, the shadow and the bar size."), groups: [
-      { title: qsTr("Window Corners"), rows: [
-        { type: "toggle", key: "corners_enabled", label: qsTr("Rounded corners"), hint: qsTr("Off brings back Omarchy's square corners") },
-        { type: "slider", key: "window_rounding", label: qsTr("Window corner radius"), min: 0, max: 24, step: 1, unit: "px" },
-        { type: "slider", key: "window_rounding_power", label: qsTr("Window corner shape"), hint: qsTr("2 is a circle arc, 4 is a squircle"), min: 2, max: 5, step: 0.1 }
-      ] },
-      { title: qsTr("Window Border"), rows: [
-        { type: "toggle", key: "border_enabled", label: qsTr("Thin neutral border"), hint: qsTr("Off brings back Omarchy's colored border") },
-        { type: "stepper", key: "border_size", label: qsTr("Window border width"), min: 0, max: 8, unit: "px" },
-        { type: "slider", key: "border_active_opacity", label: qsTr("Border opacity, focused window"), min: 0, max: 100, step: 5, unit: "%" },
-        { type: "slider", key: "border_inactive_opacity", label: qsTr("Border opacity, unfocused window"), min: 0, max: 100, step: 5, unit: "%" }
-      ] },
-      { title: qsTr("Window Shadow"), rows: [
-        { type: "slider", key: "shadow_range", label: qsTr("Shadow size"), min: 0, max: 60, step: 1, unit: "px" },
-        { type: "stepper", key: "shadow_offset", label: qsTr("Shadow vertical offset"), min: 0, max: 40, unit: "px" },
-        { type: "slider", key: "shadow_active_opacity", label: qsTr("Shadow strength, focused window"), min: 0, max: 100, step: 1, unit: "%" },
-        { type: "slider", key: "shadow_inactive_opacity", label: qsTr("Shadow strength, unfocused window"), min: 0, max: 100, step: 1, unit: "%" }
-      ] },
-      { title: qsTr("Menu Bar"), requires: { plugin: barPlugin }, warning: qsTr("These options need the Aresta menu bar. Turn on \"Use the Aresta menu bar\" in Menu Bar."), rows: [
-        { type: "stepper", key: "bar_height", label: qsTr("Menu bar height"), min: 20, max: 48, unit: "px" },
-        { type: "slider", key: "status_icon_scale", label: qsTr("Status icon size"), min: 100, max: 150, step: 5, unit: "%" },
-        { type: "stepper", key: "status_item_space", label: qsTr("Space per status item"), min: 20, max: 60, unit: "px" }
       ] }
     ] }
   ]
@@ -678,15 +682,6 @@ Window {
         width: Math.min(content.width, 720)
         spacing: 20
         topPadding: 2
-
-        Text {
-          visible: !!window.currentSection.lead
-          leftPadding: 10
-          text: window.currentSection.lead || ""
-          color: look.textSecondary
-          font.family: look.fontFamily
-          font.pixelSize: 12
-        }
 
         Repeater {
           model: window.currentSection.groups
@@ -1373,6 +1368,13 @@ Window {
       readonly property string align: store.revision >= 0 ? store.text("title_align") : "center"
       readonly property bool buttonsRight: store.revision >= 0 && store.text("traffic_lights_position") === "right"
       readonly property real lightSize: store.revision >= 0 ? Math.floor(store.number("traffic_light_size")) : 14
+      readonly property real rounding: store.revision >= 0 && store.flag("corners_enabled") ? Math.floor(store.number("window_rounding")) : 0
+      readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
+      readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
+      readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
+      readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
+      readonly property real shadowRange: store.revision >= 0 ? Math.floor(store.number("shadow_range")) : 28
+      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 8
       readonly property var themeColors: {
         var map = {}
         var list = store.themePalette(store.themeName)
@@ -1392,6 +1394,24 @@ Window {
         { icon: "□", color: "#28c840" }
       ]
       implicitHeight: 254
+
+      function outline(left, top, right, bottom, radii) {
+        var path = ""
+        for (var corner = 0; corner < 4; corner++) {
+          var radius = Math.max(0, Math.min(radii[corner], (right - left) / 2, (bottom - top) / 2))
+          for (var step = 0; step <= 16; step++) {
+            var angle = (180 + corner * 90 + step * 5.625) * Math.PI / 180
+            var across = Math.cos(angle)
+            var down = Math.sin(angle)
+            var x = (corner === 0 || corner === 3 ? left + radius : right - radius)
+              + radius * Math.sign(across) * Math.pow(Math.abs(across), 2 / roundingPower)
+            var y = (corner < 2 ? top + radius : bottom - radius)
+              + radius * Math.sign(down) * Math.pow(Math.abs(down), 2 / roundingPower)
+            path += (path ? " L" : "M") + x.toFixed(2) + " " + y.toFixed(2)
+          }
+        }
+        return path + " Z"
+      }
 
       Rectangle {
         id: desk
@@ -1421,29 +1441,55 @@ Window {
             { focused: true, title: qsTr("Terminal"), x: 0.4, y: 66, width: 0.54, height: 144 }
           ]
 
-          Rectangle {
+          Item {
             id: frame
             required property var modelData
             readonly property bool focused: modelData.focused
             readonly property real lightsWidth: 3 * bars.lightSize + 2 * 8
             readonly property real omarchyWidth: 3 * 20 + 2 * 8
+            readonly property real edge: bars.borderSize / 2
+            readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
+              ? (focused ? bars.themeColors.hyprland_active_border || look.foreground : "#aa595959")
+              : Qt.rgba(1, 1, 1, store.number(focused ? "border_active_opacity" : "border_inactive_opacity") / 100)
             x: desk.width * modelData.x
             y: modelData.y
             width: desk.width * modelData.width
             height: modelData.height
-            radius: 10
-            color: bars.barColor
-            border.width: 1
-            border.color: Qt.rgba(0, 0, 0, 0.18)
 
-            Rectangle {
-              x: 1
-              y: 30
-              width: parent.width - 2
-              height: parent.height - 31
-              bottomLeftRadius: 9
-              bottomRightRadius: 9
-              color: bars.background
+            RectangularShadow {
+              visible: bars.shadows
+              anchors.fill: parent
+              offset.y: bars.shadowOffset
+              radius: bars.rounding
+              blur: bars.shadowRange
+              color: Qt.rgba(0, 0, 0, (store.revision >= 0
+                ? store.number(frame.focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : 35) / 100)
+            }
+
+            Shape {
+              preferredRendererType: Shape.CurveRenderer
+
+              ShapePath {
+                strokeColor: "transparent"
+                fillColor: bars.barColor
+                PathSvg { path: bars.outline(0, 0, frame.width, frame.height, [bars.rounding, bars.rounding, bars.rounding, bars.rounding]) }
+              }
+
+              ShapePath {
+                strokeColor: "transparent"
+                fillColor: bars.background
+                PathSvg { path: bars.outline(0, 30, frame.width, frame.height, [0, 0, bars.rounding, bars.rounding]) }
+              }
+
+              ShapePath {
+                strokeColor: bars.borderSize > 0 ? frame.edgeColor : "transparent"
+                strokeWidth: bars.borderSize
+                fillColor: "transparent"
+                PathSvg {
+                  path: bars.outline(-frame.edge, -frame.edge, frame.width + frame.edge, frame.height + frame.edge,
+                    [bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge])
+                }
+              }
             }
 
             Text {
