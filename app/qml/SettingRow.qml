@@ -10,6 +10,7 @@ Item {
   required property App.Backend backend
   required property var setting
   property bool first: false
+  property bool blocked: false
 
   readonly property int revision: backend.revision
   readonly property bool recording: setting.type === "shortcut" && backend.recording === setting.key
@@ -35,7 +36,7 @@ Item {
     return setting.hint || ""
   }
 
-  readonly property bool available: !setting.locked && (!setting.requires || (revision >= 0
+  readonly property bool available: !blocked && !setting.locked && (!setting.requires || (revision >= 0
     && (setting.requires.plugin ? backend.pluginEnabled(setting.requires.plugin) : backend.flag(setting.requires))))
 
   enabled: available
