@@ -46,7 +46,7 @@ function load(settings = "") {
   }
 }
 
-test("the default corner asks Hyprland for the rounding that draws 24 px", () => {
+test("the default corner asks Hyprland for the nearest rounding to 24 px", () => {
   assert.deepEqual(load(), { rounding: "15", power: "3.1" })
 })
 

@@ -28,6 +28,13 @@ Item {
   readonly property real borderSize: neutralBorder ? Math.floor(backend.number("border_size")) : 2
   readonly property real barHeight: 30
   readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
+  readonly property real sideInset: {
+    var outer = radius + borderSize
+    var row = borderSize + lightInset + lightSize / 2
+    if (row >= outer)
+      return lightInset
+    return lightInset + Math.round(outer - outer * Math.pow(1 - Math.pow((outer - row) / outer, roundingPower), 1 / roundingPower))
+  }
   readonly property real lightGap: lightInset + borderSize
   readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
@@ -161,10 +168,10 @@ Item {
     readonly property bool centered: frame.aresta && frame.align === "center"
     readonly property bool rightAligned: frame.aresta && frame.align === "right"
     x: !frame.aresta ? 10 : centered ? (parent.width - width) / 2
-      : frame.buttonsRight ? frame.lightInset : frame.lightInset + 2 * frame.lightGap + frame.lightsWidth
+      : frame.buttonsRight ? frame.sideInset : frame.sideInset + 2 * frame.lightGap + frame.lightsWidth
     width: !frame.aresta ? parent.width - 36 - frame.omarchyWidth
-      : centered ? parent.width - 2 * frame.lightInset - 4 * frame.lightGap - 2 * frame.lightsWidth
-      : parent.width - 2 * frame.lightInset - 2 * frame.lightGap - frame.lightsWidth
+      : centered ? parent.width - 2 * frame.sideInset - 4 * frame.lightGap - 2 * frame.lightsWidth
+      : parent.width - 2 * frame.sideInset - 2 * frame.lightGap - frame.lightsWidth
     height: frame.barHeight
     verticalAlignment: Text.AlignVCenter
     horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
@@ -177,7 +184,7 @@ Item {
 
   Row {
     visible: frame.aresta
-    x: frame.buttonsRight ? parent.width - width - frame.lightInset : frame.lightInset
+    x: frame.buttonsRight ? parent.width - width - frame.sideInset : frame.sideInset
     y: frame.lightInset
     spacing: frame.lightGap
 
