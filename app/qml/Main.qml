@@ -1371,7 +1371,7 @@ Window {
       readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
-      readonly property bool dark: store.themeDark(store.themeName)
+      readonly property bool dark: store.appearanceDark
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
       readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
       readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 0
