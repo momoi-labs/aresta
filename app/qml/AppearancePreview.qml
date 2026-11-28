@@ -136,28 +136,14 @@ Item {
       asynchronous: true
     }
 
-    Rectangle {
-      id: termShadowSource
-      x: termWindow.x
-      y: termWindow.y
-      width: termWindow.width
-      height: termWindow.height
-      radius: termWindow.radius
-      color: root.bg
-      visible: false
-      layer.enabled: root.shadows
-    }
-
-    MultiEffect {
+    RectangularShadow {
       anchors.fill: termWindow
       z: 1
       visible: root.shadows
-      source: termShadowSource
-      shadowEnabled: true
-      shadowBlur: 0.85
-      shadowHorizontalOffset: 0
-      shadowVerticalOffset: 10
-      shadowColor: Qt.rgba(0, 0, 0, root.dark ? 0.58 : 0.22)
+      radius: termWindow.radius
+      offset.y: 10
+      blur: 27
+      color: Qt.rgba(0, 0, 0, root.dark ? 0.58 : 0.22)
     }
 
     Rectangle {
@@ -261,28 +247,14 @@ Item {
       }
     }
 
-    Rectangle {
-      id: appShadowSource
-      x: appWindow.x
-      y: appWindow.y
-      width: appWindow.width
-      height: appWindow.height
-      radius: appWindow.radius
-      color: root.bg
-      visible: false
-      layer.enabled: root.shadows
-    }
-
-    MultiEffect {
+    RectangularShadow {
       anchors.fill: appWindow
       z: 3
       visible: root.shadows
-      source: appShadowSource
-      shadowEnabled: true
-      shadowBlur: 0.9
-      shadowHorizontalOffset: 0
-      shadowVerticalOffset: 12
-      shadowColor: Qt.rgba(0, 0, 0, root.dark ? 0.68 : 0.28)
+      radius: appWindow.radius
+      offset.y: 12
+      blur: 29
+      color: Qt.rgba(0, 0, 0, root.dark ? 0.68 : 0.28)
     }
 
     Rectangle {
