@@ -237,19 +237,18 @@ Item {
     if (command) Util.execDetached(command)
   }
 
-  function entryShellFor(moduleName, firstParty) {
+  function entryShellFor(moduleName, firstParty, owner) {
     var facade = root.shell && typeof root.shell.pluginShellForBarEntry === "function"
       ? root.shell.pluginShellForBarEntry(moduleName, moduleName) : null
     if (!firstParty || !facade) return facade
-    return entryShellComponent.createObject(root, { facade: facade, host: root.shell })
+    return entryShellComponent.createObject(owner, { facade: facade, host: root.shell })
   }
 
-  function barApiFor(moduleName, firstParty) {
-    if (barApis[moduleName]) return barApis[moduleName]
-    var api = barApiComponent.createObject(root, {
+  function createBarApi(moduleName, firstParty, owner) {
+    return barApiComponent.createObject(owner, {
       pluginId: moduleName,
       moduleName: moduleName,
-      shell: root.entryShellFor(moduleName, firstParty),
+      shell: root.entryShellFor(moduleName, firstParty, owner),
       _showTooltip: root.showTooltip,
       _hideTooltip: root.hideTooltip,
       _registerClickTarget: root.registerClickTarget,
@@ -260,6 +259,11 @@ Item {
       _moduleWidgets: root.moduleWidgets,
       _run: root.run
     })
+  }
+
+  function barApiFor(moduleName, firstParty) {
+    if (barApis[moduleName]) return barApis[moduleName]
+    var api = createBarApi(moduleName, firstParty, root)
     var next = {}
     for (var id in barApis) next[id] = barApis[id]
     next[moduleName] = api
@@ -440,6 +444,10 @@ Item {
     readonly property bool alignRight: tucked && root.settings.panels_align_right
     readonly property real scaledWidth: activeItem ? activeItem.implicitWidth * itemScale : 0
     property var labelButton: null
+    property var revealApi: null
+    property bool peeking: false
+    readonly property bool revealWanted: !!revealApi && (peeking || revealHover.hovered)
+    readonly property bool revealHeld: !!revealApi && revealApi.centerSectionRevealHeld === true
     readonly property bool paddedFigures: labelMetrics.tightBoundingRect("0").height > labelMetrics.capitalHeight
     readonly property bool textLabel: !!labelButton && paddedFigures && labelButton.labelVisible && !labelButton.iconLabel && labelButton.text.indexOf("\n") === -1
 
@@ -452,7 +460,7 @@ Item {
       var target = loader.item
       if (!target) return
       if ("fixedEdge" in target) target.fixedEdge = "end"
-      if ("bar" in target) target.bar = root.barApiFor(slot.moduleName, slot.firstParty)
+      if ("bar" in target) target.bar = slot.barApi()
       if ("moduleName" in target) target.moduleName = slot.moduleName
       if ("settings" in target) target.settings = slot.settings
       var items = target.children
@@ -460,7 +468,21 @@ Item {
         if (items[i].centerFigures) labelButton = items[i]
     }
 
+    function barApi() {
+      if (moduleName !== "omarchy.indicators") return root.barApiFor(moduleName, firstParty)
+      if (!revealApi) revealApi = root.createBarApi(moduleName, firstParty, slot)
+      return revealApi
+    }
+
     onSettingsChanged: inject()
+    onRevealWantedChanged: {
+      if (revealWanted) {
+        revealTimer.stop()
+        revealApi.centerSectionRevealHeld = true
+      } else {
+        revealTimer.restart()
+      }
+    }
     Component.onCompleted: root.widgetSlots = root.widgetSlots.concat([slot])
     Component.onDestruction: root.widgetSlots = root.widgetSlots.filter(function(item) { return item !== slot })
 
@@ -469,6 +491,19 @@ Item {
 
       font.family: slot.labelButton ? slot.labelButton.fontFamily : root.fontFamily
       font.pixelSize: slot.labelButton ? slot.labelButton.fontSize : Style.font.body
+    }
+
+    HoverHandler {
+      id: revealHover
+
+      enabled: !!slot.revealApi
+    }
+
+    Timer {
+      id: revealTimer
+
+      interval: 120
+      onTriggered: if (!slot.revealWanted) slot.revealApi.centerSectionRevealHeld = false
     }
 
     Binding {
@@ -505,6 +540,7 @@ Item {
         id: barWindow
 
         required property var modelData
+        property real peekEdge: 0
 
         screen: modelData
         anchors { top: true; left: true; right: true }
@@ -513,6 +549,20 @@ Item {
         color: "transparent"
         WlrLayershell.namespace: "aresta-bar"
         WlrLayershell.layer: WlrLayer.Top
+
+        Binding {
+          target: barWindow
+          property: "peekEdge"
+          value: statusRow.x
+          when: !barHover.peeking && !root.widgetSlots.some(function(slot) { return slot.revealHeld })
+          restoreMode: Binding.RestoreNone
+        }
+
+        HoverHandler {
+          id: barHover
+
+          readonly property bool peeking: hovered && point.position.x < barWindow.peekEdge
+        }
 
         Rectangle {
           anchors.fill: parent
@@ -558,6 +608,8 @@ Item {
         }
 
         RowLayout {
+          id: statusRow
+
           anchors.right: parent.right
           anchors.rightMargin: 5
           anchors.verticalCenter: parent.verticalCenter
@@ -574,6 +626,7 @@ Item {
             delegate: WidgetSlot {
               required property string modelData
               entry: root.statusEntries.entries[modelData] || ({ id: "" })
+              peeking: barHover.peeking
               itemScale: root.settings.status_icon_scale / 100
               cellWidth: root.settings.status_item_width
             }
