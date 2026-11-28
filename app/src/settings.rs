@@ -123,6 +123,151 @@ fn defaults() -> Vec<Entry> {
         .collect()
 }
 
+pub struct Page {
+    pub id: &'static str,
+    pub keys: &'static [&'static str],
+    pub plugin: Option<&'static str>,
+}
+
+pub const PAGES: &[Page] = &[
+    Page {
+        id: "appearance",
+        keys: &[
+            "appearance_auto",
+            "appearance_auto_schedule",
+            "appearance_auto_light",
+            "appearance_auto_dark",
+            "light_theme",
+            "dark_theme",
+            "shadow_enabled",
+            "panels_translucent",
+            "panels_opacity",
+            "panels_align_right",
+        ],
+        plugin: None,
+    },
+    Page {
+        id: "wallpaper",
+        keys: &["wallpaper_keep", "wallpaper_folders"],
+        plugin: None,
+    },
+    Page {
+        id: "menubar",
+        keys: &[
+            "bar_desktops",
+            "bar_desktops_position",
+            "bar_desktops_style",
+            "bar_desktops_occupied_only",
+            "bar_opacity",
+            "clock_format",
+        ],
+        plugin: Some("dev.momoi-labs.aresta"),
+    },
+    Page {
+        id: "dock",
+        keys: &[
+            "dock_size",
+            "dock_magnification",
+            "dock_autohide",
+            "dock_indicators",
+            "dock_recents",
+        ],
+        plugin: Some("dev.momoi-labs.aresta.dock"),
+    },
+    Page {
+        id: "search",
+        keys: &[
+            "search_size",
+            "search_selection",
+            "search_filters",
+            "search_menu_on_open",
+            "search_shortcuts",
+            "search_movable",
+            "search_position",
+            "search_height",
+        ],
+        plugin: Some("dev.momoi-labs.aresta.menu"),
+    },
+    Page {
+        id: "titlebars",
+        keys: &[
+            "traffic_lights_enabled",
+            "title_bars_always",
+            "traffic_lights_position",
+            "traffic_lights_grey_inactive",
+            "traffic_light_icons_on_hover",
+            "title_align",
+            "traffic_light_size",
+        ],
+        plugin: None,
+    },
+    Page {
+        id: "controlcenter",
+        keys: &[
+            "control_center_enabled",
+            "control_center_halo",
+            "cc_wifi",
+            "cc_bluetooth",
+            "cc_focus",
+            "cc_display",
+            "cc_sound",
+            "cc_media",
+            "cc_bar_network",
+            "cc_bar_bluetooth",
+            "cc_bar_audio",
+            "cc_bar_monitor",
+            "cc_bar_power",
+        ],
+        plugin: None,
+    },
+    Page {
+        id: "switcher",
+        keys: &[
+            "switcher_enabled",
+            "shortcut_switcher_next",
+            "shortcut_switcher_previous",
+        ],
+        plugin: None,
+    },
+    Page {
+        id: "keyboard",
+        keys: &[
+            "quit_enabled",
+            "shortcut_quit",
+            "cycle_enabled",
+            "shortcut_cycle",
+            "quake_enabled",
+            "shortcut_quake_toggle",
+            "shortcut_quake_move",
+        ],
+        plugin: None,
+    },
+    Page {
+        id: "aresta",
+        keys: &[
+            "corners_enabled",
+            "window_rounding",
+            "window_rounding_power",
+            "border_enabled",
+            "border_size",
+            "border_active_opacity",
+            "border_inactive_opacity",
+            "shadow_range",
+            "shadow_offset",
+            "shadow_active_opacity",
+            "shadow_inactive_opacity",
+            "bar_height",
+            "status_icon_scale",
+            "status_item_width",
+        ],
+        plugin: None,
+    },
+];
+
+pub fn page(id: &str) -> Option<&'static Page> {
+    PAGES.iter().find(|page| page.id == id)
+}
+
 pub struct Settings {
     path: PathBuf,
     entries: Vec<Entry>,
@@ -189,6 +334,52 @@ impl Settings {
         })
     }
 
+    pub fn restores(&self, page: &Page) -> Vec<(&'static str, Value)> {
+        defaults()
+            .into_iter()
+            .filter(|entry| page.keys.contains(&entry.key))
+            .filter(|entry| self.get(entry.key) != Some(&entry.value))
+            .map(|entry| (entry.key, entry.value))
+            .collect()
+    }
+
+    pub fn default(key: &str) -> Option<Value> {
+        defaults()
+            .into_iter()
+            .find(|entry| entry.key == key)
+            .map(|entry| entry.value)
+    }
+
+    pub fn restorable(&self, page: &Page) -> (Vec<(&'static str, Value)>, Vec<String>) {
+        let mut changes = self.restores(page);
+        let mut held = Vec::new();
+        while let Some(index) = changes
+            .iter()
+            .position(|(key, value)| self.held(key, value, &changes))
+        {
+            if let (_, Value::Text(binding)) = changes.remove(index) {
+                held.push(binding);
+            }
+        }
+        (changes, held)
+    }
+
+    fn held(&self, key: &str, value: &Value, changes: &[(&'static str, Value)]) -> bool {
+        let Value::Text(binding) = value else {
+            return false;
+        };
+        if !key.starts_with("shortcut_") || binding.is_empty() {
+            return false;
+        }
+        let binding = keys::normalize(binding);
+        self.entries.iter().any(|entry| {
+            entry.key.starts_with("shortcut_")
+                && entry.key != key
+                && !changes.iter().any(|(change, _)| *change == entry.key)
+                && matches!(&entry.value, Value::Text(text) if keys::normalize(text) == binding)
+        })
+    }
+
     pub fn save(&self) -> io::Result<()> {
         let mut text = String::new();
         for entry in &self.entries {
@@ -237,5 +428,210 @@ fn parse(default: &Value, raw: &str) -> Option<Value> {
                         .collect(),
                 )
             }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: &str = include_str!("../qml/Main.qml");
+    const WITHOUT_KEY_ROW: [&str; 2] = ["appearance_auto", "wallpaper_folders"];
+
+    fn fresh() -> Settings {
+        Settings {
+            path: PathBuf::new(),
+            entries: defaults(),
+        }
+    }
+
+    fn changed(value: &Value) -> Value {
+        match value {
+            Value::Number(number) => Value::Number(number + 1.0),
+            Value::Flag(flag) => Value::Flag(!flag),
+            Value::Text(text) => Value::Text(format!("{text} changed")),
+            Value::List(_) => Value::List(vec!["changed".into()]),
+        }
+    }
+
+    fn all_changed() -> Settings {
+        let mut settings = fresh();
+        for entry in &mut settings.entries {
+            entry.value = changed(&entry.value);
+        }
+        settings
+    }
+
+    fn quoted(text: &str, marker: &str) -> Vec<String> {
+        text.split(marker)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .map(String::from)
+            .collect()
+    }
+
+    fn shown(id: &str) -> Vec<String> {
+        let start = SCREEN.find(&format!("{{ id: \"{id}\"")).unwrap();
+        let rest = &SCREEN[start + 1..];
+        let section = &rest[..rest.find("{ id: \"").unwrap_or(rest.len())];
+        let section = &section[..section.find("readonly property").unwrap_or(section.len())];
+        let mut keys = quoted(section, " key: \"");
+        for list in section.split(" keys: [").skip(1) {
+            let list = list.split(']').next().unwrap();
+            keys.extend(list.split('"').skip(1).step_by(2).map(String::from));
+        }
+        keys.retain(|key| defaults().iter().any(|entry| entry.key == key));
+        keys
+    }
+
+    #[test]
+    fn every_setting_belongs_to_one_page() {
+        for entry in defaults() {
+            let owners = PAGES
+                .iter()
+                .filter(|page| page.keys.contains(&entry.key))
+                .count();
+            assert_eq!(owners, 1, "{}", entry.key);
+        }
+        let known = PAGES.iter().flat_map(|page| page.keys).count();
+        assert_eq!(known, defaults().len());
+    }
+
+    #[test]
+    fn pages_hold_the_keys_the_screen_shows() {
+        let ids: Vec<String> = quoted(SCREEN, "{ id: \"");
+        let pages: Vec<&str> = PAGES.iter().map(|page| page.id).collect();
+        assert_eq!(ids, pages);
+        for page in PAGES {
+            let mut expected = shown(page.id);
+            expected.extend(
+                WITHOUT_KEY_ROW
+                    .iter()
+                    .filter(|key| page.keys.contains(key))
+                    .map(|key| (*key).to_string()),
+            );
+            expected.sort();
+            let mut keys: Vec<String> = page.keys.iter().map(|key| (*key).to_string()).collect();
+            keys.sort();
+            assert_eq!(keys, expected, "{}", page.id);
+        }
+    }
+
+    #[test]
+    fn pages_name_the_plugin_the_screen_toggles() {
+        let plugins: Vec<(&str, &str)> = PAGES
+            .iter()
+            .filter_map(|page| Some((page.id, page.plugin?)))
+            .collect();
+        assert_eq!(
+            plugins,
+            [
+                ("menubar", "dev.momoi-labs.aresta"),
+                ("dock", "dev.momoi-labs.aresta.dock"),
+                ("search", "dev.momoi-labs.aresta.menu"),
+            ]
+        );
+        for (_, plugin) in plugins {
+            assert!(SCREEN.contains(&format!("\"{plugin}\"")), "{plugin}");
+        }
+    }
+
+    #[test]
+    fn a_page_at_its_defaults_restores_nothing() {
+        for page in PAGES {
+            assert!(fresh().restores(page).is_empty(), "{}", page.id);
+        }
+    }
+
+    #[test]
+    fn a_page_restores_its_own_keys_to_the_aresta_defaults() {
+        for page in PAGES {
+            let mut settings = all_changed();
+            let restores = settings.restores(page);
+            let keys: Vec<&str> = restores.iter().map(|(key, _)| *key).collect();
+            let mut expected: Vec<&str> = page.keys.to_vec();
+            expected.sort_by_key(|key| defaults().iter().position(|entry| entry.key == *key));
+            assert_eq!(keys, expected, "{}", page.id);
+            for (key, value) in restores {
+                assert!(settings.set(key, value).is_some(), "{key}");
+            }
+            for (now, default) in settings.entries.iter().zip(defaults()) {
+                let own = page.keys.contains(&now.key);
+                assert_eq!(now.value == default.value, own, "{} {}", page.id, now.key);
+            }
+        }
+    }
+
+    #[test]
+    fn appearance_restores_the_aresta_themes_and_turns_auto_off() {
+        let mut settings = all_changed();
+        settings.set("appearance_auto", Value::Flag(true));
+        let restores = settings.restores(page("appearance").unwrap());
+        let value = |key: &str| {
+            restores
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value.clone())
+        };
+        assert_eq!(
+            value("light_theme"),
+            Some(Value::Text("aresta-light".into()))
+        );
+        assert_eq!(value("dark_theme"), Some(Value::Text("aresta-dark".into())));
+        assert_eq!(value("appearance_auto"), Some(Value::Flag(false)));
+    }
+
+    #[test]
+    fn wallpaper_restores_keep_on_and_no_folders() {
+        let settings = all_changed();
+        let restores = settings.restores(page("wallpaper").unwrap());
+        assert_eq!(
+            restores,
+            [
+                ("wallpaper_keep", Value::Flag(true)),
+                ("wallpaper_folders", Value::List(Vec::new())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_default_shortcut_taken_on_another_page_is_reported() {
+        let switcher = page("switcher").unwrap();
+        let mut settings = fresh();
+        settings.set("shortcut_switcher_next", Value::Text("SUPER + J".into()));
+        assert!(settings.restorable(switcher).1.is_empty());
+        settings.set("shortcut_quit", Value::Text("SUPER + Tab".into()));
+        let (changes, held) = settings.restorable(switcher);
+        assert!(changes.is_empty());
+        assert_eq!(held, ["SUPER + code:23"]);
+    }
+
+    #[test]
+    fn a_default_shortcut_held_by_a_skipped_shortcut_is_skipped_too() {
+        let switcher = page("switcher").unwrap();
+        let mut settings = fresh();
+        settings.set("shortcut_quit", Value::Text("SUPER + Tab".into()));
+        settings.set(
+            "shortcut_switcher_next",
+            Value::Text("SUPER + SHIFT + Tab".into()),
+        );
+        settings.set(
+            "shortcut_switcher_previous",
+            Value::Text("SUPER + J".into()),
+        );
+        let (changes, held) = settings.restorable(switcher);
+        assert!(changes.is_empty());
+        assert_eq!(held.len(), 2);
+    }
+
+    #[test]
+    fn two_shortcuts_swapped_on_one_page_are_not_taken() {
+        let keyboard = page("keyboard").unwrap();
+        let mut settings = fresh();
+        settings.set("shortcut_quit", Value::Text("SUPER + code:49".into()));
+        settings.set("shortcut_cycle", Value::Text("SUPER + Q".into()));
+        let (changes, held) = settings.restorable(keyboard);
+        assert_eq!(changes.len(), 2);
+        assert!(held.is_empty());
     }
 }

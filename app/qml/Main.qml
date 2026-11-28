@@ -774,6 +774,41 @@ Window {
             }
           }
         }
+
+        Item {
+          width: page.width
+          height: restoreButton.height
+
+          Rectangle {
+            id: restoreButton
+            readonly property bool active: store.revision >= 0 && store.currentWallpaper.length >= 0 && store.themeName.length >= 0
+              && !store.pageDefault(window.currentSection.id)
+            anchors.right: parent.right
+            width: restoreLabel.implicitWidth + 24
+            height: 26
+            radius: 7
+            opacity: active ? 1 : 0.4
+            color: restoreArea.pressed ? look.control : look.controlSoft
+            border.width: 1
+            border.color: look.controlBorder
+
+            Text {
+              id: restoreLabel
+              anchors.centerIn: parent
+              text: qsTr("Restore Defaults")
+              color: look.text
+              font.family: look.fontFamily
+              font.pixelSize: 13
+            }
+
+            MouseArea {
+              id: restoreArea
+              anchors.fill: parent
+              enabled: restoreButton.active
+              onClicked: store.restoreDefaults(window.currentSection.id)
+            }
+          }
+        }
       }
     }
   }

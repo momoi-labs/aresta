@@ -160,6 +160,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setPluginEnabled"]
         fn set_plugin_enabled(self: Pin<&mut Self>, id: &QString, value: bool, fallback: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "pageDefault"]
+        fn page_default(&self, page: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "restoreDefaults"]
+        fn restore_defaults(self: Pin<&mut Self>, page: &QString);
     }
 
     impl cxx_qt::Initialize for Backend {}
@@ -168,7 +176,7 @@ pub mod qobject {
 
 use crate::auto;
 use crate::keys;
-use crate::settings::{Settings, Value};
+use crate::settings::{self, Page, Settings, Value};
 use crate::theme;
 use crate::thumbnail;
 use crate::wallpaper;
@@ -507,7 +515,9 @@ impl qobject::Backend {
         if self.reload_at.is_some_and(|at| Instant::now() >= at) {
             self.as_mut().rust_mut().reload_at = None;
             let result = spawn("hyprctl", &["reload"]);
-            self.report(result);
+            if result.is_err() {
+                self.report(result);
+            }
         }
     }
 
@@ -828,5 +838,80 @@ impl qobject::Backend {
         self.as_mut().report(result);
         self.as_mut().refresh_plugins();
         self.bump();
+    }
+
+    fn plugin_off(&self, page: &Page) -> Option<QString> {
+        let id = QString::from(page.plugin?);
+        (self.plugin_installed(&id) && !self.plugin_enabled(&id)).then_some(id)
+    }
+
+    fn wallpaper_off(&self, page: &Page) -> Option<PathBuf> {
+        if page.id != "wallpaper" {
+            return None;
+        }
+        wallpaper::default().filter(|path| wallpaper::current().as_ref() != Some(path))
+    }
+
+    fn theme_off(&self, page: &Page) -> Option<(bool, String)> {
+        if page.id != "appearance" {
+            return None;
+        }
+        let current = self.theme_name().clone();
+        let dark = self.theme_dark(&current);
+        let key = if dark { "dark_theme" } else { "light_theme" };
+        match Settings::default(key) {
+            Some(Value::Text(slug)) if slug != current.to_string() => Some((dark, slug)),
+            _ => None,
+        }
+    }
+
+    pub fn page_default(&self, page: &QString) -> bool {
+        let Some(page) = settings::page(&page.to_string()) else {
+            return true;
+        };
+        self.settings.restores(page).is_empty()
+            && self.plugin_off(page).is_none()
+            && self.wallpaper_off(page).is_none()
+            && self.theme_off(page).is_none()
+    }
+
+    pub fn restore_defaults(mut self: Pin<&mut Self>, page: &QString) {
+        let Some(page) = settings::page(&page.to_string()) else {
+            return;
+        };
+        self.as_mut().stop_recording();
+        let (changes, held) = self.settings.restorable(page);
+        let theme = self.theme_off(page).filter(|(dark, _)| {
+            let key = if *dark { "dark_theme" } else { "light_theme" };
+            !changes.iter().any(|(change, _)| *change == key)
+        });
+        for (key, value) in changes {
+            let name = QString::from(key);
+            match value {
+                Value::Number(number) => self.as_mut().set_number(&name, number),
+                Value::Flag(flag) => self.as_mut().set_flag(&name, flag),
+                Value::Text(slug) if key == "light_theme" || key == "dark_theme" => {
+                    self.as_mut()
+                        .pick_theme(key == "dark_theme", &QString::from(&slug));
+                }
+                Value::Text(text) => self.as_mut().set_text(&name, &QString::from(&text)),
+                Value::List(_) => self.as_mut().clear_list(&name),
+            }
+        }
+        if let Some((dark, slug)) = theme {
+            self.as_mut().pick_theme(dark, &QString::from(&slug));
+        }
+        if let Some(id) = self.plugin_off(page) {
+            self.as_mut()
+                .set_plugin_enabled(&id, true, &QString::default());
+        }
+        if let Some(path) = self.wallpaper_off(page) {
+            self.as_mut()
+                .set_wallpaper(&QString::from(&path.display().to_string()));
+        }
+        if let Some(binding) = held.first() {
+            let labels = keys::labels(binding).join("+");
+            self.set_error(QString::from(&format!("{labels} is already in use")));
+        }
     }
 }
