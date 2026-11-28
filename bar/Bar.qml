@@ -445,6 +445,9 @@ Item {
     readonly property real scaledWidth: activeItem ? activeItem.implicitWidth * itemScale : 0
     property var labelButton: null
     property var revealApi: null
+    property bool peeking: false
+    readonly property bool revealWanted: !!revealApi && (peeking || revealHover.hovered)
+    readonly property bool revealHeld: !!revealApi && revealApi.centerSectionRevealHeld === true
     readonly property bool paddedFigures: labelMetrics.tightBoundingRect("0").height > labelMetrics.capitalHeight
     readonly property bool textLabel: !!labelButton && paddedFigures && labelButton.labelVisible && !labelButton.iconLabel && labelButton.text.indexOf("\n") === -1
 
@@ -472,6 +475,14 @@ Item {
     }
 
     onSettingsChanged: inject()
+    onRevealWantedChanged: {
+      if (revealWanted) {
+        revealTimer.stop()
+        revealApi.centerSectionRevealHeld = true
+      } else {
+        revealTimer.restart()
+      }
+    }
     Component.onCompleted: root.widgetSlots = root.widgetSlots.concat([slot])
     Component.onDestruction: root.widgetSlots = root.widgetSlots.filter(function(item) { return item !== slot })
 
@@ -486,21 +497,13 @@ Item {
       id: revealHover
 
       enabled: !!slot.revealApi
-      onHoveredChanged: {
-        if (hovered) {
-          revealTimer.stop()
-          slot.revealApi.centerSectionRevealHeld = true
-        } else {
-          revealTimer.restart()
-        }
-      }
     }
 
     Timer {
       id: revealTimer
 
       interval: 120
-      onTriggered: if (!revealHover.hovered) slot.revealApi.centerSectionRevealHeld = false
+      onTriggered: if (!slot.revealWanted) slot.revealApi.centerSectionRevealHeld = false
     }
 
     Binding {
@@ -537,6 +540,7 @@ Item {
         id: barWindow
 
         required property var modelData
+        property real peekEdge: 0
 
         screen: modelData
         anchors { top: true; left: true; right: true }
@@ -545,6 +549,20 @@ Item {
         color: "transparent"
         WlrLayershell.namespace: "aresta-bar"
         WlrLayershell.layer: WlrLayer.Top
+
+        Binding {
+          target: barWindow
+          property: "peekEdge"
+          value: statusRow.x
+          when: !barHover.peeking && !root.widgetSlots.some(function(slot) { return slot.revealHeld })
+          restoreMode: Binding.RestoreNone
+        }
+
+        HoverHandler {
+          id: barHover
+
+          readonly property bool peeking: hovered && point.position.x < barWindow.peekEdge
+        }
 
         Rectangle {
           anchors.fill: parent
@@ -590,6 +608,8 @@ Item {
         }
 
         RowLayout {
+          id: statusRow
+
           anchors.right: parent.right
           anchors.rightMargin: 5
           anchors.verticalCenter: parent.verticalCenter
@@ -606,6 +626,7 @@ Item {
             delegate: WidgetSlot {
               required property string modelData
               entry: root.statusEntries.entries[modelData] || ({ id: "" })
+              peeking: barHover.peeking
               itemScale: root.settings.status_icon_scale / 100
               cellWidth: root.settings.status_item_width
             }
