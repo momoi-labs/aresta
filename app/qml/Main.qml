@@ -1448,8 +1448,8 @@ Window {
 
         Repeater {
           model: [
-            { focused: false, title: qsTr("Files"), x: 0.06, y: 10, width: 0.5, height: 100 },
-            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 42, width: 0.54, height: 96 }
+            { focused: false, title: qsTr("Files"), x: 0.06, y: 10, width: 0.5, height: 124 },
+            { focused: true, title: qsTr("Terminal"), x: 0.4, y: 42, width: 0.54, height: 124 }
           ]
 
           Item {
@@ -1458,7 +1458,6 @@ Window {
             readonly property bool focused: modelData.focused
             readonly property real lightsWidth: 3 * bars.lightSize + 2 * bars.lightGap
             readonly property real omarchyWidth: 3 * 20 + 2 * 8
-            readonly property real edge: bars.borderSize / 2
             readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
               ? (focused ? bars.themeColors.hyprland_active_border || bars.themeColors.accent || look.foreground
                 : bars.themeColors.hyprland_inactive_border || "#aa595959")
@@ -1531,12 +1530,13 @@ Window {
               }
 
               ShapePath {
-                strokeColor: bars.borderSize > 0 ? frame.edgeColor : "transparent"
-                strokeWidth: bars.borderSize
-                fillColor: "transparent"
+                strokeColor: "transparent"
+                fillColor: bars.borderSize > 0 ? frame.edgeColor : "transparent"
+                fillRule: ShapePath.OddEvenFill
                 PathSvg {
-                  path: bars.outline(-frame.edge, -frame.edge, frame.width + frame.edge, frame.height + frame.edge,
-                    [bars.radius + frame.edge, bars.radius + frame.edge, bars.radius + frame.edge, bars.radius + frame.edge])
+                  path: bars.outline(-bars.borderSize, -bars.borderSize, frame.width + bars.borderSize, frame.height + bars.borderSize,
+                    [bars.radius + bars.borderSize, bars.radius + bars.borderSize, bars.radius + bars.borderSize, bars.radius + bars.borderSize])
+                    + " " + bars.outline(0, 0, frame.width, frame.height, [bars.radius, bars.radius, bars.radius, bars.radius])
                 }
               }
             }
