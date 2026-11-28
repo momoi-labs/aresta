@@ -46,6 +46,11 @@ pub fn current() -> Option<PathBuf> {
     Some(bundled(&path).unwrap_or(path))
 }
 
+pub fn default() -> Option<PathBuf> {
+    let directory = theme::directory(&theme::current_name())?;
+    images(&directory.join("backgrounds")).into_iter().next()
+}
+
 pub fn pin(slug: &str) {
     let Some(path) = fs::canonicalize(state().join("current/background")).ok() else {
         return;
