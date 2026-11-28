@@ -59,6 +59,7 @@ Window {
     return store.flag("appearance_auto") && store.text("appearance_auto_schedule") === "custom"
   }
 
+  readonly property string barPlugin: "dev.momoi-labs.aresta"
   readonly property string searchPlugin: "dev.momoi-labs.aresta.menu"
   readonly property string dockPlugin: "dev.momoi-labs.aresta.dock"
 
@@ -187,19 +188,19 @@ Window {
     ] },
     { id: "menubar", name: qsTr("Menu Bar"), block: 1, groups: [
       { rows: [
-        { type: "plugin", plugin: "dev.momoi-labs.aresta", fallback: "omarchy.bar", label: qsTr("Use the Aresta menu bar"), hint: qsTr("Off brings back the Omarchy bar") }
+        { type: "plugin", plugin: barPlugin, fallback: "omarchy.bar", label: qsTr("Use the Aresta menu bar"), hint: qsTr("Off brings back the Omarchy bar") }
       ] },
-      { title: qsTr("Desktops"), rows: [
+      { title: qsTr("Desktops"), requires: { plugin: barPlugin }, rows: [
         { type: "bar", label: qsTr("Menu bar preview") },
         { type: "toggle", key: "bar_desktops", label: qsTr("Show desktops in the menu bar"), hint: qsTr("Click a desktop to go there. Scroll over the row to move to the next one.") },
         { type: "segment", key: "bar_desktops_position", label: qsTr("Position"), options: desktopPositions },
         { type: "segment", key: "bar_desktops_style", label: qsTr("Style"), options: desktopStyles },
         { type: "toggle", key: "bar_desktops_occupied_only", label: qsTr("Only desktops with windows"), hint: qsTr("The current desktop always shows") }
       ], note: qsTr("Desktops are the Hyprland workspaces of this monitor. In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.") },
-      { rows: [
+      { requires: { plugin: barPlugin }, rows: [
         { type: "slider", key: "bar_opacity", label: qsTr("Menu bar background opacity"), hint: qsTr("Uses your theme background color"), min: 0, max: 100, step: 5, unit: "%" }
       ] },
-      { title: qsTr("Clock"), rows: [
+      { title: qsTr("Clock"), requires: { plugin: barPlugin }, rows: [
         { type: "text", key: "clock_format", label: qsTr("Clock format"), hint: qsTr("Qt date format, like ddd d MMM  HH:mm") }
       ] }
     ] },
@@ -242,10 +243,10 @@ Window {
       ] }
     ] },
     { id: "controlcenter", name: qsTr("Control Center"), block: 1, groups: [
-      { rows: [
+      { requires: { plugin: barPlugin }, warning: qsTr("Control Center needs the Aresta menu bar. Turn on \"Use the Aresta menu bar\" in Menu Bar."), rows: [
         { type: "toggle", key: "control_center_enabled", label: qsTr("Use Control Center") }
       ] },
-      { title: qsTr("Panel"), rows: [
+      { title: qsTr("Panel"), requires: { plugin: barPlugin }, rows: [
         { type: "cc", label: qsTr("Control Center preview") },
         { type: "toggle", key: "control_center_halo", requires: "control_center_enabled", label: qsTr("Show panel frame"), hint: qsTr("Subtle backdrop frame around the floating controls") },
         { type: "toggle", key: "cc_wifi", requires: "control_center_enabled", label: qsTr("Wi-Fi") },
@@ -255,7 +256,7 @@ Window {
         { type: "toggle", key: "cc_sound", requires: "control_center_enabled", label: qsTr("Sound") },
         { type: "toggle", key: "cc_media", requires: "control_center_enabled", label: qsTr("Now Playing") }
       ] },
-      { title: qsTr("Also show in the menu bar"), rows: [
+      { title: qsTr("Also show in the menu bar"), requires: { plugin: barPlugin }, rows: [
         { type: "toggle", key: "cc_bar_network", requires: "control_center_enabled", label: qsTr("Wi-Fi in the menu bar") },
         { type: "toggle", key: "cc_bar_bluetooth", requires: "control_center_enabled", label: qsTr("Bluetooth in the menu bar") },
         { type: "toggle", key: "cc_bar_audio", requires: "control_center_enabled", label: qsTr("Sound in the menu bar") },
@@ -308,7 +309,7 @@ Window {
         { type: "slider", key: "shadow_active_opacity", label: qsTr("Shadow strength, focused window"), min: 0, max: 100, step: 1, unit: "%" },
         { type: "slider", key: "shadow_inactive_opacity", label: qsTr("Shadow strength, unfocused window"), min: 0, max: 100, step: 1, unit: "%" }
       ] },
-      { title: qsTr("Menu Bar"), rows: [
+      { title: qsTr("Menu Bar"), requires: { plugin: barPlugin }, warning: qsTr("These options need the Aresta menu bar. Turn on \"Use the Aresta menu bar\" in Menu Bar."), rows: [
         { type: "stepper", key: "bar_height", label: qsTr("Menu bar height"), min: 20, max: 48, unit: "px" },
         { type: "slider", key: "status_icon_scale", label: qsTr("Status icon size"), min: 100, max: 150, step: 5, unit: "%" },
         { type: "stepper", key: "status_item_width", label: qsTr("Space per status item"), min: 20, max: 60, unit: "px" }
@@ -697,6 +698,7 @@ Window {
             spacing: 8
 
             readonly property bool sources: group.modelData.kind === "sources"
+            readonly property bool blocked: !!group.modelData.requires && !(store.revision >= 0 && store.pluginEnabled(group.modelData.requires.plugin))
 
             Text {
               visible: !!group.modelData.title
@@ -736,6 +738,7 @@ Window {
                     readonly property bool targeted: window.target !== "" && window.target === modelData.label
                     width: rows.width
                     visible: !modelData.shown || (store.revision >= 0 && modelData.shown())
+                    opacity: group.blocked && sourceComponent !== settingRow ? 0.4 : 1
                     onTargetedChanged: if (targeted) Qt.callLater(window.reveal, rowLoader)
                     sourceComponent: group.sources ? null
                       : modelData.type === "appearance_preview" ? appearancePreviewRow
@@ -754,11 +757,25 @@ Window {
                         backend: store
                         setting: rowLoader.modelData
                         first: rowLoader.index === 0
+                        blocked: group.blocked
                       }
                     }
                   }
                 }
               }
+            }
+
+            Text {
+              visible: group.blocked && !!group.modelData.warning
+              width: parent.width
+              leftPadding: 10
+              rightPadding: 10
+              text: group.modelData.warning || ""
+              color: look.text
+              font.family: look.fontFamily
+              font.pixelSize: 13
+              font.weight: Font.Bold
+              wrapMode: Text.Wrap
             }
 
             Text {
@@ -783,6 +800,7 @@ Window {
             id: restoreButton
             readonly property bool active: store.revision >= 0 && store.currentWallpaper.length >= 0 && store.themeName.length >= 0
               && !store.pageDefault(window.currentSection.id)
+              && !window.currentSection.groups.every(group => !!group.requires && !store.pluginEnabled(group.requires.plugin))
             anchors.right: parent.right
             width: restoreLabel.implicitWidth + 24
             height: 26
