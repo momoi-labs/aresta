@@ -16,6 +16,7 @@ fn main() {
         "qml/ThemePicker.qml",
         "qml/RoundedImage.qml",
         "qml/AppearancePreview.qml",
+        "qml/WindowFrame.qml",
     ]))
     .qt_module("Quick")
     .files(["src/backend.rs"])

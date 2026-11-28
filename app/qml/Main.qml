@@ -1360,69 +1360,7 @@ Window {
     id: titleBarsRow
 
     Item {
-      id: bars
-      readonly property bool aresta: store.revision >= 0 && store.flag("traffic_lights_enabled")
-      readonly property bool grey: store.revision >= 0 && store.flag("traffic_lights_grey_inactive")
-      readonly property bool hoverIcons: store.revision >= 0 && store.flag("traffic_light_icons_on_hover")
-      readonly property string align: store.revision >= 0 ? store.text("title_align") : "center"
-      readonly property bool buttonsRight: store.revision >= 0 && store.text("traffic_lights_position") === "right"
-      readonly property real lightSize: store.revision >= 0 ? Math.floor(store.number("traffic_light_size")) : 14
-      readonly property real rounding: store.revision >= 0 && store.flag("corners_enabled") ? Math.floor(store.number("window_rounding")) : 0
-      readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
-      readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
-      readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
-      readonly property real barHeight: 30
-      readonly property real radius: rounding * roundingPower / 2
-      readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
-      readonly property real lightGap: lightInset + borderSize
-      readonly property real sideInset: {
-        var outer = radius + borderSize
-        var row = borderSize + lightInset + lightSize / 2
-        if (row >= outer)
-          return lightInset
-        return lightInset + Math.round(outer - outer * Math.pow(1 - Math.pow((outer - row) / outer, roundingPower), 1 / roundingPower))
-      }
-      readonly property bool dark: store.appearanceDark
-      readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
-      readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
-      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 0
-      readonly property var themeColors: {
-        var map = {}
-        var list = store.themePalette(store.themeName)
-        for (var i = 0; i < list.length; i++) {
-          var parts = list[i].split("|")
-          map[parts[0]] = parts[1]
-        }
-        return map
-      }
-      readonly property color background: themeColors.background || look.background
-      readonly property color foreground: themeColors.foreground || look.foreground
-      readonly property color barColor: themeColors.lighter_background && themeColors.lighter_background !== themeColors.background
-        ? themeColors.lighter_background : themeColors.selection || background
-      readonly property var lights: [
-        { icon: "×", color: "#ff5f57" },
-        { icon: "−", color: "#febc2e" },
-        { icon: "□", color: "#28c840" }
-      ]
       implicitHeight: 280
-
-      function outline(left, top, right, bottom, radii) {
-        var path = ""
-        for (var corner = 0; corner < 4; corner++) {
-          var radius = Math.max(0, Math.min(radii[corner], (right - left) / 2, (bottom - top) / 2))
-          for (var step = 0; step <= 16; step++) {
-            var angle = (180 + corner * 90 + step * 5.625) * Math.PI / 180
-            var across = Math.cos(angle)
-            var down = Math.sin(angle)
-            var x = (corner === 0 || corner === 3 ? left + radius : right - radius)
-              + radius * Math.sign(across) * Math.pow(Math.abs(across), 2 / roundingPower)
-            var y = (corner < 2 ? top + radius : bottom - radius)
-              + radius * Math.sign(down) * Math.pow(Math.abs(down), 2 / roundingPower)
-            path += (path ? " L" : "M") + x.toFixed(2) + " " + y.toFixed(2)
-          }
-        }
-        return path + " Z"
-      }
 
       Rectangle {
         id: desk
@@ -1452,172 +1390,16 @@ Window {
             { focused: true, title: qsTr("Terminal"), x: 0.4, y: 42, width: 0.54, height: 124 }
           ]
 
-          Item {
-            id: frame
+          WindowFrame {
             required property var modelData
-            readonly property bool focused: modelData.focused
-            readonly property real lightsWidth: 3 * bars.lightSize + 2 * bars.lightGap
-            readonly property real omarchyWidth: 3 * 20 + 2 * 8
-            readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
-              ? (focused ? bars.themeColors.hyprland_active_border || bars.themeColors.accent || look.foreground
-                : bars.themeColors.hyprland_inactive_border || "#aa595959")
-              : Qt.rgba(0, 0, 0, store.number(bars.dark ? "border_dark_opacity" : "border_light_opacity") / 100)
-            readonly property real shadowStrength: (store.revision >= 0
-              ? store.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13) / 100
-            readonly property var shadowRings: {
-              var rings = []
-              var covered = 0
-              for (var reach = bars.shadowRange; reach >= 0; reach--) {
-                var target = shadowStrength * Math.pow(1 - Math.max(reach - 0.5, 0) / Math.max(bars.shadowRange, 1), 2)
-                var steps = Math.round(255 * (1 - (1 - target) / (1 - covered)))
-                if (steps < 1)
-                  continue
-                covered = 1 - (1 - covered) * (1 - steps / 255)
-                rings.push({ reach: reach, alpha: steps / 255 })
-              }
-              return rings
-            }
+            ui: look
+            backend: store
+            focused: modelData.focused
+            title: modelData.title
             x: Math.round(desk.width * modelData.x)
             y: modelData.y
             width: Math.round(desk.width * modelData.width)
             height: modelData.height
-
-            Item {
-              id: shadow
-              visible: bars.shadows
-              x: -bars.shadowRange
-              y: bars.shadowOffset - bars.shadowRange
-              width: frame.width + 2 * bars.shadowRange
-              height: frame.height + 2 * bars.shadowRange
-              layer.enabled: true
-              layer.format: ShaderEffectSource.RGBA16F
-
-              Repeater {
-                model: frame.shadowRings
-
-                Shape {
-                  id: ring
-                  required property var modelData
-                  readonly property real inset: bars.shadowRange - modelData.reach
-                  readonly property real corner: bars.radius + modelData.reach
-                  preferredRendererType: Shape.CurveRenderer
-
-                  ShapePath {
-                    strokeColor: "transparent"
-                    fillColor: Qt.rgba(0, 0, 0, ring.modelData.alpha)
-                    PathSvg {
-                      path: bars.outline(ring.inset, ring.inset, shadow.width - ring.inset, shadow.height - ring.inset,
-                        [ring.corner, ring.corner, ring.corner, ring.corner])
-                    }
-                  }
-                }
-              }
-            }
-
-            Shape {
-              preferredRendererType: Shape.CurveRenderer
-
-              ShapePath {
-                strokeColor: "transparent"
-                fillColor: bars.barColor
-                PathSvg { path: bars.outline(0, 0, frame.width, frame.height, [bars.radius, bars.radius, bars.radius, bars.radius]) }
-              }
-
-              ShapePath {
-                strokeColor: "transparent"
-                fillColor: bars.background
-                PathSvg { path: bars.outline(0, bars.barHeight, frame.width, frame.height, [0, 0, bars.radius, bars.radius]) }
-              }
-
-              ShapePath {
-                strokeColor: "transparent"
-                fillColor: bars.borderSize > 0 ? frame.edgeColor : "transparent"
-                fillRule: ShapePath.OddEvenFill
-                PathSvg {
-                  path: bars.outline(-bars.borderSize, -bars.borderSize, frame.width + bars.borderSize, frame.height + bars.borderSize,
-                    [bars.radius + bars.borderSize, bars.radius + bars.borderSize, bars.radius + bars.borderSize, bars.radius + bars.borderSize])
-                    + " " + bars.outline(0, 0, frame.width, frame.height, [bars.radius, bars.radius, bars.radius, bars.radius])
-                }
-              }
-            }
-
-            Text {
-              readonly property bool centered: bars.aresta && bars.align === "center"
-              readonly property bool rightAligned: bars.aresta && bars.align === "right"
-              x: !bars.aresta ? 10 : centered ? (parent.width - width) / 2
-                : bars.buttonsRight ? bars.sideInset : bars.sideInset + 2 * bars.lightGap + frame.lightsWidth
-              width: !bars.aresta ? parent.width - 36 - frame.omarchyWidth
-                : centered ? parent.width - 2 * bars.sideInset - 4 * bars.lightGap - 2 * frame.lightsWidth
-                : parent.width - 2 * bars.sideInset - 2 * bars.lightGap - frame.lightsWidth
-              height: bars.barHeight
-              verticalAlignment: Text.AlignVCenter
-              horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
-              elide: Text.ElideRight
-              text: frame.modelData.title
-              color: bars.foreground
-              font.family: "monospace"
-              font.pixelSize: 12
-            }
-
-            Row {
-              id: lights
-              visible: bars.aresta
-              x: bars.buttonsRight ? parent.width - width - bars.sideInset : bars.sideInset
-              y: bars.lightInset
-              spacing: bars.lightGap
-
-              HoverHandler { id: lightsHover }
-
-              Repeater {
-                model: bars.buttonsRight ? bars.lights.slice().reverse() : bars.lights
-
-                Rectangle {
-                  id: light
-                  required property var modelData
-                  width: bars.lightSize
-                  height: bars.lightSize
-                  radius: Math.floor(bars.lightSize / 2)
-                  color: frame.focused || !bars.grey ? modelData.color : "#998e8e93"
-
-                  Text {
-                    anchors.centerIn: parent
-                    visible: !bars.hoverIcons || lightsHover.hovered
-                    text: light.modelData.icon
-                    color: "#99000000"
-                    font.family: "sans"
-                    font.pixelSize: Math.round(bars.lightSize * 0.62)
-                  }
-                }
-              }
-            }
-
-            Row {
-              visible: !bars.aresta
-              anchors.right: parent.right
-              anchors.rightMargin: 10
-              y: 5
-              spacing: 8
-
-              Repeater {
-                model: ["−", "□", "×"]
-
-                Rectangle {
-                  id: button
-                  required property string modelData
-                  width: 20
-                  height: 20
-                  color: bars.barColor
-
-                  Text {
-                    anchors.centerIn: parent
-                    text: button.modelData
-                    color: bars.foreground
-                    font.family: "sans"
-                    font.pixelSize: 12
-                  }
-                }
-              }
-            }
           }
         }
       }
