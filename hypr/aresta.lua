@@ -25,7 +25,6 @@ local settings = {
   border_size = 1,
   border_light_opacity = 33,
   border_dark_opacity = 86,
-  border_rim_enabled = true,
   shadow_enabled = true,
   shadow_range = 45,
   shadow_offset = 0,
@@ -106,8 +105,7 @@ local function theme_is_dark()
 end
 
 if settings.border_enabled then
-  local dark = theme_is_dark()
-  local line = "rgba(000000" .. alpha(dark and settings.border_dark_opacity or settings.border_light_opacity) .. ")"
+  local line = "rgba(000000" .. alpha(theme_is_dark() and settings.border_dark_opacity or settings.border_light_opacity) .. ")"
   hl.config({
     general = {
       border_size = math.floor(settings.border_size),
@@ -117,18 +115,6 @@ if settings.border_enabled then
       },
     },
   })
-  if dark and settings.border_rim_enabled then
-    hl.config({
-      decoration = {
-        glow = {
-          enabled = true,
-          range = 1,
-          render_power = 1,
-          color = "rgba(ffffff5c)",
-        },
-      },
-    })
-  end
 end
 
 if settings.corners_enabled then

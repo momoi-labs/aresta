@@ -259,8 +259,7 @@ Window {
         { type: "toggle", key: "border_enabled", label: qsTr("Thin neutral border"), hint: qsTr("Off brings back Omarchy's colored border") },
         { type: "stepper", key: "border_size", requires: "border_enabled", label: qsTr("Window border width"), min: 0, max: 8, unit: "px" },
         { type: "slider", key: "border_light_opacity", requires: "border_enabled", label: qsTr("Border opacity, light themes"), min: 0, max: 100, step: 1, unit: "%" },
-        { type: "slider", key: "border_dark_opacity", requires: "border_enabled", label: qsTr("Border opacity, dark themes"), min: 0, max: 100, step: 1, unit: "%" },
-        { type: "toggle", key: "border_rim_enabled", requires: "border_enabled", label: qsTr("Inner rim on dark themes"), hint: qsTr("A light line just inside the border") }
+        { type: "slider", key: "border_dark_opacity", requires: "border_enabled", label: qsTr("Border opacity, dark themes"), min: 0, max: 100, step: 1, unit: "%" }
       ] },
       { title: qsTr("Window Shadow"), rows: [
         { type: "toggle", key: "shadow_enabled", label: qsTr("Show window shadows") },
@@ -1373,7 +1372,6 @@ Window {
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
       readonly property bool dark: store.themeDark(store.themeName)
-      readonly property bool rim: store.revision >= 0 && neutralBorder && dark && store.flag("border_rim_enabled")
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
       readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
       readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 0
@@ -1528,18 +1526,6 @@ Window {
                 PathSvg {
                   path: bars.outline(-frame.edge, -frame.edge, frame.width + frame.edge, frame.height + frame.edge,
                     [bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge, bars.rounding + frame.edge])
-                }
-              }
-
-              ShapePath {
-                strokeColor: bars.rim ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
-                strokeWidth: 1
-                fillColor: "transparent"
-                PathSvg {
-                  path: "M" + bars.rounding + " 30.5 H" + (frame.width - bars.rounding)
-                    + " M" + bars.rounding + " " + (frame.height - 0.5) + " H" + (frame.width - bars.rounding)
-                    + " M0.5 " + (30 + bars.rounding) + " V" + (frame.height - bars.rounding)
-                    + " M" + (frame.width - 0.5) + " " + (30 + bars.rounding) + " V" + (frame.height - bars.rounding)
                 }
               }
             }

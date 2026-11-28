@@ -119,8 +119,7 @@ path.
 - **Tiled windows** get no title bar.
 - **Every window** gets rounded corners, a soft shadow and a thin dark
   outline instead of a colored border. The outline follows the theme: light
-  themes get a faint line, dark themes get a strong line with a light rim
-  inside it.
+  themes get a faint line, dark themes get a strong line.
 
 Turn a workspace floating with Omarchy's workspace layout toggle to see the
 title bars.
