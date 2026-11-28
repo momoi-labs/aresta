@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Dialogs
-import QtQuick.Effects
 import QtQuick.Shapes
 import QtQuick.Window
 import Aresta as App
@@ -1373,8 +1372,8 @@ Window {
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
-      readonly property real shadowRange: store.revision >= 0 ? Math.floor(store.number("shadow_range")) : 28
-      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 8
+      readonly property real shadowRange: store.revision >= 0 ? Math.floor(store.number("shadow_range")) : 55
+      readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 18
       readonly property var themeColors: {
         var map = {}
         var list = store.themePalette(store.themeName)
@@ -1452,19 +1451,56 @@ Window {
               ? (focused ? bars.themeColors.hyprland_active_border || bars.themeColors.accent || look.foreground
                 : bars.themeColors.hyprland_inactive_border || "#aa595959")
               : Qt.rgba(1, 1, 1, store.number(focused ? "border_active_opacity" : "border_inactive_opacity") / 100)
+            readonly property real shadowStrength: (store.revision >= 0
+              ? store.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : 24) / 100
+            readonly property var shadowRings: {
+              var rings = []
+              var covered = 0
+              for (var reach = bars.shadowRange; reach >= 0; reach--) {
+                var target = shadowStrength * Math.pow(1 - Math.max(reach - 0.5, 0) / Math.max(bars.shadowRange, 1), 2)
+                var steps = Math.round(255 * (1 - (1 - target) / (1 - covered)))
+                if (steps < 1)
+                  continue
+                covered = 1 - (1 - covered) * (1 - steps / 255)
+                rings.push({ reach: reach, alpha: steps / 255 })
+              }
+              return rings
+            }
             x: desk.width * modelData.x
             y: modelData.y
             width: desk.width * modelData.width
             height: modelData.height
 
-            RectangularShadow {
+            Item {
+              id: shadow
               visible: bars.shadows
-              anchors.fill: parent
-              offset.y: bars.shadowOffset
-              radius: bars.rounding
-              blur: bars.shadowRange
-              color: Qt.rgba(0, 0, 0, (store.revision >= 0
-                ? store.number(frame.focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : 35) / 100)
+              x: -bars.shadowRange
+              y: bars.shadowOffset - bars.shadowRange
+              width: frame.width + 2 * bars.shadowRange
+              height: frame.height + 2 * bars.shadowRange
+              layer.enabled: true
+              layer.format: ShaderEffectSource.RGBA16F
+
+              Repeater {
+                model: frame.shadowRings
+
+                Shape {
+                  id: ring
+                  required property var modelData
+                  readonly property real inset: bars.shadowRange - modelData.reach
+                  readonly property real corner: bars.rounding + modelData.reach
+                  preferredRendererType: Shape.CurveRenderer
+
+                  ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: Qt.rgba(0, 0, 0, ring.modelData.alpha)
+                    PathSvg {
+                      path: bars.outline(ring.inset, ring.inset, shadow.width - ring.inset, shadow.height - ring.inset,
+                        [ring.corner, ring.corner, ring.corner, ring.corner])
+                    }
+                  }
+                }
+              }
             }
 
             Shape {
