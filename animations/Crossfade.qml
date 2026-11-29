@@ -20,7 +20,10 @@ Item {
 
   property bool held: false
   property bool theme: false
+  property bool reload: false
   property string owner: ""
+  property int ahead: 0
+  property real thawed: 0
   property bool fading: false
   property real cover: 1
 
@@ -29,8 +32,12 @@ Item {
       fade.stop()
       finish()
     }
-    theme = theme || forTheme
-    if (forTheme) owner = ""
+    if (forTheme) {
+      theme = true
+      ahead -= 1
+    } else {
+      reload = true
+    }
     cover = 1
     held = true
     settle.stop()
@@ -38,16 +45,28 @@ Item {
     limit.restart()
   }
 
+  function own(id) {
+    owner = id
+    ahead += 1
+  }
+
   function release(delay) {
-    if (!held || fading) return
-    settle.interval = delay
+    if (!held || fading || theme || reload) return
+    settle.interval = Math.max(delay, thawed + themeSettle - Date.now())
     settle.restart()
   }
 
   function thaw(id) {
-    if (!held || fading || !theme || id !== owner) return
+    if (!held || fading || !theme || ahead !== 0 || id !== owner) return
+    theme = false
+    thawed = Date.now()
     Quickshell.execDetached(["sh", "-c", "omarchy-shell background setInstant \"$(readlink \"$HOME/.local/state/omarchy/current/background\")\""])
     release(themeSettle)
+  }
+
+  function settled() {
+    reload = false
+    release(reloadSettle)
   }
 
   function reveal() {
@@ -62,7 +81,9 @@ Item {
     held = false
     fading = false
     theme = false
-    owner = ""
+    reload = false
+    ahead = Math.max(ahead, 0)
+    thawed = 0
   }
 
   GlobalShortcut { appid: "aresta"; name: "freeze"; description: "Transition: hold the screen for a reload"; onPressed: root.hold(false) }
@@ -70,15 +91,15 @@ Item {
 
   IpcHandler {
     target: "aresta.animations"
-    function own(id: string): void { if (root.held && root.theme && !root.fading) root.owner = id }
+    function own(id: string): void { root.own(id) }
     function thaw(id: string): void { root.thaw(id) }
   }
 
   Connections {
     target: Hyprland
-    enabled: root.held && !root.theme
+    enabled: root.held && root.reload
     function onRawEvent(event) {
-      if (event && String(event.name) === "configreloaded") root.release(root.reloadSettle)
+      if (event && String(event.name) === "configreloaded") root.settled()
     }
   }
 
