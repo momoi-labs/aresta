@@ -131,7 +131,6 @@ Item {
       radius: 9
       source: root.wallpaperUrl
       sourceSize.width: 1400
-      fillMode: Image.PreserveAspectCrop
       asynchronous: true
     }
 

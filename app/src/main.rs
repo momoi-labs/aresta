@@ -19,6 +19,7 @@ fn main() {
         return;
     }
 
+    unsafe { std::env::set_var("QT_HIGHDPI_DISABLE_2X_IMAGE_LOADING", "1") };
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
 
