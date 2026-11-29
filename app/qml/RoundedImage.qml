@@ -12,6 +12,7 @@ Item {
   property alias asynchronous: image.asynchronous
   readonly property bool ready: image.status === Image.Ready && image.implicitWidth > 0 && image.implicitHeight > 0
     && width > 0 && height > 0
+  readonly property real ratio: Window.window ? Window.window.devicePixelRatio : 1
   readonly property rect crop: {
     if (!ready)
       return Qt.rect(0, 0, 1, 1)
@@ -39,8 +40,9 @@ Item {
     ShapePath {
       strokeColor: "transparent"
       fillItem: image
-      fillTransform: PlanarTransform.fromAffineMatrix(root.width / root.crop.width, 0, 0, root.height / root.crop.height,
-        -root.crop.x * root.width / root.crop.width, -root.crop.y * root.height / root.crop.height)
+      fillTransform: PlanarTransform.fromAffineMatrix(root.ratio * root.width / root.crop.width, 0, 0,
+        root.ratio * root.height / root.crop.height, -root.crop.x * root.width / root.crop.width,
+        -root.crop.y * root.height / root.crop.height)
 
       PathRectangle {
         width: root.width
