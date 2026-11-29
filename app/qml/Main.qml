@@ -388,6 +388,14 @@ Window {
     accent: store.accent
   }
 
+  Image {
+    visible: false
+    source: window.fileUrl(store.currentWallpaper)
+    sourceSize.width: 1400
+    fillMode: Image.PreserveAspectCrop
+    asynchronous: true
+  }
+
   Timer {
     interval: 250
     running: true
