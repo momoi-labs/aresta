@@ -21,6 +21,7 @@ pub struct Entry {
 fn defaults() -> Vec<Entry> {
     use Value::{Flag, List, Number, Text};
     let hyprland = [
+        ("windows_enabled", Flag(true)),
         ("corners_enabled", Flag(true)),
         ("border_enabled", Flag(true)),
         ("traffic_lights_enabled", Flag(true)),
@@ -206,6 +207,7 @@ pub const PAGES: &[Page] = &[
     Page {
         id: "windows",
         keys: &[
+            "windows_enabled",
             "corners_enabled",
             "window_rounding",
             "window_rounding_power",

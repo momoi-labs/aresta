@@ -166,6 +166,31 @@ static bool loadShaders(const std::string& folder) {
     return g_pHyprRenderer->reloadShaders(folder);
 }
 
+static bool useShaders(const std::string& folder) {
+    if (folder == g_shaderFolder)
+        return true;
+
+    g_shaderFolder = folder;
+    const bool loaded = folder.empty() ? loadShaders("") : loadShaders(folder) && shadowCompiles();
+    if (!loaded) {
+        g_shaderFolder.clear();
+        loadShaders("");
+    }
+
+    damageMonitors();
+    return loaded;
+}
+
+static int luaBlurredShadow(lua_State*) {
+    useShaders(shaderFolder());
+    return 0;
+}
+
+static int luaStockShadow(lua_State*) {
+    useShaders("");
+    return 0;
+}
+
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
     return HYPRLAND_API_VERSION;
 }
@@ -186,20 +211,17 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (!g_shaderHook)
         throw std::runtime_error("aresta-windows: could not hook the shader load call");
 
-    g_shaderFolder = shaderFolder();
-    if (g_shaderFolder.empty() || !loadShaders(g_shaderFolder) || !shadowCompiles()) {
-        g_shaderFolder.clear();
-        loadShaders("");
-        throw std::runtime_error("aresta-windows: could not load the shadow shader, run Aresta's install.sh again");
-    }
+    if (!HyprlandAPI::addLuaFunction(handle, "aresta_windows", "blurred_shadow", &luaBlurredShadow) ||
+        !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "stock_shadow", &luaStockShadow))
+        throw std::runtime_error("aresta-windows: could not add the shadow switch to the config");
 
-    damageMonitors();
+    const auto folder = shaderFolder();
+    if (folder.empty() || !useShaders(folder))
+        throw std::runtime_error("aresta-windows: could not load the shadow shader, run Aresta's install.sh again");
 
     return {"aresta-windows", "Straight seam under the title bar and a blurred window shadow", "Aresta", "1.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
-    g_shaderFolder.clear();
-    loadShaders("");
-    damageMonitors();
+    useShaders("");
 }

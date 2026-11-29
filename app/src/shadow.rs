@@ -20,6 +20,7 @@ pub mod qobject {
         #[qproperty(f64, margin)]
         #[qproperty(f64, offset)]
         #[qproperty(f64, inner)]
+        #[qproperty(f64, falloff)]
         type WindowShadow = super::WindowShadowRust;
 
         #[cxx_override]
@@ -47,6 +48,7 @@ pub struct WindowShadowRust {
     margin: f64,
     offset: f64,
     inner: f64,
+    falloff: f64,
 }
 
 impl cxx_qt::Initialize for qobject::WindowShadow {
@@ -72,6 +74,9 @@ impl cxx_qt::Initialize for qobject::WindowShadow {
         self.as_mut()
             .on_inner_changed(|item| item.update())
             .release();
+        self.as_mut()
+            .on_falloff_changed(|item| item.update())
+            .release();
     }
 }
 
@@ -86,7 +91,10 @@ impl qobject::WindowShadow {
         if wide < 1 || tall < 1 {
             return;
         }
-        let pixels = alpha(wide as usize, tall as usize, &self);
+        let pixels = match self.falloff > 0.0 {
+            true => stock(wide as usize, tall as usize, &self),
+            false => alpha(wide as usize, tall as usize, &self),
+        };
         let image =
             unsafe { QImage::from_raw_bytes(pixels, wide, tall, QImageFormat::Format_ARGB32) };
         let mut painter = unsafe { Pin::new_unchecked(painter) };
@@ -111,6 +119,38 @@ fn erf(x: f64) -> f64 {
 fn span(from: f64, to: f64, at: f64, sigma: f64) -> f64 {
     let scale = std::f64::consts::FRAC_1_SQRT_2 / sigma;
     0.5 * (erf((to - at) * scale) - erf((from - at) * scale))
+}
+
+fn stock(wide: usize, tall: usize, shape: &WindowShadowRust) -> Vec<u8> {
+    let (width, height) = (wide as f64, tall as f64);
+    let range = shape.reach.max(0.001);
+    let power = shape.power.max(1.0);
+    let radius = range + shape.corner;
+    let left = shape.margin + shape.inner;
+    let right = width - shape.margin - shape.inner;
+    let top = shape.margin - shape.offset + shape.inner;
+    let bottom = height - shape.margin - shape.offset - shape.inner;
+    let mut pixels = vec![0; wide * tall * 4];
+    for y in 0..tall {
+        for x in 0..wide {
+            let (across, down) = (x as f64 + 0.5, y as f64 + 0.5);
+            if across >= left && across < right && down >= top && down < bottom {
+                continue;
+            }
+            let side = (radius - across).max(across - width + radius);
+            let level = (radius - down).max(down - height + radius);
+            let cover = match side > 0.0 && level > 0.0 {
+                true => {
+                    let distance = (side.powf(power) + level.powf(power)).powf(1.0 / power);
+                    ((radius - distance) / range).clamp(0.0, 1.0)
+                }
+                false => (across.min(width - across).min(down).min(height - down) / range).min(1.0),
+            };
+            pixels[(y * wide + x) * 4 + 3] =
+                (255.0 * shape.strength * cover.powf(shape.falloff) + 0.5).floor() as u8;
+        }
+    }
+    pixels
 }
 
 fn alpha(wide: usize, tall: usize, shape: &WindowShadowRust) -> Vec<u8> {
