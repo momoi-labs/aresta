@@ -201,7 +201,11 @@ fn write_status(status: &Status) {
     let _ = fs::write(status_path(), text);
 }
 
-pub fn run(force: bool) -> Result<(), String> {
+pub fn run(
+    force: bool,
+    hold_theme: impl Fn(&Settings) -> Option<String>,
+    thaw_theme: impl Fn(&str),
+) -> Result<(), String> {
     let _ = fs::create_dir_all(state());
     let _lock =
         fs::File::create(state().join("auto-lock")).and_then(|file| file.lock().map(|()| file));
@@ -248,16 +252,22 @@ pub fn run(force: bool) -> Result<(), String> {
         return Ok(());
     };
     let keep = matches!(settings.get("wallpaper_keep"), Some(Value::Flag(true)));
-    theme::switch(slug, theme::set_command(slug), |_| {
+    let mut hold = None;
+    let result = theme::switch(slug, theme::set_command(slug), |_| {
         let on = matches!(
             Settings::load().get("appearance_auto"),
             Some(Value::Flag(true))
         );
         if on {
+            hold = hold_theme(&settings);
             wallpaper::prepare(slug, keep);
         }
         on
-    })?;
+    });
+    if let Some(hold) = hold {
+        thaw_theme(&hold);
+    }
+    result?;
     fs::write(transition_path(), format!("{}\n", plan.current.at))
         .map_err(|error| format!("{}: {error}", transition_path().display()))
 }
