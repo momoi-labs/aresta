@@ -19,6 +19,6 @@ fn main() {
         "qml/WindowFrame.qml",
     ]))
     .qt_module("Quick")
-    .files(["src/backend.rs"])
+    .files(["src/backend.rs", "src/shadow.rs"])
     .build();
 }
