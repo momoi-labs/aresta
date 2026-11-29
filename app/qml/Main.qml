@@ -50,6 +50,12 @@ Window {
     { value: "accent", label: qsTr("Theme accent") }
   ]
 
+  readonly property var transitionStyles: [
+    { value: "crossfade", label: qsTr("Crossfade") },
+    { value: "wipe", label: qsTr("Omarchy wipe") },
+    { value: "katana", label: qsTr("Katana") }
+  ]
+
   readonly property var scheduleOptions: [
     { value: "solar", label: qsTr("Sunset to Sunrise") },
     { value: "custom", label: qsTr("Custom") }
@@ -304,7 +310,9 @@ Window {
     ] },
     { id: "animations", name: qsTr("Animations"), block: 1, groups: [
       { rows: [
-        { type: "toggle", key: "transitions_enabled", label: qsTr("Crossfade changes"), hint: qsTr("Fades to the result when a theme or window setting changes") }
+        { type: "toggle", key: "transitions_enabled", label: qsTr("Use Aresta transitions"), hint: qsTr("Plays the style below when the theme, the wallpaper or a window setting changes. Off brings back Omarchy's default transitions.") },
+        { type: "animation_preview", label: qsTr("Transition preview") },
+        { type: "segment", key: "transitions_style", requires: "transitions_enabled", label: qsTr("Style"), options: transitionStyles, otherwise: "crossfade" }
       ] }
     ] },
     { id: "keyboard", name: qsTr("Shortcuts"), block: 2, groups: [
@@ -751,6 +759,7 @@ Window {
                     onTargetedChanged: if (targeted) Qt.callLater(window.reveal, rowLoader)
                     sourceComponent: group.sources ? null
                       : modelData.type === "appearance_preview" ? appearancePreviewRow
+                      : modelData.type === "animation_preview" ? animationPreviewRow
                       : modelData.type === "wallpaper" ? wallpaperRow
                       : modelData.type === "bar" ? barRow
                       : modelData.type === "dock" ? dockRow
@@ -861,6 +870,15 @@ Window {
       backend: store
       themeTitle: window.themeTitle
       wallpaperUrl: window.fileUrl(store.currentWallpaper)
+    }
+  }
+
+  Component {
+    id: animationPreviewRow
+
+    AnimationPreview {
+      ui: look
+      backend: store
     }
   }
 

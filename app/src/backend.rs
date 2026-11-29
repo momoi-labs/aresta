@@ -80,6 +80,10 @@ pub mod qobject {
         fn refresh_themes(self: Pin<&mut Self>);
 
         #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(&self) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "themeSlug"]
         fn theme_slug(&self, name: &QString) -> QString;
 
@@ -838,6 +842,17 @@ impl qobject::Backend {
             .iter()
             .map(|image| QString::from(&image.display().to_string()))
             .collect()
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        Command::new("hyprctl")
+            .args(["-j", "getoption", "animations:enabled"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+            .is_some_and(|option| option["bool"] == serde_json::Value::Bool(false))
     }
 
     pub fn thumbnail(&self, path: &QString, size: i32) -> QString {
