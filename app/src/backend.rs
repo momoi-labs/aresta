@@ -364,6 +364,19 @@ fn freeze_theme() -> Option<String> {
     Some(hold)
 }
 
+pub fn hold_theme(settings: &Settings) -> Option<String> {
+    let smooth = matches!(settings.get("transitions_enabled"), Some(Value::Flag(true)))
+        && enabled_plugins()
+            .is_ok_and(|plugins| plugins.iter().any(|id| id.ends_with(".animations")));
+    let hold = smooth.then(freeze_theme).flatten()?;
+    animations("own", &hold);
+    Some(hold)
+}
+
+pub fn thaw_theme(hold: &str) {
+    animations("thaw", hold);
+}
+
 fn wait_covered() {
     let limit = Instant::now() + FREEZE_LIMIT;
     while Instant::now() < limit {
