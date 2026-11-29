@@ -2,21 +2,26 @@
 #include <stdexcept>
 #include <string>
 
+#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/view/Window.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/plugins/HookSystem.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/decorations/DecorationPositioner.hpp>
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 
-using DrawElement = void (*)(void*, WP<IPassElement>, const CRegion&);
+using STextureRenderData = Render::GL::CHyprOpenGLImpl::STextureRenderData;
+using DrawElement        = void (*)(void*, WP<IPassElement>, const CRegion&);
+using RenderTexture      = void (*)(void*, SP<Render::ITexture>, const CBox&, const STextureRenderData&);
 
-static const std::string TARGET = "Render::IElementRenderer::drawElement(Hyprutils::Memory::CWeakPointer<IPassElement>";
-
-static CFunctionHook* g_hook = nullptr;
+static CFunctionHook* g_elementHook = nullptr;
+static CFunctionHook* g_textureHook = nullptr;
+static CBox           g_box;
+static double         g_rows = 0;
 
 static bool hasTitleBar(const PHLWINDOW& window, double height) {
     for (const auto& decoration : window->m_windowDecorations) {
@@ -30,70 +35,93 @@ static bool hasTitleBar(const PHLWINDOW& window, double height) {
     return false;
 }
 
-static bool seamClips(CSurfacePassElement& element, CBox& upper, CBox& lower) {
+static bool underTitleBar(CSurfacePassElement& element, CBox& box) {
     const auto& data    = element.m_data;
     const auto  monitor = data.pMonitor.lock();
 
-    if (!monitor || !data.pWindow || data.popup || data.dontRound || data.rounding <= 0)
+    if (!monitor || !data.pWindow || !data.decorate || data.popup || data.dontRound || data.rounding <= 0)
         return false;
 
-    CBox box = element.getTexBox();
+    if (!data.pWindow->m_ruleApplicator->decorate().valueOrDefault())
+        return false;
+
+    box = element.getTexBox();
     box.scale(monitor->m_scale).round();
 
     const double top = std::round((data.pos.y - monitor->m_position.y) * monitor->m_scale);
     if (std::abs(box.y - top) >= 1 || box.height < 2.0 * data.rounding)
         return false;
 
-    if (!hasTitleBar(data.pWindow, data.rounding / monitor->m_scale))
-        return false;
-
-    auto& modif = g_pHyprRenderer->m_renderData.renderModif;
-    CBox  strip = {box.x, box.y, box.width, sc<double>(data.rounding)};
-    modif.applyToBox(box);
-    modif.applyToBox(strip);
-
-    const double left   = std::floor(box.x) - 1;
-    const double right  = std::ceil(box.x + box.width) + 1;
-    const double seam   = std::round(strip.y + strip.height);
-    const double first  = std::floor(box.y) - 1;
-    const double bottom = std::ceil(box.y + box.height) + 1;
-
-    upper = {left, first, right - left, seam - first};
-    lower = {left, seam, right - left, bottom - seam};
-
-    if (!data.clipBox.empty()) {
-        upper = upper.intersection(data.clipBox);
-        lower = lower.intersection(data.clipBox);
-    }
-
-    return !upper.empty() && !lower.empty();
+    return hasTitleBar(data.pWindow, data.rounding / monitor->m_scale);
 }
 
 static void hkDrawElement(void* self, WP<IPassElement> element, const CRegion& damage) {
-    const auto original = rc<DrawElement>(g_hook->m_original);
+    const auto original = rc<DrawElement>(g_elementHook->m_original);
     const auto surface  = element && element->type() == EK_SURFACE ? dynamic_cast<CSurfacePassElement*>(element.get()) : nullptr;
 
-    CBox upper, lower;
-    if (!surface || !seamClips(*surface, upper, lower)) {
+    if (!surface || !underTitleBar(*surface, g_box)) {
         original(self, element, damage);
         return;
     }
 
-    auto&      data     = surface->m_data;
-    const CBox clip     = data.clipBox;
-    const bool feedback = g_pHyprRenderer->m_bBlockSurfaceFeedback;
-
-    data.dontRound                           = true;
-    data.clipBox                             = upper;
-    g_pHyprRenderer->m_bBlockSurfaceFeedback = true;
+    g_rows = surface->m_data.rounding;
     original(self, element, damage);
+    g_rows = 0;
+}
 
-    data.dontRound                           = false;
-    data.clipBox                             = lower;
-    g_pHyprRenderer->m_bBlockSurfaceFeedback = feedback;
-    original(self, element, damage);
+static void hkRenderTexture(void* self, SP<Render::ITexture> tex, const CBox& box, const STextureRenderData& data) {
+    const auto original = rc<RenderTexture>(g_textureHook->m_original);
 
-    data.clipBox = clip;
+    if (g_rows <= 0 || data.round <= 0 || !data.damage || data.damage->empty() || box != g_box) {
+        original(self, tex, box, data);
+        return;
+    }
+
+    auto&      render = g_pHyprRenderer->m_renderData;
+    const CBox clip   = render.clipBox;
+
+    CRegion area = *data.damage;
+    if (!clip.empty() || !data.clipRegion.empty()) {
+        area = data.clipRegion.empty() ? CRegion(clip) : data.clipRegion;
+        if (!clip.empty())
+            area.intersect(clip);
+    }
+
+    CBox upper = {box.x - 1, box.y - 1, box.width + 2, g_rows + 1};
+    render.renderModif.applyToBox(upper);
+    upper.round();
+
+    CRegion top = area.copy().intersect(upper);
+    area.subtract(upper);
+
+    STextureRenderData part = data;
+    part.clipRegion         = {};
+    render.clipBox          = {};
+
+    if (!top.empty()) {
+        part.damage = &top;
+        part.round  = 0;
+        original(self, tex, box, part);
+    }
+
+    if (!area.empty()) {
+        part.damage = &area;
+        part.round  = data.round;
+        original(self, tex, box, part);
+    }
+
+    render.clipBox = clip;
+}
+
+static CFunctionHook* hook(HANDLE handle, const std::string& name, const std::string& signature, void* destination) {
+    for (const auto& match : HyprlandAPI::findFunctionsByName(handle, name)) {
+        if (!match.demangled.starts_with(signature))
+            continue;
+
+        const auto found = HyprlandAPI::createFunctionHook(handle, match.address, destination);
+        return found && found->hook() ? found : nullptr;
+    }
+    return nullptr;
 }
 
 static void damageMonitors() {
@@ -109,16 +137,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != __hyprland_api_get_client_hash())
         throw std::runtime_error("aresta-seam: built for another Hyprland version, run Aresta's install.sh again");
 
-    for (const auto& match : HyprlandAPI::findFunctionsByName(handle, "drawElement")) {
-        if (!match.demangled.starts_with(TARGET))
-            continue;
-
-        g_hook = HyprlandAPI::createFunctionHook(handle, match.address, rc<void*>(&hkDrawElement));
-        break;
-    }
-
-    if (!g_hook || !g_hook->hook())
+    g_elementHook = hook(handle, "drawElement", "Render::IElementRenderer::drawElement(Hyprutils::Memory::CWeakPointer<IPassElement>", rc<void*>(&hkDrawElement));
+    if (!g_elementHook)
         throw std::runtime_error("aresta-seam: could not hook the surface draw call");
+
+    g_textureHook = hook(handle, "renderTextureInternal", "Render::GL::CHyprOpenGLImpl::renderTextureInternal(", rc<void*>(&hkRenderTexture));
+    if (!g_textureHook)
+        throw std::runtime_error("aresta-seam: could not hook the texture draw call");
 
     damageMonitors();
 
