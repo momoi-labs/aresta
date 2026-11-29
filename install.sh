@@ -36,6 +36,7 @@ WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 OLD_SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
 SETTINGS="$HOME/.config/aresta/settings.toml"
+SHADOW_MIGRATED="$HOME/.config/aresta/shadow-offset-migrated"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 warn() { echo -e "install.sh: $*" >&2; }
@@ -54,8 +55,12 @@ if [[ -f $OLD_SEAM_PLUGIN ]]; then
   rm -f "$OLD_SEAM_PLUGIN"
 fi
 
-if [[ ! -f $WINDOWS_PLUGIN && -f $SETTINGS ]]; then
-  sed -i -E 's/^shadow_offset[[:space:]]*=[[:space:]]*0(\.0*)?[[:space:]]*$/shadow_offset = 18/' "$SETTINGS"
+if [[ ! -f $SHADOW_MIGRATED ]]; then
+  if [[ -f $SETTINGS ]]; then
+    sed -i -E 's/^shadow_offset[[:space:]]*=[[:space:]]*0(\.0*)?[[:space:]]*$/shadow_offset = 18/' "$SETTINGS"
+  fi
+  mkdir -p "$(dirname "$SHADOW_MIGRATED")"
+  touch "$SHADOW_MIGRATED"
 fi
 
 say "Building the window plugin"

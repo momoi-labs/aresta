@@ -247,6 +247,8 @@ It builds the `aresta-windows` Hyprland plugin from `hypr/windows` with `make`
 and `g++` against the installed Hyprland headers, and installs it to
 `~/.local/lib/aresta/aresta-windows.so`, with its shadow shader in
 `~/.local/lib/aresta/shaders/`. It removes the older `aresta-seam.so`.
+The first run moves a saved shadow offset of 0 to the new default of 18 and
+records that in `~/.config/aresta/shadow-offset-migrated`, so a later 0 stays.
 `hypr/aresta.lua` loads the plugin when that file exists. When the build or
 the load fails, the script prints the reason and Aresta keeps working, with
 round corners under the title bar and the even shadow. Run
