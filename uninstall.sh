@@ -30,6 +30,7 @@ APP_DESKTOP="$HOME/.local/share/applications/aresta-settings.desktop"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
 APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
+SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 
@@ -119,12 +120,16 @@ if [[ -f $UNIT_DIR/aresta-auto.timer ]]; then
   systemctl --user disable --now aresta-auto.timer >/dev/null 2>&1 || true
 fi
 
-for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
+hyprctl plugin unload "$SEAM_PLUGIN" >/dev/null 2>&1 || true
+
+for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$SEAM_PLUGIN" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
   if [[ -f $file ]]; then
     say "Removing $file"
     rm "$file"
   fi
 done
+
+rmdir "$(dirname "$SEAM_PLUGIN")" 2>/dev/null || true
 
 if command -v gtk-update-icon-cache >/dev/null && [[ -d $ICON_THEME ]]; then
   gtk-update-icon-cache -q -t -f "$ICON_THEME" || true

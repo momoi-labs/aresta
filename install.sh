@@ -31,9 +31,12 @@ APP_DESKTOP="$HOME/.local/share/applications/aresta-settings.desktop"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
 APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
+SEAM_DIR="$REPO/hypr/seam"
+SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
-fail() { echo -e "install.sh: $*" >&2; exit 1; }
+warn() { echo -e "install.sh: $*" >&2; }
+fail() { warn "$*"; exit 1; }
 
 [[ -f $CONFIG ]] || fail "$CONFIG not found"
 grep -qxF "$TOGGLES" "$CONFIG" || grep -qxF "$REQUIRE" "$CONFIG" ||
@@ -42,6 +45,16 @@ command -v cargo >/dev/null || fail "cargo not found; it builds Aresta Settings"
 
 say "Building Aresta Settings"
 cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
+
+say "Building the title bar seam plugin"
+if ! make -C "$SEAM_DIR" -B; then
+  warn "the title bar seam plugin did not build (error above); Aresta keeps the rounded seam under the title bar"
+  hyprctl plugin unload "$SEAM_PLUGIN" >/dev/null 2>&1 || true
+  rm -f "$SEAM_PLUGIN"
+elif ! cmp -s "$SEAM_DIR/aresta-seam.so" "$SEAM_PLUGIN"; then
+  hyprctl plugin unload "$SEAM_PLUGIN" >/dev/null 2>&1 || true
+  install -Dm755 "$SEAM_DIR/aresta-seam.so" "$SEAM_PLUGIN"
+fi
 
 if [[ -L $TARGET && $(readlink -f "$TARGET") == "$(readlink -f "$SOURCE")" ]]; then
   :
@@ -65,6 +78,12 @@ hyprctl reload >/dev/null
 sleep 1
 errors="$(hyprctl configerrors)"
 [[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors:\n$errors"
+
+if [[ -f $SEAM_PLUGIN ]] && ! hyprctl plugin list | grep -q '^Plugin aresta-seam '; then
+  reply="$(hyprctl plugin load "$SEAM_PLUGIN" 2>&1 || true)"
+  [[ $reply == ok ]] ||
+    warn "Hyprland did not load the title bar seam plugin: $reply\nAresta keeps the rounded seam under the title bar"
+fi
 
 if [[ -L $PLUGIN_LINK && $(readlink -f "$PLUGIN_LINK") == "$REPO" ]]; then
   :
