@@ -21,7 +21,7 @@ Item {
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
   readonly property bool rounded: backend.revision >= 0 && backend.flag("corners_enabled")
   readonly property real roundingPower: rounded ? Math.max(1, Math.min(10, backend.number("window_rounding_power"))) : 2
-  readonly property real radius: rounded ? Math.round(backend.number("window_rounding") * 2 / roundingPower) * roundingPower / 2 : 0
+  readonly property real radius: rounded ? Math.min(20, Math.round(backend.number("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
   readonly property bool neutralBorder: backend.revision >= 0 && backend.flag("border_enabled")

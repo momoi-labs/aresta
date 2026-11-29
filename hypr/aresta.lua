@@ -122,7 +122,7 @@ if settings.corners_enabled then
   local power = math.max(1, math.min(10, settings.window_rounding_power))
   hl.config({
     decoration = {
-      rounding = math.floor(settings.window_rounding * 2 / power + 0.5),
+      rounding = math.min(20, math.floor(settings.window_rounding * 2 / power + 0.5)),
       rounding_power = power,
     },
   })

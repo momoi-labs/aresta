@@ -57,3 +57,7 @@ test("a circle arc sends the radius unchanged", () => {
 test("a squircle sends half the radius", () => {
   assert.deepEqual(load("window_rounding = 24\nwindow_rounding_power = 4\n"), { rounding: "12", power: "4" })
 })
+
+test("a circle arc stops at the largest rounding Hyprland accepts", () => {
+  assert.deepEqual(load("window_rounding = 24\nwindow_rounding_power = 2\n"), { rounding: "20", power: "2" })
+})
