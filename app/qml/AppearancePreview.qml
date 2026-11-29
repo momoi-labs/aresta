@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Shapes
 import Aresta as App
 
 Item {
@@ -13,7 +13,6 @@ Item {
   required property string wallpaperUrl
 
   readonly property bool dark: backend.themeDark(backend.themeName)
-  readonly property bool shadows: backend.revision >= 0 && backend.flag("shadow_enabled")
 
   readonly property var tokens: {
     var map = {}
@@ -136,86 +135,21 @@ Item {
       asynchronous: true
     }
 
-    RectangularShadow {
-      anchors.fill: termWindow
-      z: 1
-      visible: root.shadows
-      radius: termWindow.radius
-      offset.y: 10
-      blur: 27
-      color: Qt.rgba(0, 0, 0, root.dark ? 0.58 : 0.22)
-    }
-
-    Rectangle {
+    WindowFrame {
       id: termWindow
       x: 22
       y: 18
       z: 2
-      width: Math.min(392, Math.max(240, stage.width * 0.565))
+      width: Math.round(Math.min(392, Math.max(240, stage.width * 0.565)))
       height: 174
-      radius: 9
-      color: root.bg
-      border.width: 1
-      border.color: Qt.alpha(root.fg, 0.16)
-
-      Rectangle {
-        id: termTitlebar
-        x: 1
-        y: 1
-        width: parent.width - 2
-        height: 22
-        radius: 8
-        color: root.dark ? root.darkerBg : root.darkBg
-
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 8
-          color: parent.color
-        }
-
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: 1
-          color: Qt.alpha(root.fg, 0.08)
-        }
-
-        Row {
-          x: 8
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 5
-
-          Repeater {
-            model: 3
-
-            Rectangle {
-              width: 7.5
-              height: 7.5
-              radius: 3.75
-              color: Qt.alpha(root.fg, 0.24)
-            }
-          }
-        }
-
-        Text {
-          anchors.centerIn: parent
-          width: parent.width - 68
-          horizontalAlignment: Text.AlignHCenter
-          elide: Text.ElideRight
-          text: qsTr("seba@omarchy — ~/aresta")
-          color: Qt.alpha(root.fg, 0.72)
-          font.family: root.ui.fontFamily
-          font.pixelSize: 10
-          font.weight: Font.Medium
-        }
-      }
+      ui: root.ui
+      backend: root.backend
+      focused: false
+      title: qsTr("seba@omarchy — ~/aresta")
 
       Text {
         x: 10
-        y: termTitlebar.y + termTitlebar.height + 8
+        y: 8
         width: parent.width - 20
         height: parent.height - y - 8
         clip: true
@@ -247,45 +181,31 @@ Item {
       }
     }
 
-    RectangularShadow {
-      anchors.fill: appWindow
-      z: 3
-      visible: root.shadows
-      radius: appWindow.radius
-      offset.y: 12
-      blur: 29
-      color: Qt.rgba(0, 0, 0, root.dark ? 0.68 : 0.28)
-    }
-
-    Rectangle {
+    WindowFrame {
       id: appWindow
-      anchors.right: parent.right
-      anchors.rightMargin: 20
+      x: stage.width - width - 20
       y: 34
       z: 4
-      width: Math.min(312, Math.max(252, stage.width * 0.45))
+      width: Math.round(Math.min(312, Math.max(252, stage.width * 0.45)))
       height: 162
-      radius: 9
-      color: root.bg
-      border.width: 1
-      border.color: Qt.alpha(root.fg, 0.16)
+      ui: root.ui
+      backend: root.backend
+      title: root.themeTitle
 
-      Rectangle {
-        id: appSidebar
-        x: 1
-        y: 1
-        width: 92
-        height: parent.height - 2
-        radius: 8
-        color: root.lighterBg
+      Shape {
+        preferredRendererType: Shape.CurveRenderer
 
-        Rectangle {
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.bottom: parent.bottom
-          width: 8
-          color: parent.color
+        ShapePath {
+          strokeColor: "transparent"
+          fillColor: root.lighterBg
+          PathSvg { path: appWindow.outline(0, 0, appSidebar.width, appSidebar.height, [0, 0, 0, appWindow.bodyRadius]) }
         }
+      }
+
+      Item {
+        id: appSidebar
+        width: 92
+        height: parent.height
 
         Rectangle {
           anchors.right: parent.right
@@ -300,24 +220,6 @@ Item {
           y: 8
           width: parent.width - 14
           spacing: 4
-
-          Row {
-            leftPadding: 2
-            bottomPadding: 5
-            spacing: 5
-
-            Repeater {
-              model: ["#ff5f57", "#febc2e", "#28c840"]
-
-              Rectangle {
-                required property string modelData
-                width: 7.5
-                height: 7.5
-                radius: 3.75
-                color: modelData
-              }
-            }
-          }
 
           Repeater {
             model: [

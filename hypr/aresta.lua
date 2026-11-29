@@ -118,10 +118,11 @@ if settings.border_enabled then
 end
 
 if settings.corners_enabled then
+  local power = math.max(1, math.min(10, settings.window_rounding_power))
   hl.config({
     decoration = {
-      rounding = math.floor(settings.window_rounding),
-      rounding_power = settings.window_rounding_power,
+      rounding = math.floor(settings.window_rounding * 2 / power + 0.5),
+      rounding_power = power,
     },
   })
 end
@@ -317,17 +318,35 @@ if not settings.traffic_lights_enabled or package.loaded["hypr.titlebars"] then
 end
 
 local BUTTON_POSITION = settings.traffic_lights_position == "right" and "right" or "left"
+local BAR_HEIGHT = 30
+
+local function button_inset(bar_height)
+  return (bar_height - BUTTON_SIZE + 1) // 2
+end
+
+local function corner_inset(border, row)
+  local power = hl.get_config("decoration.rounding_power") or 2
+  local radius = (hl.get_config("decoration.rounding") or 0) * power / 2 + border
+  if row >= radius then
+    return 0
+  end
+  local curve = radius - radius * (1 - ((radius - row) / radius) ^ power) ^ (1 / power)
+  return math.floor(curve + 0.5)
+end
 
 local config = hl.config
 hl.config = function(values)
   local bars = values and values.plugin and values.plugin.hyprbars
   if bars then
+    local inset = button_inset(bars.bar_height or BAR_HEIGHT)
+    local border = hl.get_config("general.border_size") or 0
     bars.bar_buttons_alignment = BUTTON_POSITION
     bars.bar_text_align = settings.title_align
     bars.button_rounding = BUTTON_SIZE // 2
     bars.icon_on_hover = settings.traffic_light_icons_on_hover
     bars.inactive_button_color = settings.traffic_lights_grey_inactive and "rgba(8e8e9399)" or "rgba(00000000)"
-    bars.bar_button_padding = 8
+    bars.bar_padding = inset + corner_inset(border, border + inset + BUTTON_SIZE / 2)
+    bars.bar_button_padding = inset + border
     if settings.title_bars_always then
       bars.workspace_tag = ""
     end
@@ -425,7 +444,7 @@ if settings.title_bars_always and titlebars_installed() then
         hyprbars = {
           enabled = true,
           workspace_tag = "",
-          bar_height = 30,
+          bar_height = BAR_HEIGHT,
           bar_color = colors.titlebar,
           col = { text = colors.foreground },
           bar_text_font = "monospace",
@@ -435,8 +454,6 @@ if settings.title_bars_always and titlebars_installed() then
           bar_buttons_alignment = "right",
           bar_part_of_window = true,
           bar_precedence_over_border = true,
-          bar_padding = 10,
-          bar_button_padding = 8,
           button_rounding = 0,
           icon_on_hover = false,
           inactive_button_color = colors.titlebar,
