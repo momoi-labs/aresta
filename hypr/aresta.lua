@@ -4,6 +4,7 @@
 -- Licensed under the MIT License. See LICENSE.
 
 local TITLEBARS = "/usr/lib/omarchy-hyprland-titlebars/titlebars.so"
+local SEAM = os.getenv("HOME") .. "/.local/lib/aresta/aresta-seam.so"
 
 local LIGHTS = {
   ["×"] = { order = 1, bg = "rgb(ff5f57)" },
@@ -313,6 +314,19 @@ end
 hl.layer_rule({ match = { namespace = "^aresta-bar$" }, no_anim = true, animation = "none" })
 hl.layer_rule({ match = { namespace = "^(aresta-dock|aresta-dock-apps)$" }, no_anim = true, animation = "none" })
 
+local function installed(path)
+  local file = io.open(path, "r")
+  if not file then
+    return false
+  end
+  file:close()
+  return true
+end
+
+if installed(SEAM) then
+  hl.plugin.load(SEAM)
+end
+
 if not settings.traffic_lights_enabled or package.loaded["hypr.titlebars"] then
   return
 end
@@ -400,15 +414,6 @@ hl.plugin.load = function(path, ...)
   return result
 end
 
-local function titlebars_installed()
-  local file = io.open(TITLEBARS, "r")
-  if not file then
-    return false
-  end
-  file:close()
-  return true
-end
-
 local function theme_colors()
   local colors = {}
   local file = io.open(os.getenv("HOME") .. "/.local/state/omarchy/current/theme/colors.toml", "r")
@@ -434,7 +439,7 @@ local function theme_colors()
   }
 end
 
-if settings.title_bars_always and titlebars_installed() then
+if settings.title_bars_always and installed(TITLEBARS) then
   hl.plugin.load(TITLEBARS)
   if hl.plugin.hyprbars then
     local colors = theme_colors()
