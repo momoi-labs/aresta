@@ -360,7 +360,6 @@ fn freeze_theme() -> Option<String> {
         std::process::id(),
         HOLDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     );
-    animations("own", &hold);
     wait_covered();
     Some(hold)
 }
@@ -472,6 +471,9 @@ impl qobject::Backend {
         let hold = self.smooth().then(freeze_theme).flatten();
         let thread = self.qt_thread();
         std::thread::spawn(move || {
+            if let Some(hold) = &hold {
+                animations("own", hold);
+            }
             let mut command = theme::set_command(&slug);
             command.stdout(Stdio::null()).stderr(Stdio::null());
             let result = theme::switch(&slug, command, |current| {
