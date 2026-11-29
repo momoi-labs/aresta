@@ -32,7 +32,6 @@ APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
-OLD_SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 
@@ -123,9 +122,8 @@ if [[ -f $UNIT_DIR/aresta-auto.timer ]]; then
 fi
 
 hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
-hyprctl plugin unload "$OLD_SEAM_PLUGIN" >/dev/null 2>&1 || true
 
-for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$OLD_SEAM_PLUGIN" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
+for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
   if [[ -f $file ]]; then
     say "Removing $file"
     rm "$file"
