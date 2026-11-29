@@ -304,7 +304,7 @@ Window {
     ] },
     { id: "animations", name: qsTr("Animations"), block: 1, groups: [
       { rows: [
-        { type: "toggle", key: "transitions_enabled", label: qsTr("Crossfade changes"), hint: qsTr("Holds the screen and fades to the result when a theme or a window setting changes. Off shows each step as it happens") }
+        { type: "toggle", key: "transitions_enabled", label: qsTr("Crossfade changes"), hint: qsTr("Fades to the result when a theme or window setting changes") }
       ] }
     ] },
     { id: "keyboard", name: qsTr("Shortcuts"), block: 2, groups: [

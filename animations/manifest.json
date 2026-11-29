@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "dev.momoi-labs.aresta.animations",
+  "name": "Aresta Animations",
+  "version": "0.1.0",
+  "author": "Sebastian Webber",
+  "description": "A crossfade for theme and window setting changes",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Crossfade.qml"
+  }
+}

@@ -274,8 +274,6 @@ Item {
     function onValuesChanged() { root.reconcile() }
   }
 
-  Crossfade {}
-
   GlobalShortcut { appid: "aresta"; name: "next"; description: "App switcher: next app"; onPressed: root.step(1) }
   GlobalShortcut { appid: "aresta"; name: "previous"; description: "App switcher: previous app"; onPressed: root.step(-1) }
   GlobalShortcut { appid: "aresta"; name: "commit"; description: "App switcher: switch to the selected app"; onPressed: root.commit() }

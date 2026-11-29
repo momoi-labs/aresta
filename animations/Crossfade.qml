@@ -1,12 +1,12 @@
 pragma ComponentBehavior: Bound
 
 // Copyright (c) 2026 Sebastian Webber
-// Copyright (c) 2026 Renan Tonheiro
 // Licensed under the MIT License. See LICENSE.
 
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons as Commons
 
@@ -20,6 +20,7 @@ Item {
 
   property bool held: false
   property bool theme: false
+  property string owner: ""
   property bool fading: false
   property real cover: 1
 
@@ -29,6 +30,7 @@ Item {
       finish()
     }
     theme = theme || forTheme
+    if (forTheme) owner = ""
     cover = 1
     held = true
     settle.stop()
@@ -42,8 +44,8 @@ Item {
     settle.restart()
   }
 
-  function thaw() {
-    if (!held || fading || !theme) return
+  function thaw(id) {
+    if (!held || fading || !theme || id !== owner) return
     Quickshell.execDetached(["sh", "-c", "omarchy-shell background setInstant \"$(readlink \"$HOME/.local/state/omarchy/current/background\")\""])
     release(themeSettle)
   }
@@ -60,16 +62,23 @@ Item {
     held = false
     fading = false
     theme = false
+    owner = ""
   }
 
   GlobalShortcut { appid: "aresta"; name: "freeze"; description: "Transition: hold the screen for a reload"; onPressed: root.hold(false) }
   GlobalShortcut { appid: "aresta"; name: "freeze-theme"; description: "Transition: hold the screen for a theme"; onPressed: root.hold(true) }
-  GlobalShortcut { appid: "aresta"; name: "thaw"; description: "Transition: show the new theme"; onPressed: root.thaw() }
+
+  IpcHandler {
+    target: "aresta.animations"
+    function own(id: string): void { if (root.held && root.theme && !root.fading) root.owner = id }
+    function thaw(id: string): void { root.thaw(id) }
+  }
 
   Connections {
     target: Hyprland
+    enabled: root.held && !root.theme
     function onRawEvent(event) {
-      if (root.held && !root.theme && event && String(event.name) === "configreloaded") root.release(root.reloadSettle)
+      if (event && String(event.name) === "configreloaded") root.release(root.reloadSettle)
     }
   }
 

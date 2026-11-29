@@ -196,7 +196,7 @@ the app launcher.
 | Title Bars | The title bars themselves, with a preview of two windows on your wallpaper; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title alignment; traffic light size. Off gives back Omarchy's own title bars. |
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
-| Animations | Crossfade changes: when you pick a theme or change a window setting, Aresta holds a picture of the screen, applies the change under it and fades to the result (off shows each step as it happens). Sliders stay live. It needs the app switcher plugin that `install.sh` enables. |
+| Animations | Crossfade changes: when you pick a theme or change a window setting, Aresta holds a picture of the screen, applies the change under it and fades to the result (off shows each step as it happens). Sliders stay live. It is its own shell plugin. |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
 | Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border; the shadow. |
 
@@ -233,6 +233,7 @@ It links `hypr/aresta.lua` into `~/.config/hypr`, adds
 `~/.config/omarchy/plugins` and selects the Aresta bar, after it copies
 `~/.config/omarchy/shell.json` to `$ARESTA_BACKUP_DIR/shell.json.orig`.
 It links `switcher/` into `~/.config/omarchy/plugins` and enables it. It
+links `animations/` into `~/.config/omarchy/plugins` and enables it. It
 links `menu/` into `~/.config/omarchy/plugins` and enables it, which turns off
 the Omarchy menu. It links `control-center/` into
 `~/.config/omarchy/plugins` and enables it. It links `dock/` into
@@ -271,7 +272,7 @@ Running the script again changes nothing.
 It restores `shell.json` from the backup (or selects the default bar when
 the file changed since), disables Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
-Control Center, removes the plugin links, the theme links, the hook
+Control Center and the animations, removes the plugin links, the theme links, the hook
 link, the `require` line, the Hyprland link, the Aresta Settings binary,
 launcher entry and icon, the `aresta-windows` plugin and the `aresta-auto` timer,
 then reloads Hyprland. It keeps your settings file.

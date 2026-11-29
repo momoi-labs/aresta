@@ -16,6 +16,8 @@ MENU_ID="$(jq -r .id "$REPO/menu/manifest.json")"
 MENU_LINK="$HOME/.config/omarchy/plugins/$MENU_ID"
 SWITCHER_ID="$(jq -r .id "$REPO/switcher/manifest.json")"
 SWITCHER_LINK="$HOME/.config/omarchy/plugins/$SWITCHER_ID"
+ANIMATIONS_ID="$(jq -r .id "$REPO/animations/manifest.json")"
+ANIMATIONS_LINK="$HOME/.config/omarchy/plugins/$ANIMATIONS_ID"
 CONTROL_CENTER_ID="$(jq -r .id "$REPO/control-center/manifest.json")"
 CONTROL_CENTER_LINK="$HOME/.config/omarchy/plugins/$CONTROL_CENTER_ID"
 DOCK_ID="$(jq -r .id "$REPO/dock/manifest.json")"
@@ -127,6 +129,21 @@ fi
 if ! omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
   say "Enabling the app switcher"
   omarchy-plugin-enable "$SWITCHER_ID" >/dev/null
+fi
+
+if [[ -L $ANIMATIONS_LINK && $(readlink -f "$ANIMATIONS_LINK") == "$REPO/animations" ]]; then
+  :
+elif [[ -e $ANIMATIONS_LINK || -L $ANIMATIONS_LINK ]]; then
+  fail "$ANIMATIONS_LINK already exists and is not a link to $REPO/animations"
+else
+  say "Linking $ANIMATIONS_LINK"
+  ln -s "$REPO/animations" "$ANIMATIONS_LINK"
+  omarchy-shell shell rescanPlugins >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
+  say "Enabling the animations"
+  omarchy-plugin-enable "$ANIMATIONS_ID" >/dev/null
 fi
 
 if [[ -L $CONTROL_CENTER_LINK && $(readlink -f "$CONTROL_CENTER_LINK") == "$REPO/control-center" ]]; then

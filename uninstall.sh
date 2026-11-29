@@ -15,6 +15,8 @@ MENU_ID="$(jq -r .id "$REPO/menu/manifest.json")"
 MENU_LINK="$HOME/.config/omarchy/plugins/$MENU_ID"
 SWITCHER_ID="$(jq -r .id "$REPO/switcher/manifest.json")"
 SWITCHER_LINK="$HOME/.config/omarchy/plugins/$SWITCHER_ID"
+ANIMATIONS_ID="$(jq -r .id "$REPO/animations/manifest.json")"
+ANIMATIONS_LINK="$HOME/.config/omarchy/plugins/$ANIMATIONS_ID"
 CONTROL_CENTER_ID="$(jq -r .id "$REPO/control-center/manifest.json")"
 CONTROL_CENTER_LINK="$HOME/.config/omarchy/plugins/$CONTROL_CENTER_ID"
 DOCK_ID="$(jq -r .id "$REPO/dock/manifest.json")"
@@ -76,6 +78,17 @@ fi
 if [[ -L $DOCK_LINK && $(readlink -f "$DOCK_LINK") == "$REPO/dock" ]]; then
   say "Removing $DOCK_LINK"
   rm "$DOCK_LINK"
+  omarchy-shell shell rescanPlugins >/dev/null
+fi
+
+if omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
+  say "Disabling the animations"
+  omarchy-plugin-disable "$ANIMATIONS_ID" >/dev/null
+fi
+
+if [[ -L $ANIMATIONS_LINK && $(readlink -f "$ANIMATIONS_LINK") == "$REPO/animations" ]]; then
+  say "Removing $ANIMATIONS_LINK"
+  rm "$ANIMATIONS_LINK"
   omarchy-shell shell rescanPlugins >/dev/null
 fi
 
