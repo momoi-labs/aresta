@@ -35,7 +35,7 @@ fn defaults() -> Vec<Entry> {
         ("border_dark_opacity", Number(15.0)),
         ("shadow_enabled", Flag(true)),
         ("shadow_range", Number(45.0)),
-        ("shadow_offset", Number(0.0)),
+        ("shadow_offset", Number(18.0)),
         ("shadow_active_opacity", Number(20.0)),
         ("shadow_inactive_opacity", Number(13.0)),
         ("traffic_light_size", Number(14.0)),

@@ -22,6 +22,9 @@ local function stub()
 end
 hl = stub()
 o = stub()
+hl.get_loaded_plugins = function()
+  return os.getenv("ARESTA_TEST_PLUGIN") and { { name = "aresta-windows" } } or {}
+end
 hl.config = function(values)
   for key, value in pairs(values.decoration and values.decoration.shadow or {}) do
     shadow[key] = value
@@ -36,32 +39,66 @@ dofile(arg[1])
 print(tostring(shadow.enabled))
 print(tostring(shadow.range))
 print(tostring(shadow.offset))
+print(tostring(shadow.color))
+print(tostring(shadow.color_inactive))
 print(table.concat(hidden, ","))
 `
 
-function load(settings) {
+function load(settings, plugin = false) {
   const home = mkdtempSync(join(tmpdir(), "aresta-shadow-"))
   try {
     mkdirSync(join(home, ".config/aresta"), { recursive: true })
     writeFileSync(join(home, ".config/aresta/settings.toml"), `traffic_lights_enabled = false\n${settings}`)
-    const result = spawnSync("lua", ["-", config], { input: HARNESS, env: { ...process.env, HOME: home }, encoding: "utf8" })
+    const result = spawnSync("lua", ["-", config], { input: HARNESS, env: { ...process.env, HOME: home, ...(plugin ? { ARESTA_TEST_PLUGIN: "1" } : {}) }, encoding: "utf8" })
     assert.equal(result.status, 0, result.stderr)
-    const [enabled, range, offset, hidden] = result.stdout.split("\n")
-    return { enabled, range, offset, hidden }
+    const [enabled, range, offset, color, inactive, hidden] = result.stdout.split("\n")
+    return { enabled, range, offset, color, inactive, hidden }
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
 }
 
 test("shadows off keeps Hyprland shadows on and hides them on every window", () => {
-  assert.deepEqual(load("shadow_enabled = false\n"), { enabled: "true", range: "nil", offset: "nil", hidden: ".*=true" })
+  assert.deepEqual(load("shadow_enabled = false\n"), {
+    enabled: "true",
+    range: "nil",
+    offset: "nil",
+    color: "nil",
+    inactive: "nil",
+    hidden: ".*=true",
+  })
 })
 
-test("shadows on sets the Aresta shadow and hides it on no window", () => {
-  assert.deepEqual(load("shadow_enabled = true\nshadow_range = 30\nshadow_offset = 6\n"), {
+test("without the window plugin the defaults give the even stock shadow", () => {
+  assert.deepEqual(load(""), {
     enabled: "true",
-    range: "30",
-    offset: "0 6",
+    range: "45",
+    offset: "0 0",
+    color: "rgba(00000033)",
+    inactive: "rgba(00000021)",
     hidden: "",
   })
+})
+
+test("without the window plugin a saved offset stays out of the stock shadow", () => {
+  const shadow = load("shadow_range = 30\nshadow_offset = 6\n")
+  assert.equal(shadow.range, "30")
+  assert.equal(shadow.offset, "0 0")
+})
+
+test("with the window plugin the defaults give the blurred shadow, moved down", () => {
+  assert.deepEqual(load("", true), {
+    enabled: "true",
+    range: "60",
+    offset: "0 18",
+    color: "rgba(00000033)",
+    inactive: "rgba(00000021)",
+    hidden: "",
+  })
+})
+
+test("with the window plugin the shadow controls drive the blurred shadow", () => {
+  const shadow = load("shadow_range = 30\nshadow_offset = 6\n", true)
+  assert.equal(shadow.range, "40")
+  assert.equal(shadow.offset, "0 6")
 })

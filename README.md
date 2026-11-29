@@ -117,12 +117,16 @@ path.
   close, minimize and maximize on the left, grey when the window is
   unfocused, icons on hover, and the title centered.
 - **Tiled windows** get no title bar.
-- **Every window** gets rounded corners, a soft shadow and a thin dark
-  outline instead of a colored border. The outline follows the theme: light
-  themes get a faint line, dark themes get a strong line.
+- **Every window** gets rounded corners, a blurred shadow and a thin dark
+  outline instead of a colored border. The shadow is a Gaussian blur of the
+  window shape, moved down, so it is strong under the window and weak above
+  it. The outline follows the theme: light themes get a faint line, dark
+  themes get a strong line.
 - **Under a title bar** the app's content starts with square corners, so the
   bar never shows through and no text is cut. The bottom corners stay round.
-  A small Hyprland plugin, `aresta-seam`, draws this.
+- A small Hyprland plugin, `aresta-windows`, draws the square seam and the
+  blurred shadow. Without the plugin, Aresta keeps round corners under the
+  title bar and an even shadow with no offset.
 
 Turn a workspace floating with Omarchy's workspace layout toggle to see the
 title bars.
@@ -239,11 +243,13 @@ It also installs the `aresta-auto` systemd user timer, which runs
 location from `~/.local/state/omarchy/settings/weather.json`, else from
 `https://geo.omarchy.org/`, and computes sunrise and sunset on your computer.
 With a Custom schedule, Auto uses your local time and needs no location.
-It builds the `aresta-seam` Hyprland plugin from `hypr/seam` with `make` and
-`g++` against the installed Hyprland headers, and installs it to
-`~/.local/lib/aresta/aresta-seam.so`. `hypr/aresta.lua` loads the plugin when
-that file exists. When the build or the load fails, the script prints the
-reason and Aresta keeps working, with round corners under the title bar. Run
+It builds the `aresta-windows` Hyprland plugin from `hypr/windows` with `make`
+and `g++` against the installed Hyprland headers, and installs it to
+`~/.local/lib/aresta/aresta-windows.so`, with its shadow shader in
+`~/.local/lib/aresta/shaders/`.
+`hypr/aresta.lua` loads the plugin when that file exists. When the build or
+the load fails, the script prints the reason and Aresta keeps working, with
+round corners under the title bar and the even shadow. Run
 `./install.sh` again after a Hyprland update, because the plugin only loads
 in the Hyprland version it was built for.
 Running the script again changes nothing.
@@ -259,7 +265,7 @@ the file changed since), disables Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
 Control Center, removes the plugin links, the theme links, the hook
 link, the `require` line, the Hyprland link, the Aresta Settings binary,
-launcher entry and icon, the `aresta-seam` plugin and the `aresta-auto` timer,
+launcher entry and icon, the `aresta-windows` plugin and the `aresta-auto` timer,
 then reloads Hyprland. It keeps your settings file.
 
 ## Credits

@@ -21,7 +21,7 @@ Item {
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
   readonly property bool rounded: backend.revision >= 0 && backend.flag("corners_enabled")
   readonly property real roundingPower: rounded ? Math.max(1, Math.min(10, backend.number("window_rounding_power"))) : 2
-  readonly property real radius: rounded ? Math.round(backend.number("window_rounding") * 2 / roundingPower) * roundingPower / 2 : 0
+  readonly property real radius: rounded ? Math.min(20, Math.round(backend.number("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
   readonly property bool neutralBorder: backend.revision >= 0 && backend.flag("border_enabled")
@@ -40,8 +40,11 @@ Item {
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
   readonly property bool dark: backend.appearanceDark
   readonly property bool shadows: backend.revision >= 0 && backend.flag("shadow_enabled")
-  readonly property real shadowRange: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
-  readonly property real shadowOffset: backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 0
+  readonly property real shadowSize: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
+  readonly property real shadowReach: Math.floor(shadowSize * 4 / 3 + 0.5)
+  readonly property real shadowOffset: backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 18
+  readonly property real shadowRadius: radius > 0
+    ? Math.floor(radius + borderSize - borderSize * (Math.SQRT2 - 1) * Math.max(2 - roundingPower, 0)) : 0
   readonly property var themeColors: {
     var map = {}
     var list = backend.themePalette(backend.themeName)
@@ -59,21 +62,8 @@ Item {
     ? (focused ? themeColors.hyprland_active_border || themeColors.accent || ui.foreground
       : themeColors.hyprland_inactive_border || "#aa595959")
     : Qt.rgba(0, 0, 0, backend.number(dark ? "border_dark_opacity" : "border_light_opacity") / 100)
-  readonly property real shadowStrength: (backend.revision >= 0
-    ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13) / 100
-  readonly property var shadowRings: {
-    var rings = []
-    var covered = 0
-    for (var reach = shadowRange; reach >= 0; reach--) {
-      var target = shadowStrength * Math.pow(1 - Math.max(reach - 0.5, 0) / Math.max(shadowRange, 1), 2)
-      var steps = Math.round(255 * (1 - (1 - target) / (1 - covered)))
-      if (steps < 1)
-        continue
-      covered = 1 - (1 - covered) * (1 - steps / 255)
-      rings.push({ reach: reach, alpha: steps / 255 })
-    }
-    return rings
-  }
+  readonly property real shadowStrength: Math.floor(Math.max(0, Math.min(100, backend.revision >= 0
+    ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13)) * 255 / 100 + 0.5) / 255
   readonly property var lights: [
     { icon: "×", color: "#ff5f57" },
     { icon: "−", color: "#febc2e" },
@@ -98,35 +88,93 @@ Item {
     return path + " Z"
   }
 
-  Item {
+  Canvas {
     id: shadow
     visible: frame.shadows
-    x: -frame.shadowRange
-    y: frame.shadowOffset - frame.shadowRange
-    width: frame.width + 2 * frame.shadowRange
-    height: frame.height + 2 * frame.shadowRange
-    layer.enabled: true
-    layer.format: ShaderEffectSource.RGBA16F
+    readonly property real margin: frame.shadowReach + frame.borderSize
+    readonly property var inputs: [width, height, frame.shadowReach, frame.shadowOffset, frame.shadowStrength,
+      frame.shadowRadius, frame.roundingPower, frame.borderSize]
+    x: -margin
+    y: frame.shadowOffset - margin
+    width: frame.width + 2 * margin
+    height: frame.height + 2 * margin
+    onInputsChanged: requestPaint()
+    onVisibleChanged: requestPaint()
 
-    Repeater {
-      model: frame.shadowRings
+    function erf(x) {
+      var a = Math.abs(x)
+      var t = 1 / (1 + 0.3275911 * a)
+      var y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a)
+      return x < 0 ? -y : y
+    }
 
-      Shape {
-        id: ring
-        required property var modelData
-        readonly property real inset: frame.shadowRange - modelData.reach
-        readonly property real corner: frame.radius + modelData.reach
-        preferredRendererType: Shape.CurveRenderer
+    function span(from, to, at, sigma) {
+      var scale = 0.70710678 / sigma
+      return 0.5 * (erf((to - at) * scale) - erf((from - at) * scale))
+    }
 
-        ShapePath {
-          strokeColor: "transparent"
-          fillColor: Qt.rgba(0, 0, 0, ring.modelData.alpha)
-          PathSvg {
-            path: frame.outline(ring.inset, ring.inset, shadow.width - ring.inset, shadow.height - ring.inset,
-              [ring.corner, ring.corner, ring.corner, ring.corner])
-          }
+    onPaint: {
+      var wide = Math.round(width) | 0
+      var tall = Math.round(height) | 0
+      if (wide < 1 || tall < 1)
+        return
+      var context = getContext("2d")
+      var image = context.createImageData(wide, tall)
+      var pixels = image.data
+      var sigma = Math.max(frame.shadowReach / 3, 0.001)
+      var extentX = Math.max(wide / 2 - frame.shadowReach, 0)
+      var extentY = Math.max(tall / 2 - frame.shadowReach, 0)
+      var radius = Math.min(frame.shadowRadius, extentX, extentY)
+      var flatX = extentX - radius
+      var flatY = extentY - radius
+      var power = Math.max(frame.roundingPower, 1)
+      var falloff = 0.5 / (sigma * sigma)
+      var count = radius > 0 ? Math.max(12, Math.min(128, Math.ceil(1.5 * radius / sigma))) : 0
+      var reach = 3.5 * sigma
+      var nearX = new Uint8Array(wide)
+      var nearY = new Uint8Array(tall)
+      var columns = new Float64Array(wide * (2 + count))
+      var rows = new Float64Array(tall * (2 + count))
+      for (var x = 0; x < wide; x++) {
+        var atX = x + 0.5 - wide / 2
+        columns[x] = span(-extentX, extentX, atX, sigma)
+        columns[wide + x] = span(-flatX, flatX, atX, sigma)
+        nearX[x] = Math.abs(atX) < flatX - reach ? 0 : 1
+        for (var node = 0; node < count; node++) {
+          var across = radius * Math.pow(1 - Math.pow((node + 0.5) / count, power), 1 / power)
+          columns[(2 + node) * wide + x] = span(flatX, flatX + across, atX, sigma) + span(-flatX - across, -flatX, atX, sigma)
         }
       }
+      for (var y = 0; y < tall; y++) {
+        var atY = y + 0.5 - tall / 2
+        rows[y] = span(-flatY, flatY, atY, sigma)
+        rows[tall + y] = span(flatY, extentY, atY, sigma) + span(-extentY, -flatY, atY, sigma)
+        nearY[y] = Math.abs(atY) < flatY - reach ? 0 : 1
+        for (node = 0; node < count; node++) {
+          var lower = atY - flatY - radius * (node + 0.5) / count
+          var upper = atY + flatY + radius * (node + 0.5) / count
+          rows[(2 + node) * tall + y] = radius * 0.39894228 / sigma / count
+            * (Math.exp(-lower * lower * falloff) + Math.exp(-upper * upper * falloff))
+        }
+      }
+      var left = margin + frame.radius
+      var right = wide - margin - frame.radius
+      var top = margin - frame.shadowOffset + frame.radius
+      var bottom = tall - margin - frame.shadowOffset - frame.radius
+      var strength = 2 * frame.shadowStrength
+      var at = 3
+      for (y = 0; y < tall; y++) {
+        for (x = 0; x < wide; x++, at += 4) {
+          if (x >= left && x < right && y >= top && y < bottom)
+            continue
+          var cover = columns[x] * rows[y] + columns[wide + x] * rows[tall + y]
+          for (node = 0; nearX[x] && nearY[y] && node < count; node++)
+            cover += columns[((2 + node) * wide + x) | 0] * rows[((2 + node) * tall + y) | 0]
+          pixels[at] = Math.round(255 * Math.min(strength * cover, 1)) | 0
+        }
+      }
+      context.clearRect(0, 0, wide, tall)
+      context.drawImage(image, 0, 0)
     }
   }
 
@@ -165,8 +213,7 @@ Item {
   }
 
   Text {
-    readonly property bool centered: frame.aresta && frame.align === "center"
-    readonly property bool rightAligned: frame.aresta && frame.align === "right"
+    readonly property bool centered: frame.aresta && frame.align !== "left"
     x: !frame.aresta ? 10 : centered ? (parent.width - width) / 2
       : frame.buttonsRight ? frame.sideInset : frame.sideInset + 2 * frame.lightGap + frame.lightsWidth
     width: !frame.aresta ? parent.width - 36 - frame.omarchyWidth
@@ -174,7 +221,7 @@ Item {
       : parent.width - 2 * frame.sideInset - 2 * frame.lightGap - frame.lightsWidth
     height: frame.barHeight
     verticalAlignment: Text.AlignVCenter
-    horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
+    horizontalAlignment: centered ? Text.AlignHCenter : Text.AlignLeft
     elide: Text.ElideRight
     text: frame.title
     color: frame.foreground

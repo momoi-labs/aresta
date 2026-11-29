@@ -1,6 +1,9 @@
 #include <cmath>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+
+#include <dlfcn.h>
 
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/view/Window.hpp>
@@ -17,9 +20,12 @@
 using STextureRenderData = Render::GL::CHyprOpenGLImpl::STextureRenderData;
 using DrawElement        = void (*)(void*, WP<IPassElement>, const CRegion&);
 using RenderTexture      = void (*)(void*, SP<Render::ITexture>, const CBox&, const STextureRenderData&);
+using InitShaders        = bool (*)(void*, const std::string&);
 
 static CFunctionHook* g_elementHook = nullptr;
 static CFunctionHook* g_textureHook = nullptr;
+static CFunctionHook* g_shaderHook  = nullptr;
+static std::string    g_shaderFolder;
 static CBox           g_box;
 static double         g_rows = 0;
 
@@ -113,6 +119,11 @@ static void hkRenderTexture(void* self, SP<Render::ITexture> tex, const CBox& bo
     render.clipBox = clip;
 }
 
+static bool hkInitShaders(void* self, const std::string& path) {
+    const auto original = rc<InitShaders>(g_shaderHook->m_original);
+    return original(self, path.empty() ? g_shaderFolder : path);
+}
+
 static CFunctionHook* hook(HANDLE handle, const std::string& name, const std::string& signature, void* destination) {
     for (const auto& match : HyprlandAPI::findFunctionsByName(handle, name)) {
         if (!match.demangled.starts_with(signature))
@@ -129,27 +140,66 @@ static void damageMonitors() {
         g_pHyprRenderer->damageMonitor(monitor);
 }
 
+static std::string shaderFolder() {
+    Dl_info info;
+    if (!dladdr(&g_rows, &info) || !info.dli_fname)
+        return "";
+
+    const auto folder = std::filesystem::path(info.dli_fname).parent_path() / "shaders";
+    return std::filesystem::exists(folder / "shadow.glsl") ? folder.string() : "";
+}
+
+static bool shadowCompiles() {
+    for (const Render::ShaderFeatureFlags features : {0, +Render::SH_FEAT_CM, +Render::SH_FEAT_MIRROR, Render::SH_FEAT_CM | Render::SH_FEAT_MIRROR}) {
+        const auto shader = Render::GL::g_pHyprOpenGL->getShaderVariant(Render::SH_FRAG_SHADOW, features);
+        if (!shader || !shader->program())
+            return false;
+    }
+    return true;
+}
+
+static bool loadShaders(const std::string& folder) {
+    if (!Render::GL::g_pHyprOpenGL)
+        return false;
+
+    Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    return g_pHyprRenderer->reloadShaders(folder);
+}
+
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
     return HYPRLAND_API_VERSION;
 }
 
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != __hyprland_api_get_client_hash())
-        throw std::runtime_error("aresta-seam: built for another Hyprland version, run Aresta's install.sh again");
+        throw std::runtime_error("aresta-windows: built for another Hyprland version, run Aresta's install.sh again");
 
     g_elementHook = hook(handle, "drawElement", "Render::IElementRenderer::drawElement(Hyprutils::Memory::CWeakPointer<IPassElement>", rc<void*>(&hkDrawElement));
     if (!g_elementHook)
-        throw std::runtime_error("aresta-seam: could not hook the surface draw call");
+        throw std::runtime_error("aresta-windows: could not hook the surface draw call");
 
     g_textureHook = hook(handle, "renderTextureInternal", "Render::GL::CHyprOpenGLImpl::renderTextureInternal(", rc<void*>(&hkRenderTexture));
     if (!g_textureHook)
-        throw std::runtime_error("aresta-seam: could not hook the texture draw call");
+        throw std::runtime_error("aresta-windows: could not hook the texture draw call");
+
+    g_shaderHook = hook(handle, "initShaders", "Render::GL::CHyprOpenGLImpl::initShaders(", rc<void*>(&hkInitShaders));
+    if (!g_shaderHook)
+        throw std::runtime_error("aresta-windows: could not hook the shader load call");
+
+    g_shaderFolder = shaderFolder();
+    if (g_shaderFolder.empty() || !loadShaders(g_shaderFolder) || !shadowCompiles()) {
+        g_shaderFolder.clear();
+        loadShaders("");
+        throw std::runtime_error("aresta-windows: could not load the shadow shader, run Aresta's install.sh again");
+    }
 
     damageMonitors();
 
-    return {"aresta-seam", "Straight seam between the title bar and the window content", "Aresta", "1.0"};
+    return {"aresta-windows", "Straight seam under the title bar and a blurred window shadow", "Aresta", "1.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    g_shaderFolder.clear();
+    loadShaders("");
     damageMonitors();
 }

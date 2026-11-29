@@ -31,8 +31,9 @@ APP_DESKTOP="$HOME/.local/share/applications/aresta-settings.desktop"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
 APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
-SEAM_DIR="$REPO/hypr/seam"
-SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
+WINDOWS_DIR="$REPO/hypr/windows"
+WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
+WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 warn() { echo -e "install.sh: $*" >&2; }
@@ -43,24 +44,26 @@ grep -qxF "$TOGGLES" "$CONFIG" || grep -qxF "$REQUIRE" "$CONFIG" ||
   fail "can't find $TOGGLES in $CONFIG; add $REQUIRE before it by hand"
 command -v cargo >/dev/null || fail "cargo not found; it builds Aresta Settings"
 
+if [[ -e $TARGET || -L $TARGET ]] && [[ ! -L $TARGET || $(readlink -f "$TARGET") != "$(readlink -f "$SOURCE")" ]]; then
+  fail "$TARGET already exists and is not a link to $SOURCE"
+fi
+
 say "Building Aresta Settings"
 cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
 
-say "Building the title bar seam plugin"
-if ! make -C "$SEAM_DIR" -B; then
-  warn "the title bar seam plugin did not build (error above); Aresta keeps the rounded seam under the title bar"
-  hyprctl plugin unload "$SEAM_PLUGIN" >/dev/null 2>&1 || true
-  rm -f "$SEAM_PLUGIN"
-elif ! cmp -s "$SEAM_DIR/aresta-seam.so" "$SEAM_PLUGIN"; then
-  hyprctl plugin unload "$SEAM_PLUGIN" >/dev/null 2>&1 || true
-  install -Dm755 "$SEAM_DIR/aresta-seam.so" "$SEAM_PLUGIN"
+say "Building the window plugin"
+if ! make -C "$WINDOWS_DIR" -B; then
+  warn "the window plugin did not build (error above); Aresta keeps the rounded seam under the title bar and the even shadow"
+  hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
+  rm -f "$WINDOWS_PLUGIN" "$WINDOWS_SHADER"
+elif ! cmp -s "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN" ||
+  ! cmp -s "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"; then
+  hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
+  install -Dm644 "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"
+  install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
 fi
 
-if [[ -L $TARGET && $(readlink -f "$TARGET") == "$(readlink -f "$SOURCE")" ]]; then
-  :
-elif [[ -e $TARGET || -L $TARGET ]]; then
-  fail "$TARGET already exists and is not a link to $SOURCE"
-else
+if [[ ! -L $TARGET ]]; then
   say "Linking $TARGET"
   ln -s "$SOURCE" "$TARGET"
 fi
@@ -79,10 +82,10 @@ sleep 1
 errors="$(hyprctl configerrors)"
 [[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors:\n$errors"
 
-if [[ -f $SEAM_PLUGIN ]] && ! hyprctl plugin list | grep -q '^Plugin aresta-seam '; then
-  reply="$(hyprctl plugin load "$SEAM_PLUGIN" 2>&1 || true)"
+if [[ -f $WINDOWS_PLUGIN ]] && ! hyprctl plugin list | grep -q '^Plugin aresta-windows '; then
+  reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
   [[ $reply == ok ]] ||
-    warn "Hyprland did not load the title bar seam plugin: $reply\nAresta keeps the rounded seam under the title bar"
+    warn "Hyprland did not load the window plugin: $reply\nAresta keeps the rounded seam under the title bar and the even shadow"
 fi
 
 if [[ -L $PLUGIN_LINK && $(readlink -f "$PLUGIN_LINK") == "$REPO" ]]; then

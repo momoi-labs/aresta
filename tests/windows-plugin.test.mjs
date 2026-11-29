@@ -26,13 +26,13 @@ dofile(arg[1])
 `
 
 function loaded({ plugin, settings = "" }) {
-  const home = mkdtempSync(join(tmpdir(), "aresta-seam-"))
+  const home = mkdtempSync(join(tmpdir(), "aresta-windows-"))
   try {
     mkdirSync(join(home, ".config/aresta"), { recursive: true })
     writeFileSync(join(home, ".config/aresta/settings.toml"), settings)
     if (plugin) {
       mkdirSync(join(home, ".local/lib/aresta"), { recursive: true })
-      writeFileSync(join(home, ".local/lib/aresta/aresta-seam.so"), "")
+      writeFileSync(join(home, ".local/lib/aresta/aresta-windows.so"), "")
     }
     const result = spawnSync("lua", ["-", config], { input: HARNESS, env: { ...process.env, HOME: home }, encoding: "utf8" })
     assert.equal(result.status, 0, result.stderr)
@@ -42,14 +42,14 @@ function loaded({ plugin, settings = "" }) {
   }
 }
 
-test("the config loads the seam plugin when install.sh built it", () => {
-  assert.deepEqual(loaded({ plugin: true }), ["~/.local/lib/aresta/aresta-seam.so"])
+test("the config loads the window plugin when install.sh built it", () => {
+  assert.deepEqual(loaded({ plugin: true }), ["~/.local/lib/aresta/aresta-windows.so"])
 })
 
-test("the config loads the seam plugin when Aresta's traffic lights are off", () => {
-  assert.deepEqual(loaded({ plugin: true, settings: "traffic_lights_enabled = false\n" }), ["~/.local/lib/aresta/aresta-seam.so"])
+test("the config loads the window plugin when Aresta's traffic lights are off", () => {
+  assert.deepEqual(loaded({ plugin: true, settings: "traffic_lights_enabled = false\n" }), ["~/.local/lib/aresta/aresta-windows.so"])
 })
 
-test("the config loads no seam plugin when the build failed", () => {
+test("the config loads no window plugin when the build failed", () => {
   assert.deepEqual(loaded({ plugin: false }), [])
 })

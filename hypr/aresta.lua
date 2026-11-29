@@ -4,7 +4,7 @@
 -- Licensed under the MIT License. See LICENSE.
 
 local TITLEBARS = "/usr/lib/omarchy-hyprland-titlebars/titlebars.so"
-local SEAM = os.getenv("HOME") .. "/.local/lib/aresta/aresta-seam.so"
+local WINDOWS = os.getenv("HOME") .. "/.local/lib/aresta/aresta-windows.so"
 
 local LIGHTS = {
   ["×"] = { order = 1, bg = "rgb(ff5f57)" },
@@ -28,7 +28,7 @@ local settings = {
   border_dark_opacity = 15,
   shadow_enabled = true,
   shadow_range = 45,
-  shadow_offset = 0,
+  shadow_offset = 18,
   shadow_active_opacity = 20,
   shadow_inactive_opacity = 13,
   traffic_light_size = 14,
@@ -122,20 +122,32 @@ if settings.corners_enabled then
   local power = math.max(1, math.min(10, settings.window_rounding_power))
   hl.config({
     decoration = {
-      rounding = math.floor(settings.window_rounding * 2 / power + 0.5),
+      rounding = math.min(20, math.floor(settings.window_rounding * 2 / power + 0.5)),
       rounding_power = power,
     },
   })
 end
 
+local function blurred_shadow()
+  local plugins = hl.get_loaded_plugins()
+  for index = 1, #plugins do
+    if plugins[index].name == "aresta-windows" then
+      return true
+    end
+  end
+  return false
+end
+
 if settings.shadow_enabled then
+  local blurred = blurred_shadow()
+  local size = math.floor(settings.shadow_range)
   hl.config({
     decoration = {
       shadow = {
         enabled = true,
-        range = math.floor(settings.shadow_range),
+        range = blurred and math.floor(size * 4 / 3 + 0.5) or size,
         render_power = 2,
-        offset = "0 " .. math.floor(settings.shadow_offset),
+        offset = "0 " .. (blurred and math.floor(settings.shadow_offset) or 0),
         color = "rgba(000000" .. alpha(settings.shadow_active_opacity) .. ")",
         color_inactive = "rgba(000000" .. alpha(settings.shadow_inactive_opacity) .. ")",
       },
@@ -323,8 +335,8 @@ local function installed(path)
   return true
 end
 
-if installed(SEAM) then
-  hl.plugin.load(SEAM)
+if installed(WINDOWS) then
+  hl.plugin.load(WINDOWS)
 end
 
 if not settings.traffic_lights_enabled or package.loaded["hypr.titlebars"] then
