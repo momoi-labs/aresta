@@ -861,8 +861,25 @@ impl qobject::Backend {
 
     pub fn set_wallpaper(mut self: Pin<&mut Self>, path: &QString) {
         let path = wallpaper::staged(Path::new(&path.to_string()));
-        let result = spawn("omarchy-theme-bg-set", &[&path.display().to_string()]);
-        self.as_mut().report(result);
+        let Some(hold) = self.smooth().then(freeze_theme).flatten() else {
+            let result = spawn("omarchy-theme-bg-set", &[&path.display().to_string()]);
+            self.as_mut().report(result);
+            return;
+        };
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            animations("own", &hold);
+            let result = Command::new("omarchy-theme-bg-set")
+                .arg(&path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|_| ())
+                .map_err(|error| format!("omarchy-theme-bg-set: {error}"));
+            animations("thaw", &hold);
+            let _ = thread.queue(move |backend| backend.report(result));
+        });
     }
 
     pub fn add_photo(mut self: Pin<&mut Self>, path: &QString) {
