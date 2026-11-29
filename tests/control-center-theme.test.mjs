@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const act = fileURLToPath(new URL("../control-center/act.sh", import.meta.url))
+const act = fileURLToPath(new URL("../plugins/control-center/act.sh", import.meta.url))
 
 function scratch({ current, mode, themeSet = "", lock = true }) {
   const home = mkdtempSync(join(tmpdir(), "aresta-act-"))

@@ -70,12 +70,12 @@ write_home() {
     "$home/.cache" "$home/.local/share/icons/hicolor/scalable/apps" "$home"/{Documents,Downloads,Music,Pictures,Videos}
   chmod 700 "$WORK/runtime"
 
-  ln -s "$repo" "$plugins/$PLUGIN"
-  ln -s "$repo/menu" "$plugins/$PLUGIN.menu"
-  ln -s "$repo/switcher" "$plugins/$PLUGIN.switcher"
-  ln -s "$repo/dock" "$plugins/$PLUGIN.dock"
+  ln -s "$repo/plugins/bar" "$plugins/$PLUGIN"
+  ln -s "$repo/plugins/menu" "$plugins/$PLUGIN.menu"
+  ln -s "$repo/plugins/switcher" "$plugins/$PLUGIN.switcher"
+  ln -s "$repo/plugins/dock" "$plugins/$PLUGIN.dock"
   ln -s "$repo/hypr/aresta.lua" "$home/.config/hypr/aresta.lua"
-  cp -r "$REPO/control-center" "$plugins/$PLUGIN.control-center"
+  cp -r "$REPO/plugins/control-center" "$plugins/$PLUGIN.control-center"
   cat >"$plugins/$PLUGIN.control-center/data.sh" <<'EOF'
 #!/bin/bash
 cat <<'JSON'

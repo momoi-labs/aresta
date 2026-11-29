@@ -3,7 +3,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SHADERS="$REPO/animations/shaders"
+SHADERS="$REPO/plugins/animations/shaders"
 OUT="${1:-$SHADERS}"
 
 if command -v qsb >/dev/null; then

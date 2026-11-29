@@ -9,6 +9,6 @@
     "bar"
   ],
   "entryPoints": {
-    "bar": "bar/Bar.qml"
+    "bar": "Bar.qml"
   }
 }

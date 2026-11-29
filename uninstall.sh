@@ -2,24 +2,24 @@
 
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HYPR_DIR="$HOME/.config/hypr"
 CONFIG="$HYPR_DIR/hyprland.lua"
 SOURCE="$REPO/hypr/aresta.lua"
 TARGET="$HYPR_DIR/aresta.lua"
 REQUIRE='require("hypr.aresta")'
 BACKUP_DIR="${ARESTA_BACKUP_DIR:-${TMPDIR:-/tmp}/aresta}"
-PLUGIN_ID="$(jq -r .id "$REPO/manifest.json")"
+PLUGIN_ID="$(jq -r .id "$REPO/plugins/bar/manifest.json")"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/$PLUGIN_ID"
-MENU_ID="$(jq -r .id "$REPO/menu/manifest.json")"
+MENU_ID="$(jq -r .id "$REPO/plugins/menu/manifest.json")"
 MENU_LINK="$HOME/.config/omarchy/plugins/$MENU_ID"
-SWITCHER_ID="$(jq -r .id "$REPO/switcher/manifest.json")"
+SWITCHER_ID="$(jq -r .id "$REPO/plugins/switcher/manifest.json")"
 SWITCHER_LINK="$HOME/.config/omarchy/plugins/$SWITCHER_ID"
-ANIMATIONS_ID="$(jq -r .id "$REPO/animations/manifest.json")"
+ANIMATIONS_ID="$(jq -r .id "$REPO/plugins/animations/manifest.json")"
 ANIMATIONS_LINK="$HOME/.config/omarchy/plugins/$ANIMATIONS_ID"
-CONTROL_CENTER_ID="$(jq -r .id "$REPO/control-center/manifest.json")"
+CONTROL_CENTER_ID="$(jq -r .id "$REPO/plugins/control-center/manifest.json")"
 CONTROL_CENTER_LINK="$HOME/.config/omarchy/plugins/$CONTROL_CENTER_ID"
-DOCK_ID="$(jq -r .id "$REPO/dock/manifest.json")"
+DOCK_ID="$(jq -r .id "$REPO/plugins/dock/manifest.json")"
 DOCK_LINK="$HOME/.config/omarchy/plugins/$DOCK_ID"
 SHELL_CONFIG="$HOME/.config/omarchy/shell.json"
 SHELL_BACKUP="$BACKUP_DIR/shell.json.orig"
@@ -48,59 +48,53 @@ if [[ -f $SHELL_CONFIG && $(jq -r '.bar.id // ""' "$SHELL_CONFIG") == "$PLUGIN_I
   fi
 fi
 
+PLUGINS_CHANGED=false
+
+unlink_plugin() {
+  local link=$1 expected=$2 legacy=$3 resolved
+  if [[ -L $link ]]; then
+    resolved="$(readlink -m "$link")"
+    if [[ $resolved == "$expected" || $resolved == "$legacy" ]]; then
+      say "Removing $link"
+      rm "$link"
+      PLUGINS_CHANGED=true
+    fi
+  fi
+}
+
 if omarchy-plugin-list | grep -qE "^$MENU_ID +enabled "; then
   say "Disabling Aresta Search"
   omarchy-plugin-disable "$MENU_ID" >/dev/null
 fi
-
-if [[ -L $MENU_LINK && $(readlink -f "$MENU_LINK") == "$REPO/menu" ]]; then
-  say "Removing $MENU_LINK"
-  rm "$MENU_LINK"
-  omarchy-shell shell rescanPlugins >/dev/null
-fi
+unlink_plugin "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
 
 if omarchy-plugin-list | grep -qE "^$CONTROL_CENTER_ID +enabled "; then
   say "Disabling the Control Center"
   omarchy-plugin-disable "$CONTROL_CENTER_ID" >/dev/null
 fi
-
-if [[ -L $CONTROL_CENTER_LINK && $(readlink -f "$CONTROL_CENTER_LINK") == "$REPO/control-center" ]]; then
-  say "Removing $CONTROL_CENTER_LINK"
-  rm "$CONTROL_CENTER_LINK"
-  omarchy-shell shell rescanPlugins >/dev/null
-fi
+unlink_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
 
 if omarchy-plugin-list | grep -qE "^$DOCK_ID +enabled "; then
   say "Disabling the dock"
   omarchy-plugin-disable "$DOCK_ID" >/dev/null
 fi
-
-if [[ -L $DOCK_LINK && $(readlink -f "$DOCK_LINK") == "$REPO/dock" ]]; then
-  say "Removing $DOCK_LINK"
-  rm "$DOCK_LINK"
-  omarchy-shell shell rescanPlugins >/dev/null
-fi
+unlink_plugin "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
 
 if omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
   say "Disabling the animations"
   omarchy-plugin-disable "$ANIMATIONS_ID" >/dev/null
 fi
+unlink_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
 
-if [[ -L $ANIMATIONS_LINK && $(readlink -f "$ANIMATIONS_LINK") == "$REPO/animations" ]]; then
-  say "Removing $ANIMATIONS_LINK"
-  rm "$ANIMATIONS_LINK"
-  omarchy-shell shell rescanPlugins >/dev/null
+if omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
+  say "Disabling the app switcher"
+  omarchy-plugin-disable "$SWITCHER_ID" >/dev/null
 fi
+unlink_plugin "$SWITCHER_LINK" "$REPO/plugins/switcher" "$REPO/switcher"
 
-if [[ -L $SWITCHER_LINK && $(readlink -f "$SWITCHER_LINK") == "$REPO/switcher" ]]; then
-  say "Removing $SWITCHER_LINK"
-  rm "$SWITCHER_LINK"
-  omarchy-shell shell rescanPlugins >/dev/null
-fi
+unlink_plugin "$PLUGIN_LINK" "$REPO/plugins/bar" "$REPO"
 
-if [[ -L $PLUGIN_LINK && $(readlink -f "$PLUGIN_LINK") == "$REPO" ]]; then
-  say "Removing $PLUGIN_LINK"
-  rm "$PLUGIN_LINK"
+if [[ $PLUGINS_CHANGED == true ]]; then
   omarchy-shell shell rescanPlugins >/dev/null
 fi
 
@@ -109,7 +103,7 @@ if [[ -f $CONFIG ]] && grep -qxF "$REQUIRE" "$CONFIG"; then
   sed -i '/^require("hypr\.aresta")$/d' "$CONFIG"
 fi
 
-if [[ -L $TARGET && $(readlink -f "$TARGET") == "$(readlink -f "$SOURCE")" ]]; then
+if [[ -L $TARGET && $(readlink -m "$TARGET") == "$(readlink -m "$SOURCE")" ]]; then
   say "Removing $TARGET"
   rm "$TARGET"
 fi
@@ -117,39 +111,47 @@ fi
 for theme in "$REPO"/themes/*/; do
   theme="${theme%/}"
   link="$THEMES_DIR/$(basename "$theme")"
-  if [[ -L $link && $(readlink -f "$link") == "$theme" ]]; then
+  if [[ -L $link && $(readlink -m "$link") == "$(readlink -m "$theme")" ]]; then
     say "Removing $link"
     rm "$link"
   fi
 done
 
-if [[ -L $HOOK_LINK && $(readlink -f "$HOOK_LINK") == "$(readlink -f "$HOOK_SOURCE")" ]]; then
+if [[ -L $HOOK_LINK && $(readlink -m "$HOOK_LINK") == "$(readlink -m "$HOOK_SOURCE")" ]]; then
   say "Removing $HOOK_LINK"
   rm "$HOOK_LINK"
 fi
 rm -f "$LAST_THEME_FILE"
 
+UNITS_REMOVED=false
 if [[ -f $UNIT_DIR/aresta-auto.timer ]]; then
   say "Removing the Auto appearance timer"
   systemctl --user disable --now aresta-auto.timer >/dev/null 2>&1 || true
+  UNITS_REMOVED=true
+elif [[ -f $UNIT_DIR/aresta-auto.service ]]; then
+  UNITS_REMOVED=true
 fi
 
 hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
 
+ICON_REMOVED=false
 for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
   if [[ -f $file ]]; then
     say "Removing $file"
     rm "$file"
+    [[ $file == "$APP_ICON" ]] && ICON_REMOVED=true
   fi
 done
 
 rmdir "$(dirname "$WINDOWS_SHADER")" "$(dirname "$WINDOWS_PLUGIN")" 2>/dev/null || true
 
-if command -v gtk-update-icon-cache >/dev/null && [[ -d $ICON_THEME ]]; then
+if [[ $ICON_REMOVED == true ]] && command -v gtk-update-icon-cache >/dev/null && [[ -d $ICON_THEME ]]; then
   gtk-update-icon-cache -q -t -f "$ICON_THEME" || true
 fi
 
-systemctl --user daemon-reload || true
+if [[ $UNITS_REMOVED == true ]] && command -v systemctl >/dev/null; then
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+fi
 
 say "Reloading Hyprland"
 hyprctl reload >/dev/null
