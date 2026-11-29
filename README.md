@@ -211,7 +211,8 @@ Changes apply at once. The app saves them to
 bar and the dock read. Without that file, every option keeps its default.
 
 The app is written in Rust with [cxx-qt](https://github.com/KDAB/cxx-qt) and
-QML. To build it by hand you need Rust (`cargo`) and Qt 6:
+QML. To build it by hand you need Rust (`cargo`), Qt 6 and the Qt 6 shader
+tools (`qt6-shadertools`, for `qsb`):
 
 ```sh
 cargo build --release --manifest-path app/Cargo.toml

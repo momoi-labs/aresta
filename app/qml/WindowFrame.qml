@@ -11,6 +11,7 @@ Item {
   required property App.Backend backend
   property bool focused: true
   property string title: ""
+  property string themeName: backend.themeName
   default property alias content: body.data
 
   readonly property bool aresta: backend.revision >= 0 && backend.flag("traffic_lights_enabled")
@@ -40,7 +41,7 @@ Item {
   readonly property real lightGap: lightInset + borderSize
   readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
-  readonly property bool dark: backend.appearanceDark
+  readonly property bool dark: themeName === backend.themeName ? backend.appearanceDark : backend.themeDark(themeName)
   readonly property bool shadows: backend.revision >= 0 && (!styled || backend.flag("shadow_enabled"))
   readonly property real shadowSize: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
   readonly property real shadowReach: styled ? Math.floor(shadowSize * 4 / 3 + 0.5) : 16
@@ -49,7 +50,7 @@ Item {
     ? Math.floor(radius + borderSize - borderSize * (Math.SQRT2 - 1) * Math.max(2 - roundingPower, 0)) : 0
   readonly property var themeColors: {
     var map = {}
-    var list = backend.themePalette(backend.themeName)
+    var list = backend.themePalette(frame.themeName)
     for (var i = 0; i < list.length; i++) {
       var parts = list[i].split("|")
       map[parts[0]] = parts[1]

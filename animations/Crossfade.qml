@@ -35,6 +35,14 @@ Item {
   property real backdropStarted: 0
   property real backdropDecodeMs: 0
   property real backdropKeepUntil: 0
+  property string style: "crossfade"
+  property string activeStyle: "crossfade"
+
+  function parseStyle(text) {
+    var match = /^\s*transitions_style\s*=\s*"([^"]*)"/m.exec(text)
+    var name = match ? match[1] : ""
+    return name === "wipe" || name === "katana" ? name : "crossfade"
+  }
 
   function clearBackdrop() {
     backdropClear.stop()
@@ -50,6 +58,7 @@ Item {
       finish()
     }
     backdropClear.stop()
+    if (!held) activeStyle = style
     if (forTheme) {
       theme = true
       ahead -= 1
@@ -194,6 +203,21 @@ Item {
   Timer { id: limit; onTriggered: root.reveal() }
   Timer { id: backdropClear; onTriggered: if (!root.held) root.clearBackdrop() }
 
+  FileView {
+    id: settingsFile
+    path: Quickshell.env("HOME") + "/.config/aresta/settings.toml"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.style = root.parseStyle(text())
+    onLoadFailed: {
+      root.style = "crossfade"
+      settingsRetry.restart()
+    }
+  }
+
+  Timer { id: settingsRetry; interval: 2000; onTriggered: settingsFile.reload() }
+
   Process {
     id: readlinkProc
     property int token: 0
@@ -219,8 +243,8 @@ Item {
     property: "cover"
     from: 1
     to: 0
-    duration: Commons.Style.duration(840)
-    easing.type: Easing.OutCubic
+    duration: Commons.Style.duration(root.activeStyle === "katana" ? 600 : 840)
+    easing.type: root.activeStyle === "katana" ? Easing.Linear : Easing.OutCubic
     onFinished: root.finish()
   }
 
@@ -327,11 +351,21 @@ Item {
         }
 
         ScreencopyView {
+          id: frozen
           anchors.fill: parent
           captureSource: overlay.screen
           live: false
           paintCursor: false
-          opacity: root.cover
+          opacity: root.activeStyle === "crossfade" ? root.cover : 1
+          layer.enabled: root.activeStyle !== "crossfade"
+          layer.samplerName: "source"
+          layer.smooth: true
+          layer.mipmap: false
+          layer.effect: TransitionEffect {
+            style: root.activeStyle
+            progress: 1 - root.cover
+            resolution: Qt.vector2d(frozen.width * overlay.screen.devicePixelRatio, frozen.height * overlay.screen.devicePixelRatio)
+          }
         }
       }
     }

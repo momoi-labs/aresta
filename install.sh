@@ -50,6 +50,9 @@ if [[ -e $TARGET || -L $TARGET ]] && [[ ! -L $TARGET || $(readlink -f "$TARGET")
   fail "$TARGET already exists and is not a link to $SOURCE"
 fi
 
+say "Building the transition shaders"
+"$REPO/scripts/build-shaders.sh" || fail "the transition shaders did not build (error above)"
+
 say "Building Aresta Settings"
 cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
 

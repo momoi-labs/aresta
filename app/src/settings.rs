@@ -94,6 +94,7 @@ fn defaults() -> Vec<Entry> {
         ("panels_opacity", Number(70.0)),
         ("panels_align_right", Flag(true)),
         ("transitions_enabled", Flag(true)),
+        ("transitions_style", Text("crossfade".into())),
         ("wallpaper_keep", Flag(true)),
         ("wallpaper_folders", List(Vec::new())),
         ("control_center_enabled", Flag(true)),
@@ -254,7 +255,7 @@ pub const PAGES: &[Page] = &[
     },
     Page {
         id: "animations",
-        keys: &["transitions_enabled"],
+        keys: &["transitions_enabled", "transitions_style"],
         plugin: None,
     },
     Page {
@@ -598,6 +599,30 @@ mod tests {
             [
                 ("wallpaper_keep", Value::Flag(true)),
                 ("wallpaper_folders", Value::List(Vec::new())),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_transition_style_defaults_to_crossfade_without_a_reload() {
+        let entry = defaults()
+            .into_iter()
+            .find(|entry| entry.key == "transitions_style")
+            .unwrap();
+        assert_eq!(entry.value, Value::Text("crossfade".into()));
+        assert!(!entry.hyprland);
+        let mut settings = fresh();
+        assert_eq!(
+            settings.set("transitions_style", Value::Text("katana".into())),
+            Some(false)
+        );
+        settings.set("transitions_enabled", Value::Flag(false));
+        let restores = settings.restores(page("animations").unwrap());
+        assert_eq!(
+            restores,
+            [
+                ("transitions_enabled", Value::Flag(true)),
+                ("transitions_style", Value::Text("crossfade".into())),
             ]
         );
     }
