@@ -213,8 +213,7 @@ Item {
   }
 
   Text {
-    readonly property bool centered: frame.aresta && frame.align === "center"
-    readonly property bool rightAligned: frame.aresta && frame.align === "right"
+    readonly property bool centered: frame.aresta && frame.align !== "left"
     x: !frame.aresta ? 10 : centered ? (parent.width - width) / 2
       : frame.buttonsRight ? frame.sideInset : frame.sideInset + 2 * frame.lightGap + frame.lightsWidth
     width: !frame.aresta ? parent.width - 36 - frame.omarchyWidth
@@ -222,7 +221,7 @@ Item {
       : parent.width - 2 * frame.sideInset - 2 * frame.lightGap - frame.lightsWidth
     height: frame.barHeight
     verticalAlignment: Text.AlignVCenter
-    horizontalAlignment: centered ? Text.AlignHCenter : rightAligned ? Text.AlignRight : Text.AlignLeft
+    horizontalAlignment: centered ? Text.AlignHCenter : Text.AlignLeft
     elide: Text.ElideRight
     text: frame.title
     color: frame.foreground
