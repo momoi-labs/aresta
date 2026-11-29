@@ -2,6 +2,7 @@ mod auto;
 mod backend;
 mod keys;
 mod settings;
+mod shadow;
 mod theme;
 mod thumbnail;
 mod wallpaper;

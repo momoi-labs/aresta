@@ -88,94 +88,19 @@ Item {
     return path + " Z"
   }
 
-  Canvas {
-    id: shadow
+  App.WindowShadow {
     visible: frame.shadows
-    readonly property real margin: frame.shadowReach + frame.borderSize
-    readonly property var inputs: [width, height, frame.shadowReach, frame.shadowOffset, frame.shadowStrength,
-      frame.shadowRadius, frame.roundingPower, frame.borderSize]
+    reach: frame.shadowReach
+    corner: frame.shadowRadius
+    power: frame.roundingPower
+    strength: frame.shadowStrength
+    margin: frame.shadowReach + frame.borderSize
+    offset: frame.shadowOffset
+    inner: frame.radius
     x: -margin
     y: frame.shadowOffset - margin
     width: frame.width + 2 * margin
     height: frame.height + 2 * margin
-    onInputsChanged: requestPaint()
-    onVisibleChanged: requestPaint()
-
-    function erf(x) {
-      var a = Math.abs(x)
-      var t = 1 / (1 + 0.3275911 * a)
-      var y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a)
-      return x < 0 ? -y : y
-    }
-
-    function span(from, to, at, sigma) {
-      var scale = 0.70710678 / sigma
-      return 0.5 * (erf((to - at) * scale) - erf((from - at) * scale))
-    }
-
-    onPaint: {
-      var wide = Math.round(width) | 0
-      var tall = Math.round(height) | 0
-      if (wide < 1 || tall < 1)
-        return
-      var context = getContext("2d")
-      var image = context.createImageData(wide, tall)
-      var pixels = image.data
-      var sigma = Math.max(frame.shadowReach / 3, 0.001)
-      var extentX = Math.max(wide / 2 - frame.shadowReach, 0)
-      var extentY = Math.max(tall / 2 - frame.shadowReach, 0)
-      var radius = Math.min(frame.shadowRadius, extentX, extentY)
-      var flatX = extentX - radius
-      var flatY = extentY - radius
-      var power = Math.max(frame.roundingPower, 1)
-      var falloff = 0.5 / (sigma * sigma)
-      var count = radius > 0 ? Math.max(12, Math.min(128, Math.ceil(1.5 * radius / sigma))) : 0
-      var reach = 3.5 * sigma
-      var nearX = new Uint8Array(wide)
-      var nearY = new Uint8Array(tall)
-      var columns = new Float64Array(wide * (2 + count))
-      var rows = new Float64Array(tall * (2 + count))
-      for (var x = 0; x < wide; x++) {
-        var atX = x + 0.5 - wide / 2
-        columns[x] = span(-extentX, extentX, atX, sigma)
-        columns[wide + x] = span(-flatX, flatX, atX, sigma)
-        nearX[x] = Math.abs(atX) < flatX - reach ? 0 : 1
-        for (var node = 0; node < count; node++) {
-          var across = radius * Math.pow(1 - Math.pow((node + 0.5) / count, power), 1 / power)
-          columns[(2 + node) * wide + x] = span(flatX, flatX + across, atX, sigma) + span(-flatX - across, -flatX, atX, sigma)
-        }
-      }
-      for (var y = 0; y < tall; y++) {
-        var atY = y + 0.5 - tall / 2
-        rows[y] = span(-flatY, flatY, atY, sigma)
-        rows[tall + y] = span(flatY, extentY, atY, sigma) + span(-extentY, -flatY, atY, sigma)
-        nearY[y] = Math.abs(atY) < flatY - reach ? 0 : 1
-        for (node = 0; node < count; node++) {
-          var lower = atY - flatY - radius * (node + 0.5) / count
-          var upper = atY + flatY + radius * (node + 0.5) / count
-          rows[(2 + node) * tall + y] = radius * 0.39894228 / sigma / count
-            * (Math.exp(-lower * lower * falloff) + Math.exp(-upper * upper * falloff))
-        }
-      }
-      var left = margin + frame.radius
-      var right = wide - margin - frame.radius
-      var top = margin - frame.shadowOffset + frame.radius
-      var bottom = tall - margin - frame.shadowOffset - frame.radius
-      var strength = 2 * frame.shadowStrength
-      var at = 3
-      for (y = 0; y < tall; y++) {
-        for (x = 0; x < wide; x++, at += 4) {
-          if (x >= left && x < right && y >= top && y < bottom)
-            continue
-          var cover = columns[x] * rows[y] + columns[wide + x] * rows[tall + y]
-          for (node = 0; nearX[x] && nearY[y] && node < count; node++)
-            cover += columns[((2 + node) * wide + x) | 0] * rows[((2 + node) * tall + y) | 0]
-          pixels[at] = Math.round(255 * Math.min(strength * cover, 1)) | 0
-        }
-      }
-      context.clearRect(0, 0, wide, tall)
-      context.drawImage(image, 0, 0)
-    }
   }
 
   Shape {
