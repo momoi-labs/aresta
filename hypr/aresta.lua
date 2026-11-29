@@ -23,8 +23,8 @@ local settings = {
   window_rounding = 24,
   window_rounding_power = 3.1,
   border_size = 1,
-  border_active_opacity = 20,
-  border_inactive_opacity = 10,
+  border_light_opacity = 5,
+  border_dark_opacity = 15,
   shadow_enabled = true,
   shadow_range = 45,
   shadow_offset = 0,
@@ -78,13 +78,40 @@ end
 
 local BUTTON_SIZE = math.floor(settings.traffic_light_size)
 
+local function theme_is_dark()
+  local values = {}
+  local file = io.open(os.getenv("HOME") .. "/.local/state/omarchy/current/theme/colors.toml", "r")
+  if file then
+    for line in file:lines() do
+      local key, value = line:match("^%s*(.-)%s*=%s*(.-)%s*$")
+      if key and values[key] == nil then
+        values[key] = value:match('^"*(.-)"*$')
+      end
+    end
+    file:close()
+  end
+  if values.mode == "dark" or values.mode == "light" then
+    return values.mode == "dark"
+  end
+  local background = (values.background or ""):match("^#(%x%x%x%x%x%x)$")
+  if not background then
+    return true
+  end
+  local function channel(index)
+    local value = tonumber(background:sub(index, index + 1), 16) / 255
+    return value <= 0.03928 and value / 12.92 or ((value + 0.055) / 1.055) ^ 2.4
+  end
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) <= 0.5
+end
+
 if settings.border_enabled then
+  local line = "rgba(000000" .. alpha(theme_is_dark() and settings.border_dark_opacity or settings.border_light_opacity) .. ")"
   hl.config({
     general = {
       border_size = math.floor(settings.border_size),
       col = {
-        active_border = "rgba(ffffff" .. alpha(settings.border_active_opacity) .. ")",
-        inactive_border = "rgba(ffffff" .. alpha(settings.border_inactive_opacity) .. ")",
+        active_border = line,
+        inactive_border = line,
       },
     },
   })

@@ -14,6 +14,7 @@ pub mod qobject {
         #[qproperty(QString, foreground)]
         #[qproperty(QString, accent)]
         #[qproperty(QString, theme_name, cxx_name = "themeName")]
+        #[qproperty(bool, appearance_dark, cxx_name = "appearanceDark")]
         #[qproperty(QStringList, themes)]
         #[qproperty(i32, revision)]
         #[qproperty(QString, recording)]
@@ -199,6 +200,7 @@ pub struct BackendRust {
     foreground: QString,
     accent: QString,
     theme_name: QString,
+    appearance_dark: bool,
     themes: QStringList,
     revision: i32,
     recording: QString,
@@ -230,6 +232,7 @@ impl Default for BackendRust {
             foreground: QString::from("#dddddd"),
             accent: QString::from("#0a84ff"),
             theme_name: QString::default(),
+            appearance_dark: true,
             themes: QStringList::default(),
             revision: 0,
             recording: QString::default(),
@@ -337,6 +340,8 @@ impl qobject::Backend {
             return;
         }
         self.as_mut().rust_mut().colors_stamp = stamp;
+        self.as_mut()
+            .set_appearance_dark(theme::is_dark(&directory).unwrap_or(true));
         if let Some(colors) = theme::read_colors(&directory) {
             self.as_mut()
                 .set_background(QString::from(&colors.background));

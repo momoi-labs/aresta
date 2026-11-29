@@ -117,8 +117,9 @@ path.
   close, minimize and maximize on the left, grey when the window is
   unfocused, icons on hover, and the title centered.
 - **Tiled windows** get no title bar.
-- **Every window** gets rounded corners, a soft shadow and a thin neutral
-  outline instead of a colored border.
+- **Every window** gets rounded corners, a soft shadow and a thin dark
+  outline instead of a colored border. The outline follows the theme: light
+  themes get a faint line, dark themes get a strong line.
 
 Turn a workspace floating with Omarchy's workspace layout toggle to see the
 title bars.

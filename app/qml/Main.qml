@@ -258,8 +258,8 @@ Window {
       { title: qsTr("Window Border"), rows: [
         { type: "toggle", key: "border_enabled", label: qsTr("Thin neutral border"), hint: qsTr("Off brings back Omarchy's colored border") },
         { type: "stepper", key: "border_size", requires: "border_enabled", label: qsTr("Window border width"), min: 0, max: 8, unit: "px" },
-        { type: "slider", key: "border_active_opacity", requires: "border_enabled", label: qsTr("Border opacity, focused window"), min: 0, max: 100, step: 5, unit: "%" },
-        { type: "slider", key: "border_inactive_opacity", requires: "border_enabled", label: qsTr("Border opacity, unfocused window"), min: 0, max: 100, step: 5, unit: "%" }
+        { type: "slider", key: "border_light_opacity", requires: "border_enabled", label: qsTr("Border opacity, light themes"), min: 0, max: 100, step: 1, unit: "%" },
+        { type: "slider", key: "border_dark_opacity", requires: "border_enabled", label: qsTr("Border opacity, dark themes"), min: 0, max: 100, step: 1, unit: "%" }
       ] },
       { title: qsTr("Window Shadow"), rows: [
         { type: "toggle", key: "shadow_enabled", label: qsTr("Show window shadows") },
@@ -1371,6 +1371,7 @@ Window {
       readonly property real roundingPower: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding_power") : 2
       readonly property bool neutralBorder: store.revision >= 0 && store.flag("border_enabled")
       readonly property real borderSize: store.revision >= 0 && store.flag("border_enabled") ? Math.floor(store.number("border_size")) : 2
+      readonly property bool dark: store.appearanceDark
       readonly property bool shadows: store.revision >= 0 && store.flag("shadow_enabled")
       readonly property real shadowRange: store.revision >= 0 ? Math.min(Math.floor(store.number("shadow_range")), 60) : 45
       readonly property real shadowOffset: store.revision >= 0 ? Math.floor(store.number("shadow_offset")) : 0
@@ -1450,7 +1451,7 @@ Window {
             readonly property color edgeColor: store.revision < 0 || !bars.neutralBorder
               ? (focused ? bars.themeColors.hyprland_active_border || bars.themeColors.accent || look.foreground
                 : bars.themeColors.hyprland_inactive_border || "#aa595959")
-              : Qt.rgba(1, 1, 1, store.number(focused ? "border_active_opacity" : "border_inactive_opacity") / 100)
+              : Qt.rgba(0, 0, 0, store.number(bars.dark ? "border_dark_opacity" : "border_light_opacity") / 100)
             readonly property real shadowStrength: (store.revision >= 0
               ? store.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13) / 100
             readonly property var shadowRings: {
