@@ -248,20 +248,21 @@ Window {
     ] },
     { id: "windows", name: qsTr("Windows"), block: 1, groups: [
       { rows: [
+        { type: "toggle", key: "windows_enabled", label: qsTr("Use the Aresta window style"), hint: qsTr("Off brings back Omarchy's windows") },
         { type: "titlebars", label: qsTr("Window preview") }
       ] },
-      { title: qsTr("Window Corners"), rows: [
+      { title: qsTr("Window Corners"), requires: "windows_enabled", rows: [
         { type: "toggle", key: "corners_enabled", label: qsTr("Rounded corners"), hint: qsTr("Off brings back Omarchy's square corners") },
         { type: "slider", key: "window_rounding", requires: "corners_enabled", label: qsTr("Window corner radius"), min: 0, max: 24, step: 1, unit: "px" },
         { type: "slider", key: "window_rounding_power", requires: "corners_enabled", label: qsTr("Window corner shape"), hint: qsTr("2 is a circle arc, 4 is a squircle"), min: 2, max: 5, step: 0.1 }
       ] },
-      { title: qsTr("Window Border"), rows: [
+      { title: qsTr("Window Border"), requires: "windows_enabled", rows: [
         { type: "toggle", key: "border_enabled", label: qsTr("Thin neutral border"), hint: qsTr("Off brings back Omarchy's colored border") },
         { type: "stepper", key: "border_size", requires: "border_enabled", label: qsTr("Window border width"), min: 0, max: 8, unit: "px" },
         { type: "slider", key: "border_light_opacity", requires: "border_enabled", label: qsTr("Border opacity, light themes"), min: 0, max: 100, step: 1, unit: "%" },
         { type: "slider", key: "border_dark_opacity", requires: "border_enabled", label: qsTr("Border opacity, dark themes"), min: 0, max: 100, step: 1, unit: "%" }
       ] },
-      { title: qsTr("Window Shadow"), rows: [
+      { title: qsTr("Window Shadow"), requires: "windows_enabled", rows: [
         { type: "toggle", key: "shadow_enabled", label: qsTr("Show window shadows") },
         { type: "slider", key: "shadow_range", requires: "shadow_enabled", label: qsTr("Shadow size"), min: 0, max: 60, step: 1, unit: "px" },
         { type: "stepper", key: "shadow_offset", requires: "shadow_enabled", label: qsTr("Shadow vertical offset"), min: 0, max: 40, unit: "px" },
@@ -700,7 +701,8 @@ Window {
             spacing: 8
 
             readonly property bool sources: group.modelData.kind === "sources"
-            readonly property bool blocked: !!group.modelData.requires && !(store.revision >= 0 && store.pluginEnabled(group.modelData.requires.plugin))
+            readonly property var needs: group.modelData.requires
+            readonly property bool blocked: !!needs && !(store.revision >= 0 && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs)))
 
             Text {
               visible: !!group.modelData.title

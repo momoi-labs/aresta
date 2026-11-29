@@ -14,6 +14,7 @@ local LIGHTS = {
 local LIGHT_COUNT = 3
 
 local settings = {
+  windows_enabled = true,
   corners_enabled = true,
   border_enabled = true,
   traffic_lights_enabled = true,
@@ -105,7 +106,7 @@ local function theme_is_dark()
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) <= 0.5
 end
 
-if settings.border_enabled then
+if settings.windows_enabled and settings.border_enabled then
   local line = "rgba(000000" .. alpha(theme_is_dark() and settings.border_dark_opacity or settings.border_light_opacity) .. ")"
   hl.config({
     general = {
@@ -118,7 +119,7 @@ if settings.border_enabled then
   })
 end
 
-if settings.corners_enabled then
+if settings.windows_enabled and settings.corners_enabled then
   local power = math.max(1, math.min(10, settings.window_rounding_power))
   hl.config({
     decoration = {
@@ -138,7 +139,7 @@ local function blurred_shadow()
   return false
 end
 
-if settings.shadow_enabled then
+if settings.windows_enabled and settings.shadow_enabled then
   local blurred = blurred_shadow()
   local size = math.floor(settings.shadow_range)
   hl.config({
@@ -153,7 +154,7 @@ if settings.shadow_enabled then
       },
     },
   })
-else
+elseif settings.windows_enabled then
   hl.config({ decoration = { shadow = { enabled = true } } })
   hl.window_rule({ match = { class = ".*" }, no_shadow = true })
 end
@@ -337,6 +338,10 @@ end
 
 if installed(WINDOWS) then
   hl.plugin.load(WINDOWS)
+  local shadow = hl.plugin.aresta_windows
+  if shadow then
+    if settings.windows_enabled then shadow.blurred_shadow() else shadow.stock_shadow() end
+  end
 end
 
 if not settings.traffic_lights_enabled or package.loaded["hypr.titlebars"] then

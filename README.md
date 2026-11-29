@@ -127,6 +127,12 @@ path.
 - A small Hyprland plugin, `aresta-windows`, draws the square seam and the
   blurred shadow. Without the plugin, Aresta keeps round corners under the
   title bar and an even shadow with no offset.
+- **Use the Aresta window style**, the first switch on the Windows page,
+  turns the corners, the outline and the shadow off together. Windows then
+  look as Omarchy draws them: square corners, the theme's colored border and
+  Omarchy's own shadow on floating workspaces. The plugin goes back to
+  Hyprland's stock shadow shader. The title bars stay, and the page keeps
+  your values for when you turn the style on again.
 
 Turn a workspace floating with Omarchy's workspace layout toggle to see the
 title bars.
@@ -191,10 +197,11 @@ the app launcher.
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
-| Aresta | Rounded corners and their radius and shape, the thin border, the shadow and the bar size. |
+| Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border; the shadow. |
 
 Turning a part off gives back Omarchy's own behavior: the Omarchy bar, its
-dock, status icons, title bars, square corners, colored border, menu, or its
+dock, status icons, title bars, windows, square corners, colored border, menu,
+or its
 Super+Q, `` Super+` ``, `` Super+Shift+` ``, Super+Tab and Super+Shift+Tab
 bindings.
 

@@ -19,12 +19,14 @@ Item {
   readonly property string align: backend.revision >= 0 ? backend.text("title_align") : "center"
   readonly property bool buttonsRight: backend.revision >= 0 && backend.text("traffic_lights_position") === "right"
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
-  readonly property bool rounded: backend.revision >= 0 && backend.flag("corners_enabled")
+  readonly property bool styled: backend.revision >= 0 && backend.flag("windows_enabled")
+  readonly property bool rounded: styled && backend.flag("corners_enabled")
   readonly property real roundingPower: rounded ? Math.max(1, Math.min(10, backend.number("window_rounding_power"))) : 2
   readonly property real radius: rounded ? Math.min(20, Math.round(backend.number("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
+  readonly property real outerRadius: styled ? radius + borderSize : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
-  readonly property bool neutralBorder: backend.revision >= 0 && backend.flag("border_enabled")
+  readonly property bool neutralBorder: styled && backend.flag("border_enabled")
   readonly property real borderSize: neutralBorder ? Math.floor(backend.number("border_size")) : 2
   readonly property real barHeight: 30
   readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
@@ -39,10 +41,10 @@ Item {
   readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
   readonly property bool dark: backend.appearanceDark
-  readonly property bool shadows: backend.revision >= 0 && backend.flag("shadow_enabled")
+  readonly property bool shadows: backend.revision >= 0 && (!styled || backend.flag("shadow_enabled"))
   readonly property real shadowSize: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
-  readonly property real shadowReach: Math.floor(shadowSize * 4 / 3 + 0.5)
-  readonly property real shadowOffset: backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 18
+  readonly property real shadowReach: styled ? Math.floor(shadowSize * 4 / 3 + 0.5) : 16
+  readonly property real shadowOffset: !styled ? 0 : backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 18
   readonly property real shadowRadius: radius > 0
     ? Math.floor(radius + borderSize - borderSize * (Math.SQRT2 - 1) * Math.max(2 - roundingPower, 0)) : 0
   readonly property var themeColors: {
@@ -62,7 +64,7 @@ Item {
     ? (focused ? themeColors.hyprland_active_border || themeColors.accent || ui.foreground
       : themeColors.hyprland_inactive_border || "#aa595959")
     : Qt.rgba(0, 0, 0, backend.number(dark ? "border_dark_opacity" : "border_light_opacity") / 100)
-  readonly property real shadowStrength: Math.floor(Math.max(0, Math.min(100, backend.revision >= 0
+  readonly property real shadowStrength: !styled ? 0x35 / 255 : Math.floor(Math.max(0, Math.min(100, backend.revision >= 0
     ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13)) * 255 / 100 + 0.5) / 255
   readonly property var lights: [
     { icon: "×", color: "#ff5f57" },
@@ -94,6 +96,7 @@ Item {
     corner: frame.shadowRadius
     power: frame.roundingPower
     strength: frame.shadowStrength
+    falloff: frame.styled ? 0 : 3
     margin: frame.shadowReach + frame.borderSize
     offset: frame.shadowOffset
     inner: frame.radius
@@ -124,7 +127,7 @@ Item {
       fillRule: ShapePath.OddEvenFill
       PathSvg {
         path: frame.outline(-frame.borderSize, -frame.borderSize, frame.width + frame.borderSize, frame.height + frame.borderSize,
-          [frame.radius + frame.borderSize, frame.radius + frame.borderSize, frame.radius + frame.borderSize, frame.radius + frame.borderSize])
+          [frame.outerRadius, frame.outerRadius, frame.outerRadius, frame.outerRadius])
           + " " + frame.outline(0, 0, frame.width, frame.height, [frame.radius, frame.radius, frame.radius, frame.radius])
       }
     }
