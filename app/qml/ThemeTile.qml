@@ -48,7 +48,6 @@ Item {
         visible: tile.preview !== ""
         source: tile.preview
         sourceSize.width: tile.tileWidth * 2
-        fillMode: Image.PreserveAspectCrop
         asynchronous: true
         smooth: true
       }

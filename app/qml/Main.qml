@@ -878,7 +878,6 @@ Window {
           anchors.fill: parent
           source: store.thumbnails >= 0 ? store.thumbnail(store.currentWallpaper, 512) : ""
           sourceSize.width: 416
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
       }
@@ -1047,7 +1046,6 @@ Window {
                       anchors.margins: 1
                       source: store.thumbnails >= 0 ? store.thumbnail(thumb.modelData, 256) : ""
                       sourceSize.width: 256
-                      fillMode: Image.PreserveAspectCrop
                       asynchronous: true
                     }
                   }
@@ -1153,7 +1151,6 @@ Window {
           anchors.fill: parent
           anchors.margins: 1
           source: store.thumbnails >= 0 ? store.thumbnail(store.currentWallpaper, 512) : ""
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
@@ -1304,7 +1301,6 @@ Window {
           anchors.fill: parent
           anchors.margins: 1
           source: store.thumbnails >= 0 ? store.thumbnail(store.currentWallpaper, 512) : ""
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
@@ -1388,7 +1384,6 @@ Window {
           anchors.margins: 1
           source: window.fileUrl(store.currentWallpaper)
           sourceSize.width: 1400
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
@@ -1469,7 +1464,6 @@ Window {
           anchors.margins: 1
           source: window.fileUrl(store.currentWallpaper)
           sourceSize.width: 1400
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
@@ -1873,7 +1867,6 @@ Window {
           anchors.margins: 1
           source: window.fileUrl(store.currentWallpaper)
           sourceSize.width: 1400
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
@@ -2025,7 +2018,6 @@ Window {
           anchors.margins: 1
           source: window.fileUrl(store.currentWallpaper)
           sourceSize.width: 1400
-          fillMode: Image.PreserveAspectCrop
           asynchronous: true
         }
 
