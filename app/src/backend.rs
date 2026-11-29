@@ -192,6 +192,9 @@ use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant, SystemTime};
 
 const RELOAD_DELAY: Duration = Duration::from_millis(250);
+const FREEZE_LIMIT: Duration = Duration::from_millis(200);
+const FREEZE_PAINT: Duration = Duration::from_millis(34);
+static HOLDS: AtomicU64 = AtomicU64::new(0);
 const THEMES_DELAY: Duration = Duration::from_millis(300);
 const RECORD_SUBMAP: &str = "aresta-record";
 
@@ -312,6 +315,71 @@ fn hyprctl_dispatch(expression: &str) -> Result<(), String> {
     spawn("hyprctl", &["dispatch", expression])
 }
 
+fn freeze(name: &str) -> bool {
+    Command::new("hyprctl")
+        .args(["dispatch", &format!("hl.dsp.global(\"aresta:{name}\")")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn animations(method: &str, hold: &str) {
+    let _ = Command::new("omarchy-shell")
+        .args(["aresta.animations", method, hold])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn covered(layers: &str) -> bool {
+    let text = format!("\n{layers}");
+    let mut monitors = text.split("\nMonitor ").skip(1).peekable();
+    monitors.peek().is_some()
+        && monitors.all(|block| {
+            block
+                .lines()
+                .any(|layer| layer.contains(", a: 1, namespace: aresta-transition,"))
+        })
+}
+
+fn freeze_reload() {
+    if freeze("freeze") {
+        wait_covered();
+    }
+}
+
+fn freeze_theme() -> Option<String> {
+    if !freeze("freeze-theme") {
+        return None;
+    }
+    let hold = format!(
+        "{}-{}",
+        std::process::id(),
+        HOLDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    );
+    wait_covered();
+    Some(hold)
+}
+
+fn wait_covered() {
+    let limit = Instant::now() + FREEZE_LIMIT;
+    while Instant::now() < limit {
+        let layers = Command::new("hyprctl")
+            .arg("layers")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if layers.is_ok_and(|output| covered(&String::from_utf8_lossy(&output.stdout))) {
+            std::thread::sleep(FREEZE_PAINT);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+}
+
 impl cxx_qt::Initialize for qobject::Backend {
     fn initialize(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().themes_stamp = theme::stamp();
@@ -400,8 +468,12 @@ impl qobject::Backend {
         let slug = slug.to_string();
         let modes = self.modes.clone();
         let newest = theme::newest(&self.theme_requests);
+        let hold = self.smooth().then(freeze_theme).flatten();
         let thread = self.qt_thread();
         std::thread::spawn(move || {
+            if let Some(hold) = &hold {
+                animations("own", hold);
+            }
             let mut command = theme::set_command(&slug);
             command.stdout(Stdio::null()).stderr(Stdio::null());
             let result = theme::switch(&slug, command, |current| {
@@ -411,6 +483,9 @@ impl qobject::Backend {
                 wallpaper::prepare(&slug, keep);
                 true
             });
+            if let Some(hold) = hold {
+                animations("thaw", &hold);
+            }
             let _ = thread.queue(move |backend| backend.report(result));
         });
     }
@@ -443,8 +518,16 @@ impl qobject::Backend {
         self.as_mut().set_wallpapers(next);
     }
 
+    fn smooth(&self) -> bool {
+        matches!(
+            self.settings.get("transitions_enabled"),
+            Some(Value::Flag(true))
+        ) && self.plugins.iter().any(|id| id.ends_with(".animations"))
+    }
+
     fn store(mut self: Pin<&mut Self>, key: &QString, value: Value) {
         let folders = self.folders();
+        let live = matches!(value, Value::Number(_));
         let Some(hyprland) = self
             .as_mut()
             .rust_mut()
@@ -462,6 +545,9 @@ impl qobject::Backend {
             self.as_mut().rust_mut().settings_stamp = stamp;
             if hyprland {
                 self.as_mut().rust_mut().reload_at = Some(Instant::now() + RELOAD_DELAY);
+                if !live && self.smooth() {
+                    freeze_reload();
+                }
             }
         }
         self.as_mut().report(saved);
@@ -918,5 +1004,33 @@ impl qobject::Backend {
             let labels = keys::labels(binding).join("+");
             self.set_error(QString::from(&format!("{labels} is already in use")));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covered;
+
+    fn monitor(name: &str, layers: &[&str]) -> String {
+        let overlay: String = layers
+            .iter()
+            .map(|layer| format!("\t\tLayer 55df: xywh: 0 0 10 10, a: {layer}, pid: 1\n"))
+            .collect();
+        format!("Monitor {name}:\n\tLayer level 2 (top):\n\tLayer level 3 (overlay):\n{overlay}\n")
+    }
+
+    #[test]
+    fn every_monitor_needs_its_own_picture() {
+        let shown = "1, namespace: aresta-transition";
+        let one = monitor("DP-1", &[shown]);
+        let two = monitor("DP-1", &[shown, shown]);
+        let bare = monitor("DP-2", &["1, namespace: aresta-bar"]);
+        let unmapped = monitor("DP-2", &["0, namespace: aresta-transition"]);
+        assert!(covered(&one));
+        assert!(covered(&format!("{one}{one}")));
+        assert!(!covered(&format!("{two}{bare}")));
+        assert!(!covered(&format!("{bare}{one}")));
+        assert!(!covered(&format!("{one}{unmapped}")));
+        assert!(!covered(""));
     }
 }

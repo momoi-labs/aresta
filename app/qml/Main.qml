@@ -302,6 +302,11 @@ Window {
         { type: "shortcut", key: "shortcut_switcher_previous", label: qsTr("Switch apps backwards") }
       ] }
     ] },
+    { id: "animations", name: qsTr("Animations"), block: 1, groups: [
+      { rows: [
+        { type: "toggle", key: "transitions_enabled", label: qsTr("Crossfade changes"), hint: qsTr("Fades to the result when a theme or window setting changes") }
+      ] }
+    ] },
     { id: "keyboard", name: qsTr("Shortcuts"), block: 2, groups: [
       { title: qsTr("Keyboard Shortcuts"), rows: [
         { type: "toggle", key: "quit_enabled", label: qsTr("Use Quit app"), hint: qsTr("Off brings back Omarchy's Super+Q, which closes only the window") },

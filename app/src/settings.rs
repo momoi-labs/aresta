@@ -93,6 +93,7 @@ fn defaults() -> Vec<Entry> {
         ("panels_translucent", Flag(true)),
         ("panels_opacity", Number(70.0)),
         ("panels_align_right", Flag(true)),
+        ("transitions_enabled", Flag(true)),
         ("wallpaper_keep", Flag(true)),
         ("wallpaper_folders", List(Vec::new())),
         ("control_center_enabled", Flag(true)),
@@ -249,6 +250,11 @@ pub const PAGES: &[Page] = &[
             "shortcut_switcher_next",
             "shortcut_switcher_previous",
         ],
+        plugin: None,
+    },
+    Page {
+        id: "animations",
+        keys: &["transitions_enabled"],
         plugin: None,
     },
     Page {
