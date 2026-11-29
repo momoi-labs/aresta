@@ -44,6 +44,10 @@ grep -qxF "$TOGGLES" "$CONFIG" || grep -qxF "$REQUIRE" "$CONFIG" ||
   fail "can't find $TOGGLES in $CONFIG; add $REQUIRE before it by hand"
 command -v cargo >/dev/null || fail "cargo not found; it builds Aresta Settings"
 
+if [[ -e $TARGET || -L $TARGET ]] && [[ ! -L $TARGET || $(readlink -f "$TARGET") != "$(readlink -f "$SOURCE")" ]]; then
+  fail "$TARGET already exists and is not a link to $SOURCE"
+fi
+
 say "Building Aresta Settings"
 cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
 
@@ -59,11 +63,7 @@ elif ! cmp -s "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN" ||
   install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
 fi
 
-if [[ -L $TARGET && $(readlink -f "$TARGET") == "$(readlink -f "$SOURCE")" ]]; then
-  :
-elif [[ -e $TARGET || -L $TARGET ]]; then
-  fail "$TARGET already exists and is not a link to $SOURCE"
-else
+if [[ ! -L $TARGET ]]; then
   say "Linking $TARGET"
   ln -s "$SOURCE" "$TARGET"
 fi
