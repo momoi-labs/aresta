@@ -192,6 +192,8 @@ use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant, SystemTime};
 
 const RELOAD_DELAY: Duration = Duration::from_millis(250);
+const FREEZE_LIMIT: Duration = Duration::from_millis(200);
+const FREEZE_PAINT: Duration = Duration::from_millis(34);
 const THEMES_DELAY: Duration = Duration::from_millis(300);
 const RECORD_SUBMAP: &str = "aresta-record";
 
@@ -312,6 +314,32 @@ fn hyprctl_dispatch(expression: &str) -> Result<(), String> {
     spawn("hyprctl", &["dispatch", expression])
 }
 
+fn transition(name: &str) -> bool {
+    hyprctl_dispatch(&format!("hl.dsp.global(\"aresta:{name}\")")).is_ok()
+}
+
+fn freeze(name: &str) -> bool {
+    if !transition(name) {
+        return false;
+    }
+    let limit = Instant::now() + FREEZE_LIMIT;
+    while Instant::now() < limit {
+        let layers = Command::new("hyprctl")
+            .arg("layers")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if layers.is_ok_and(|output| {
+            String::from_utf8_lossy(&output.stdout).contains("namespace: aresta-transition")
+        }) {
+            std::thread::sleep(FREEZE_PAINT);
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    true
+}
+
 impl cxx_qt::Initialize for qobject::Backend {
     fn initialize(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().themes_stamp = theme::stamp();
@@ -400,6 +428,7 @@ impl qobject::Backend {
         let slug = slug.to_string();
         let modes = self.modes.clone();
         let newest = theme::newest(&self.theme_requests);
+        let frozen = self.smooth() && freeze("freeze-theme");
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             let mut command = theme::set_command(&slug);
@@ -411,6 +440,9 @@ impl qobject::Backend {
                 wallpaper::prepare(&slug, keep);
                 true
             });
+            if frozen {
+                transition("thaw");
+            }
             let _ = thread.queue(move |backend| backend.report(result));
         });
     }
@@ -443,8 +475,16 @@ impl qobject::Backend {
         self.as_mut().set_wallpapers(next);
     }
 
+    fn smooth(&self) -> bool {
+        matches!(
+            self.settings.get("transitions_enabled"),
+            Some(Value::Flag(true))
+        ) && self.plugins.iter().any(|id| id.ends_with(".switcher"))
+    }
+
     fn store(mut self: Pin<&mut Self>, key: &QString, value: Value) {
         let folders = self.folders();
+        let live = matches!(value, Value::Number(_));
         let Some(hyprland) = self
             .as_mut()
             .rust_mut()
@@ -462,6 +502,9 @@ impl qobject::Backend {
             self.as_mut().rust_mut().settings_stamp = stamp;
             if hyprland {
                 self.as_mut().rust_mut().reload_at = Some(Instant::now() + RELOAD_DELAY);
+                if !live && self.smooth() {
+                    freeze("freeze");
+                }
             }
         }
         self.as_mut().report(saved);

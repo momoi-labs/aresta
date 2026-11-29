@@ -325,6 +325,7 @@ if settings.quake_enabled then
 end
 
 hl.layer_rule({ match = { namespace = "^aresta-bar$" }, no_anim = true, animation = "none" })
+hl.layer_rule({ match = { namespace = "^aresta-transition$" }, no_anim = true, animation = "none" })
 hl.layer_rule({ match = { namespace = "^(aresta-dock|aresta-dock-apps)$" }, no_anim = true, animation = "none" })
 
 local function installed(path)
