@@ -23,6 +23,7 @@ Item {
   readonly property bool rounded: styled && backend.flag("corners_enabled")
   readonly property real roundingPower: rounded ? Math.max(1, Math.min(10, backend.number("window_rounding_power"))) : 2
   readonly property real radius: rounded ? Math.min(20, Math.round(backend.number("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
+  readonly property real outerRadius: styled ? radius + borderSize : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
   readonly property bool neutralBorder: styled && backend.flag("border_enabled")
@@ -126,7 +127,7 @@ Item {
       fillRule: ShapePath.OddEvenFill
       PathSvg {
         path: frame.outline(-frame.borderSize, -frame.borderSize, frame.width + frame.borderSize, frame.height + frame.borderSize,
-          [frame.radius + frame.borderSize, frame.radius + frame.borderSize, frame.radius + frame.borderSize, frame.radius + frame.borderSize])
+          [frame.outerRadius, frame.outerRadius, frame.outerRadius, frame.outerRadius])
           + " " + frame.outline(0, 0, frame.width, frame.height, [frame.radius, frame.radius, frame.radius, frame.radius])
       }
     }
