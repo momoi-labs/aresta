@@ -24,7 +24,10 @@ Item {
   property real cover: 1
 
   function hold(forTheme) {
-    if (fading) return
+    if (fading) {
+      fade.stop()
+      finish()
+    }
     theme = theme || forTheme
     cover = 1
     held = true

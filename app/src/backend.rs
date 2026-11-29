@@ -330,7 +330,12 @@ fn freeze(name: &str) -> bool {
             .stderr(Stdio::null())
             .output();
         if layers.is_ok_and(|output| {
-            String::from_utf8_lossy(&output.stdout).contains("namespace: aresta-transition")
+            let text = String::from_utf8_lossy(&output.stdout);
+            let monitors = text
+                .lines()
+                .filter(|line| line.starts_with("Monitor "))
+                .count();
+            text.matches("namespace: aresta-transition").count() >= monitors.max(1)
         }) {
             std::thread::sleep(FREEZE_PAINT);
             return true;
@@ -440,7 +445,7 @@ impl qobject::Backend {
                 wallpaper::prepare(&slug, keep);
                 true
             });
-            if frozen {
+            if frozen && newest() {
                 transition("thaw");
             }
             let _ = thread.queue(move |backend| backend.report(result));
