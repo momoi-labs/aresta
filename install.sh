@@ -35,6 +35,7 @@ WINDOWS_DIR="$REPO/hypr/windows"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 OLD_SEAM_PLUGIN="$HOME/.local/lib/aresta/aresta-seam.so"
+SETTINGS="$HOME/.config/aresta/settings.toml"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 warn() { echo -e "install.sh: $*" >&2; }
@@ -51,6 +52,10 @@ cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
 if [[ -f $OLD_SEAM_PLUGIN ]]; then
   hyprctl plugin unload "$OLD_SEAM_PLUGIN" >/dev/null 2>&1 || true
   rm -f "$OLD_SEAM_PLUGIN"
+fi
+
+if [[ ! -f $WINDOWS_PLUGIN && -f $SETTINGS ]]; then
+  sed -i -E 's/^shadow_offset[[:space:]]*=[[:space:]]*0(\.0*)?[[:space:]]*$/shadow_offset = 18/' "$SETTINGS"
 fi
 
 say "Building the window plugin"

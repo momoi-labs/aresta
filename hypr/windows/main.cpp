@@ -20,9 +20,12 @@
 using STextureRenderData = Render::GL::CHyprOpenGLImpl::STextureRenderData;
 using DrawElement        = void (*)(void*, WP<IPassElement>, const CRegion&);
 using RenderTexture      = void (*)(void*, SP<Render::ITexture>, const CBox&, const STextureRenderData&);
+using InitShaders        = bool (*)(void*, const std::string&);
 
 static CFunctionHook* g_elementHook = nullptr;
 static CFunctionHook* g_textureHook = nullptr;
+static CFunctionHook* g_shaderHook  = nullptr;
+static std::string    g_shaderFolder;
 static CBox           g_box;
 static double         g_rows = 0;
 
@@ -116,6 +119,11 @@ static void hkRenderTexture(void* self, SP<Render::ITexture> tex, const CBox& bo
     render.clipBox = clip;
 }
 
+static bool hkInitShaders(void* self, const std::string& path) {
+    const auto original = rc<InitShaders>(g_shaderHook->m_original);
+    return original(self, path.empty() ? g_shaderFolder : path);
+}
+
 static CFunctionHook* hook(HANDLE handle, const std::string& name, const std::string& signature, void* destination) {
     for (const auto& match : HyprlandAPI::findFunctionsByName(handle, name)) {
         if (!match.demangled.starts_with(signature))
@@ -174,8 +182,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (!g_textureHook)
         throw std::runtime_error("aresta-windows: could not hook the texture draw call");
 
-    const auto folder = shaderFolder();
-    if (folder.empty() || !loadShaders(folder) || !shadowCompiles()) {
+    g_shaderHook = hook(handle, "initShaders", "Render::GL::CHyprOpenGLImpl::initShaders(", rc<void*>(&hkInitShaders));
+    if (!g_shaderHook)
+        throw std::runtime_error("aresta-windows: could not hook the shader load call");
+
+    g_shaderFolder = shaderFolder();
+    if (g_shaderFolder.empty() || !loadShaders(g_shaderFolder) || !shadowCompiles()) {
+        g_shaderFolder.clear();
         loadShaders("");
         throw std::runtime_error("aresta-windows: could not load the shadow shader, run Aresta's install.sh again");
     }
@@ -186,6 +199,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    g_shaderFolder.clear();
     loadShaders("");
     damageMonitors();
 }

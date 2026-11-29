@@ -62,8 +62,8 @@ Item {
     ? (focused ? themeColors.hyprland_active_border || themeColors.accent || ui.foreground
       : themeColors.hyprland_inactive_border || "#aa595959")
     : Qt.rgba(0, 0, 0, backend.number(dark ? "border_dark_opacity" : "border_light_opacity") / 100)
-  readonly property real shadowStrength: (backend.revision >= 0
-    ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13) / 100
+  readonly property real shadowStrength: Math.floor(Math.max(0, Math.min(100, backend.revision >= 0
+    ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13)) * 255 / 100 + 0.5) / 255
   readonly property var lights: [
     { icon: "×", color: "#ff5f57" },
     { icon: "−", color: "#febc2e" },
@@ -94,10 +94,6 @@ Item {
     readonly property real margin: frame.shadowReach + frame.borderSize
     readonly property var inputs: [width, height, frame.shadowReach, frame.shadowOffset, frame.shadowStrength,
       frame.shadowRadius, frame.roundingPower, frame.borderSize]
-    readonly property var nodes: [0.0092196829, 0.0479413718, 0.1150486629, 0.2063410229, 0.3160842505, 0.4373832957,
-      0.5626167043, 0.6839157495, 0.7936589771, 0.8849513371, 0.9520586282, 0.9907803171]
-    readonly property var weights: [0.0235876682, 0.0534696630, 0.0800391643, 0.1015837134, 0.1167462683, 0.1245735229,
-      0.1245735229, 0.1167462683, 0.1015837134, 0.0800391643, 0.0534696630, 0.0235876682]
     x: -margin
     y: frame.shadowOffset - margin
     width: frame.width + 2 * margin
@@ -133,17 +129,19 @@ Item {
       var flatY = extentY - radius
       var power = Math.max(frame.roundingPower, 1)
       var falloff = 0.5 / (sigma * sigma)
-      var count = radius > 0 ? 12 : 0
-      var nodes = shadow.nodes
-      var weights = shadow.weights
+      var count = radius > 0 ? Math.max(12, Math.min(128, Math.ceil(1.5 * radius / sigma))) : 0
+      var reach = 3.5 * sigma
+      var nearX = new Uint8Array(wide)
+      var nearY = new Uint8Array(tall)
       var columns = new Float64Array(wide * (2 + count))
       var rows = new Float64Array(tall * (2 + count))
       for (var x = 0; x < wide; x++) {
         var atX = x + 0.5 - wide / 2
         columns[x] = span(-extentX, extentX, atX, sigma)
         columns[wide + x] = span(-flatX, flatX, atX, sigma)
+        nearX[x] = Math.abs(atX) < flatX - reach ? 0 : 1
         for (var node = 0; node < count; node++) {
-          var across = radius * Math.pow(1 - Math.pow(nodes[node], power), 1 / power)
+          var across = radius * Math.pow(1 - Math.pow((node + 0.5) / count, power), 1 / power)
           columns[(2 + node) * wide + x] = span(flatX, flatX + across, atX, sigma) + span(-flatX - across, -flatX, atX, sigma)
         }
       }
@@ -151,10 +149,11 @@ Item {
         var atY = y + 0.5 - tall / 2
         rows[y] = span(-flatY, flatY, atY, sigma)
         rows[tall + y] = span(flatY, extentY, atY, sigma) + span(-extentY, -flatY, atY, sigma)
+        nearY[y] = Math.abs(atY) < flatY - reach ? 0 : 1
         for (node = 0; node < count; node++) {
-          var lower = atY - flatY - radius * nodes[node]
-          var upper = atY + flatY + radius * nodes[node]
-          rows[(2 + node) * tall + y] = weights[node] * radius * 0.39894228 / sigma
+          var lower = atY - flatY - radius * (node + 0.5) / count
+          var upper = atY + flatY + radius * (node + 0.5) / count
+          rows[(2 + node) * tall + y] = radius * 0.39894228 / sigma / count
             * (Math.exp(-lower * lower * falloff) + Math.exp(-upper * upper * falloff))
         }
       }
@@ -169,7 +168,7 @@ Item {
           if (x >= left && x < right && y >= top && y < bottom)
             continue
           var cover = columns[x] * rows[y] + columns[wide + x] * rows[tall + y]
-          for (node = 0; node < count; node++)
+          for (node = 0; nearX[x] && nearY[y] && node < count; node++)
             cover += columns[((2 + node) * wide + x) | 0] * rows[((2 + node) * tall + y) | 0]
           pixels[at] = Math.round(255 * Math.min(strength * cover, 1)) | 0
         }

@@ -10,11 +10,6 @@
 #include "cm_helpers.glsl"
 #include "gradient.glsl"
 
-const float ARESTA_NODES[12] = float[12](0.0092196829, 0.0479413718, 0.1150486629, 0.2063410229, 0.3160842505, 0.4373832957, 0.5626167043, 0.6839157495, 0.7936589771,
-                                         0.8849513371, 0.9520586282, 0.9907803171);
-const float ARESTA_WEIGHTS[12] = float[12](0.0235876682, 0.0534696630, 0.0800391643, 0.1015837134, 0.1167462683, 0.1245735229, 0.1245735229, 0.1167462683, 0.1015837134,
-                                           0.0800391643, 0.0534696630, 0.0235876682);
-
 float arestaErf(float x) {
     float a = abs(x);
     float t = 1.0 / (1.0 + 0.3275911 * a);
@@ -42,17 +37,19 @@ float arestaCoverage(vec2 at, vec2 extent, float radius, float power, float sigm
         return sum;
 
     float falloff = 0.5 / (sigma * sigma);
+    int   count   = int(clamp(ceil(1.5 * radius / sigma), 12.0, 128.0));
     float corners = 0.0;
-    for (int i = 0; i < 12; i++) {
-        float down   = radius * ARESTA_NODES[i];
-        float across = radius * pow(1.0 - pow(ARESTA_NODES[i], power), 1.0 / power);
+    for (int i = 0; i < count; i++) {
+        float node   = (float(i) + 0.5) / float(count);
+        float down   = radius * node;
+        float across = radius * pow(1.0 - pow(node, power), 1.0 / power);
         float lower  = at.y - inner.y - down;
         float upper  = at.y + inner.y + down;
-        corners += ARESTA_WEIGHTS[i] * (exp(-lower * lower * falloff) + exp(-upper * upper * falloff)) *
+        corners += (exp(-lower * lower * falloff) + exp(-upper * upper * falloff)) *
             (arestaSpan(inner.x, inner.x + across, at.x, sigma) + arestaSpan(-inner.x - across, -inner.x, at.x, sigma));
     }
 
-    return sum + radius * 0.39894228 / sigma * corners;
+    return sum + radius * 0.39894228 / sigma / float(count) * corners;
 }
 
 bool pointInRoundedRect(vec2 pixCoord, vec2 tl, vec2 br, float radius, float roundingPower) {
