@@ -5,7 +5,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MEDIA="$REPO/docs/media"
 OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 PLUGIN=dev.momoi-labs.aresta
-GIFS=(menu-bar control-center search title-bars)
+GIFS=(menu-bar control-center search title-bars animations)
 PNGS=(themes switcher settings dock)
 WIDTH=1280
 HEIGHT=720
@@ -73,8 +73,14 @@ write_home() {
   ln -s "$repo/plugins/bar" "$plugins/$PLUGIN"
   ln -s "$repo/plugins/menu" "$plugins/$PLUGIN.menu"
   ln -s "$repo/plugins/switcher" "$plugins/$PLUGIN.switcher"
+  ln -s "$repo/plugins/animations" "$plugins/$PLUGIN.animations"
   ln -s "$repo/plugins/dock" "$plugins/$PLUGIN.dock"
   ln -s "$repo/hypr/aresta.lua" "$home/.config/hypr/aresta.lua"
+  if [[ -f $REPO/hypr/windows/aresta-windows.so ]]; then
+    mkdir -p "$home/.local/lib/aresta/shaders"
+    ln -s "$repo/hypr/windows/aresta-windows.so" "$home/.local/lib/aresta/aresta-windows.so"
+    ln -s "$repo/hypr/windows/shaders/shadow.glsl" "$home/.local/lib/aresta/shaders/shadow.glsl"
+  fi
   cp -r "$REPO/plugins/control-center" "$plugins/$PLUGIN.control-center"
   cat >"$plugins/$PLUGIN.control-center/data.sh" <<'EOF'
 #!/bin/bash
@@ -126,7 +132,7 @@ EOF
   },
   "disabledPlugins": ["omarchy.dock", "omarchy.polkit", "omarchy.menu"],
   "dock": { "pinned": ["$FILES", "$CALCULATOR", "omawrite", "$SETTINGS", "mpv"] },
-  "plugins": [{ "id": "$PLUGIN.switcher" }$dock_plugin]
+  "plugins": [{ "id": "$PLUGIN.switcher" }, { "id": "$PLUGIN.animations" }$dock_plugin]
 }
 EOF
 
@@ -331,6 +337,10 @@ start_session() {
   write_sandbox
   launch
   wait_for_session
+  if [[ -f $REPO/hypr/windows/aresta-windows.so ]]; then
+    in_session hyprctl reload >/dev/null
+    sleep 0.4
+  fi
   in_session gsettings set org.gnome.desktop.interface color-scheme prefer-light
   in_session gsettings set org.gnome.desktop.interface icon-theme "$(<"$REPO/themes/aresta-light/icons.theme")"
   if [[ $cursor == shown ]]; then
@@ -539,6 +549,7 @@ target_menu_bar() {
   sleep 1.4
   glide 620 290 935 148
   click 935 148
+  sleep 0.6
   restart_shell
   sleep 1.8
   glide 935 148 120 440
@@ -629,6 +640,28 @@ target_title_bars() {
   write_gif title-bars
 }
 
+target_animations() {
+  start_session floating shown
+  open_settings
+  place "$SETTINGS" 132 58 760 508
+  focus "$SETTINGS"
+  click 228 443
+  hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
+  sleep 1
+  record
+  sleep 1
+  glide 560 260 806 476
+  click 806 476
+  sleep 1.4
+  glide 806 476 700 525
+  click 700 525
+  sleep 1.4
+  glide 700 525 810 525
+  click 810 525
+  sleep 1.6
+  write_gif animations
+}
+
 target_themes() {
   start_session floating
   open_files
@@ -708,7 +741,7 @@ main() {
         usage
         exit 0
         ;;
-      menu-bar | control-center | search | title-bars | themes | switcher | settings | dock)
+      menu-bar | control-center | search | title-bars | animations | themes | switcher | settings | dock)
         targets+=("$argument")
         ;;
       *)
@@ -726,6 +759,13 @@ main() {
   [[ -d $OMARCHY_PATH/shell ]] || fail "$OMARCHY_PATH/shell not found"
 
   cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
+  "$REPO/scripts/build-shaders.sh"
+  if command -v make >/dev/null && command -v g++ >/dev/null; then
+    if ! make -C "$REPO/hypr/windows" -B >/dev/null; then
+      rm -f "$REPO/hypr/windows/aresta-windows.so"
+      echo "update-readme-media.sh: aresta-windows did not build; continuing without it" >&2
+    fi
+  fi
   mkdir -p "$MEDIA"
 
   trap stop_session EXIT
