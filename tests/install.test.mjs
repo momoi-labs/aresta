@@ -585,16 +585,30 @@ test("failed aresta-settings build via mise warns and still installs all plugins
   }
 })
 
-test("install.sh uses precompiled shaders when qsb is absent", () => {
-  const fx = createFixture({ withCargo: false, withMise: false, withQsb: false })
+test("install.sh uses precompiled shaders without overwriting tracked qsb files and compiles when missing", () => {
+  const fx = createFixture({ withCargo: false, withMise: false, withQsb: true })
   try {
+    const precompiled = join(fx.repo, "plugins/animations/shaders/katana.frag.qsb")
+    const before = readFileSync(precompiled)
     const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
-      env: { ...fx.env, QSB: "" },
+      env: fx.env,
       encoding: "utf8",
     })
     assert.equal(run.status, 0, run.stderr)
     assert.match(run.stdout, /Shaders  precompiled \(\.frag\.qsb\)/)
     assert.equal(fx.calls().some(line => line.startsWith("qsb ")), false)
+    assert.deepEqual(readFileSync(precompiled), before)
+
+    fx.clearCalls()
+    rmSync(precompiled)
+    const rebuild = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(rebuild.status, 0, rebuild.stderr)
+    assert.match(rebuild.stdout, /Shaders  compiled \(\.frag\.qsb\)/)
+    assert.ok(fx.calls().some(line => line.startsWith("qsb ")))
+    assert.equal(existsSync(precompiled), true)
   } finally {
     fx.cleanup()
   }

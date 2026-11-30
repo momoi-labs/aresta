@@ -237,27 +237,29 @@ run_step() {
   return "$rc"
 }
 
-has_qsb() {
-  if [[ -n ${QSB+x} ]]; then
-    [[ -n $QSB ]]
-  else
-    command -v qsb >/dev/null || [[ -x /usr/lib/qt6/bin/qsb ]]
-  fi
+shaders_ready() {
+  local shader found=false
+  for shader in "$REPO/plugins/animations/shaders"/*.frag; do
+    [[ -f $shader ]] || continue
+    found=true
+    [[ -s "${shader}.qsb" ]] || return 1
+  done
+  [[ $found == true ]]
 }
 
-SHADER_LABEL="precompiled (.frag.qsb)"
-if has_qsb; then
-  SHADER_LABEL="compiled (.frag.qsb)"
-fi
-if ! run_logged "$REPO/scripts/build-shaders.sh"; then
-  show_log_tail "$INSTALL_LOG" 20
-  if [[ $VERBOSE == true ]]; then
-    fail "transition shaders failed to build" "install qt6-shadertools and re-run ./install.sh"
-  else
-    fail "transition shaders failed to build" "install qt6-shadertools or inspect $INSTALL_LOG"
+if shaders_ready; then
+  status "Shaders" "precompiled (.frag.qsb)"
+else
+  if ! run_logged "$REPO/scripts/build-shaders.sh"; then
+    show_log_tail "$INSTALL_LOG" 20
+    if [[ $VERBOSE == true ]]; then
+      fail "transition shaders failed to build" "install qt6-shadertools and re-run ./install.sh"
+    else
+      fail "transition shaders failed to build" "install qt6-shadertools or inspect $INSTALL_LOG"
+    fi
   fi
+  status "Shaders" "compiled (.frag.qsb)"
 fi
-status "Shaders" "$SHADER_LABEL"
 
 WINDOWS_BUILT=false
 if run_step "Building" "aresta-windows.so" make -C "$WINDOWS_DIR" -B; then
@@ -274,10 +276,12 @@ fi
 
 INSTALL_SETTINGS=false
 CARGO_PATH="$(command -v cargo || true)"
+HAS_MISE=false
+command -v mise >/dev/null && HAS_MISE=true
 if [[ $WITHOUT_SETTINGS == true ]]; then
   skip "aresta-settings (--without-settings)"
   hint "all 6 plugins and ~/.config/aresta/settings.toml work without it"
-elif [[ -n $CARGO_PATH && $CARGO_PATH != */mise/shims/* ]]; then
+elif [[ -n $CARGO_PATH && ( $CARGO_PATH != */mise/shims/* || $HAS_MISE == false ) ]]; then
   if run_step "Building" "aresta-settings" \
     cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"; then
     INSTALL_SETTINGS=true
@@ -290,7 +294,7 @@ elif [[ -n $CARGO_PATH && $CARGO_PATH != */mise/shims/* ]]; then
       err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
     fi
   fi
-elif command -v mise >/dev/null; then
+elif [[ $HAS_MISE == true ]]; then
   if run_step "Building" "aresta-settings (via mise · rust stable)" \
     bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec -- cargo build --release --locked --manifest-path "$1/app/Cargo.toml"' \
     _ "$REPO"; then
