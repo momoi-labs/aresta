@@ -46,3 +46,30 @@ test("every transition shader compiles and reads only the effect's properties", 
     rmSync(out, { recursive: true })
   }
 })
+
+test("build-shaders.sh falls back to precompiled .frag.qsb files when qsb is missing", () => {
+  const out = mkdtempSync(join(tmpdir(), "aresta-shaders-fallback-"))
+  try {
+    const inPlace = spawnSync("bash", [script], {
+      env: { ...process.env, QSB: "" },
+      encoding: "utf8",
+    })
+    assert.equal(inPlace.status, 0, inPlace.stderr)
+
+    const copyRun = spawnSync("bash", [script, out], {
+      env: { ...process.env, QSB: "" },
+      encoding: "utf8",
+    })
+    assert.equal(copyRun.status, 0, copyRun.stderr)
+
+    for (const name of ["katana.frag.qsb", "wipe.frag.qsb"]) {
+      const committed = join(shaders, name)
+      const copied = join(out, name)
+      assert.ok(existsSync(committed), name)
+      assert.ok(existsSync(copied), name)
+      assert.deepEqual(readFileSync(copied), readFileSync(committed), name)
+    }
+  } finally {
+    rmSync(out, { recursive: true })
+  }
+})
