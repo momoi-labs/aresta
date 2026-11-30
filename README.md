@@ -19,8 +19,9 @@ inspired by macOS.
 | [Search](#search) | The Omarchy menu as one search field |
 | [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces, rounded corners everywhere |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
+| [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
-| [Aresta Settings](#aresta-settings) | One app that turns each part on or off |
+| [Aresta Settings](#aresta-settings) | Optional app that turns each part on or off |
 
 Each part has a switch. Turning one off gives back Omarchy's own behavior.
 See [Install](#install) to get started.
@@ -58,10 +59,9 @@ frosted glass panel, light or dark with your theme.
   the pointer to the bottom edge to show it.
 - **Windows stay clear of the dock.** Hyprland keeps only tiled
   windows out of the dock's space, so the dock moves a floating window up when
-  it opens, or when you end a move or a resize, over the dock. A window taller
-  than the free space shrinks to fit. Fullscreen windows, the Quake console
-  and minimized windows stay as they are. This does nothing while the dock
-  hides. Turn it off in Aresta Settings under Dock.
+  it opens over the dock. A window taller than the free space shrinks to fit.
+  Fullscreen windows, the Quake console and minimized windows stay as they are.
+  This does nothing while the dock hides.
 
 The dock uses the pins of the Omarchy dock, so your pins stay when you switch
 between the two.
@@ -156,6 +156,25 @@ light and a dark version, and a theme switch keeps the same one. Pick the
 themes in Aresta Settings, the Omarchy theme menu or with
 `omarchy-theme-set "Aresta Light"`.
 
+## Animations
+
+![Previewing the Crossfade, Omarchy wipe and Katana transition styles in Aresta Settings](docs/media/animations.gif)
+
+When you switch themes, pick a wallpaper or change a window setting, Aresta
+holds a picture of the screen, applies the change underneath and reveals the
+result in one pass. Sliders stay live.
+
+Three transition styles are built in:
+
+- **Crossfade** (default): fades the previous screen out over the new one.
+- **Omarchy wipe**: sweeps a slanted reveal across the screen.
+- **Katana**: slices across the screen and splits the previous frame apart.
+
+Pick a style and preview it in Aresta Settings under Animations, or turn
+**Use Aresta transitions** off to go back to Omarchy's default transitions.
+Animations runs as its own shell plugin (`plugins/animations`), and uses
+compiled Qt 6 shaders for Omarchy wipe and Katana.
+
 ## Keyboard shortcuts
 
 ![The app switcher strip in the middle of the screen, over three windows](docs/media/switcher.png)
@@ -188,31 +207,33 @@ the app launcher.
 
 | Section | What you set |
 | --- | --- |
-| Appearance | Light, Dark or Auto; the light and the dark theme from the installed Omarchy themes, in lists that follow the themes you add or remove while the window is open; window shadows; translucent panel backgrounds and opacity for Control Center, Aresta Search and the app switcher; the Control Center and the status panels in the top-right corner. It also shows the colors of the current theme. Auto picks the light theme at sunrise and the dark theme at sunset, or at the two times you set under Schedule, Custom. |
+| Appearance | Light, Dark or Auto; the light and the dark theme from the installed Omarchy themes, in lists that follow the themes you add or remove while the window is open; translucent panel backgrounds and opacity for Control Center, Aresta Search and the app switcher; aligning Control Center and hidden status panels to the top-right corner. It also shows the colors of the current theme. Auto picks the light theme at sunrise and the dark theme at sunset, or at the two times you set under Schedule, Custom. |
 | Wallpaper | The current wallpaper and a switch that keeps it when the theme changes. It lists the pictures of the theme, of `~/.config/omarchy/backgrounds/<theme>` and of folders you add. Add Photo copies a picture into `~/.config/omarchy/backgrounds/<theme>`. |
-| Menu Bar | The menu bar itself; desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots); the bar background opacity; the clock format. |
-| Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; keeping floating windows clear of the dock; the dots under open apps; recent apps. |
+| Menu Bar | The menu bar itself (off gives back the Omarchy bar and dims the rest of the page); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
+| Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; the dots under open apps; recent apps. |
 | Search | Aresta Search itself (off gives back the Omarchy menu); size from 80% to 150%; a gray or theme accent selected row; the filter buttons; open with only the search field until you type; keyboard hints at the bottom of the card; lock the card's place and size; put it back at its default place and height. |
 | Title Bars | The title bars themselves, with a preview of two windows on your wallpaper; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title alignment; traffic light size. Off gives back Omarchy's own title bars. |
-| Control Center | The Control Center itself (off gives back Omarchy's bar icons); the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
+| Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
+| Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
-| Animations | Crossfade changes: when you pick a theme or change a window setting, Aresta holds a picture of the screen, applies the change under it and fades to the result (off shows each step as it happens). Sliders stay live. It is its own shell plugin. |
+| Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
-| Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border; the shadow. |
 
-Turning a part off gives back Omarchy's own behavior: the Omarchy bar, its
-dock, status icons, title bars, windows, square corners, colored border, menu,
-or its
+Each page shows a **Restore Defaults** button when any of its settings differ
+from their defaults. Turning a part off gives back Omarchy's own behavior: the
+Omarchy bar, its dock, status icons, title bars, windows, square corners,
+colored border, menu, default transitions, or its
 Super+Q, `` Super+` ``, `` Super+Shift+` ``, Super+Tab and Super+Shift+Tab
 bindings.
 
 Changes apply at once. The app saves them to
-`~/.config/aresta/settings.toml`, which the Hyprland config, the
-bar and the dock read. Without that file, every option keeps its default.
+`~/.config/aresta/settings.toml`, which the Hyprland config and shell plugins
+read. Without that file (or without Aresta Settings installed), every option
+keeps its default.
 
-The app is written in Rust with [cxx-qt](https://github.com/KDAB/cxx-qt) and
-QML. To build it by hand you need Rust (`cargo`), Qt 6 and the Qt 6 shader
-tools (`qt6-shadertools`, for `qsb`):
+Aresta Settings is optional and written in Rust with
+[cxx-qt](https://github.com/KDAB/cxx-qt) and QML. To build it by hand you need
+Rust (`cargo`), Qt 6 and the Qt 6 shader tools (`qt6-shadertools`, for `qsb`):
 
 ```sh
 cargo build --release --manifest-path app/Cargo.toml
@@ -226,43 +247,52 @@ cd omarchy-aresta
 ./install.sh
 ```
 
-It links `hypr/aresta.lua` into `~/.config/hypr`, adds
-`require("hypr.aresta")` to `~/.config/hypr/hyprland.lua` before
-`require("default.hypr.toggles")`, and reloads Hyprland. Before it edits
-`hyprland.lua`, it copies the file to `$ARESTA_BACKUP_DIR/hyprland.lua.orig`
-(default `/tmp/aresta`). It also links the repository into
-`~/.config/omarchy/plugins` and selects the Aresta bar, after it copies
-`~/.config/omarchy/shell.json` to `$ARESTA_BACKUP_DIR/shell.json.orig`.
-It links `switcher/` into `~/.config/omarchy/plugins` and enables it. It
-links `animations/` into `~/.config/omarchy/plugins` and enables it. It
-links `menu/` into `~/.config/omarchy/plugins` and enables it, which turns off
-the Omarchy menu. It links `control-center/` into
-`~/.config/omarchy/plugins` and enables it. It links `dock/` into
-`~/.config/omarchy/plugins` and enables it, which turns off the Omarchy dock.
-When Rafael Bertholdo's macOS Dock plugin is enabled, it disables that plugin,
-because the Aresta Dock replaces it.
-It links `themes/aresta-light` and `themes/aresta-dark` into
-`~/.config/omarchy/themes`, and links a `theme-set` hook into
-`~/.config/omarchy/hooks/theme-set.d` that keeps the current wallpaper on a
-theme switch unless you turn that off. Finally, it builds Aresta Settings
-with `cargo` and installs it to `~/.local/bin/aresta-settings`, with a
-launcher entry in `~/.local/share/applications` and its icon in
-`~/.local/share/icons/hicolor/scalable/apps`.
-It also installs the `aresta-auto` systemd user timer, which runs
-`aresta-settings --auto` every minute for Auto appearance. Auto reads your
-location from `~/.local/state/omarchy/settings/weather.json`, else from
-`https://geo.omarchy.org/`, and computes sunrise and sunset on your computer.
-With a Custom schedule, Auto uses your local time and needs no location.
-It builds the `aresta-windows` Hyprland plugin from `hypr/windows` with `make`
-and `g++` against the installed Hyprland headers, and installs it to
-`~/.local/lib/aresta/aresta-windows.so`, with its shadow shader in
-`~/.local/lib/aresta/shaders/`.
-`hypr/aresta.lua` loads the plugin when that file exists. When the build or
-the load fails, the script prints the reason and Aresta keeps working, with
-round corners under the title bar and the even shadow. Run
-`./install.sh` again after a Hyprland update, because the plugin only loads
-in the Hyprland version it was built for.
-Running the script again changes nothing.
+Pass `--without-settings` to skip building and installing Aresta Settings (and
+its desktop entry, icon and Auto appearance timer). If `cargo` is not on
+`PATH`, `./install.sh` skips Aresta Settings automatically; all six plugins,
+Hyprland rules, themes and `~/.config/aresta/settings.toml` defaults work
+without it.
+
+What `./install.sh` does:
+
+- Validates every target symlink before changing anything, and upgrades legacy
+  plugin symlinks when re-running on an existing install.
+- Compiles the transition shaders in `plugins/animations/shaders/` with
+  `scripts/build-shaders.sh` (needs `qt6-shadertools` / `qsb`).
+- Links `hypr/aresta.lua` into `~/.config/hypr`, backs up
+  `~/.config/hypr/hyprland.lua` to `$ARESTA_BACKUP_DIR/hyprland.lua.orig`
+  (default `/tmp/aresta`), adds `require("hypr.aresta")` before
+  `require("default.hypr.toggles")`, and reloads Hyprland.
+- Links the six shell plugins under `plugins/` into
+  `~/.config/omarchy/plugins` (`plugins/bar`, `plugins/menu`,
+  `plugins/switcher`, `plugins/animations`, `plugins/control-center` and
+  `plugins/dock`), backs up `~/.config/omarchy/shell.json` to
+  `$ARESTA_BACKUP_DIR/shell.json.orig`, selects the Aresta bar, and enables
+  Aresta Search, App Switcher, Animations, Control Center and Dock (which turns
+  off the Omarchy menu and dock, and disables Rafael Bertholdo's macOS Dock
+  plugin when enabled).
+- Links `themes/aresta-light` and `themes/aresta-dark` into
+  `~/.config/omarchy/themes`, and links `hooks/aresta-wallpaper` into
+  `~/.config/omarchy/hooks/theme-set.d`, which keeps the current wallpaper on a
+  theme switch unless you turn that off.
+- Builds the `aresta-windows` Hyprland plugin from `hypr/windows` with `make`
+  and `g++` against the installed Hyprland headers, and installs it to
+  `~/.local/lib/aresta/aresta-windows.so` with its shadow shader in
+  `~/.local/lib/aresta/shaders/`. `hypr/aresta.lua` loads the plugin when that
+  file exists. When the build or the load fails, the script prints the reason
+  and Aresta keeps working, with round corners under the title bar and an even
+  shadow. Run `./install.sh` again after a Hyprland update, because the plugin
+  only loads in the Hyprland version it was built for.
+- Unless `--without-settings` is passed or `cargo` is missing, builds Aresta
+  Settings with `cargo` and installs `~/.local/bin/aresta-settings`, its
+  launcher entry in `~/.local/share/applications`, its icon in
+  `~/.local/share/icons/hicolor/scalable/apps`, and the `aresta-auto` systemd
+  user timer (`aresta-settings --auto` every minute for Auto appearance). Auto
+  reads your location from `~/.local/state/omarchy/settings/weather.json`, else
+  from `https://geo.omarchy.org/`, and computes sunrise and sunset on your
+  computer. With a Custom schedule, Auto uses your local time and needs no
+  location.
+- Restarts the Omarchy shell. Running the script again changes nothing.
 
 ## Uninstall
 
@@ -273,10 +303,11 @@ Running the script again changes nothing.
 It restores `shell.json` from the backup (or selects the default bar when
 the file changed since), disables Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
-Control Center and the animations, removes the plugin links, the theme links, the hook
-link, the `require` line, the Hyprland link, the Aresta Settings binary,
-launcher entry and icon, the `aresta-windows` plugin and the `aresta-auto` timer,
-then reloads Hyprland. It keeps your settings file.
+Control Center, the app switcher and the animations, removes the six plugin
+links (including any legacy ones), the theme links, the hook link, the
+`require` line, the Hyprland link, the Aresta Settings binary, launcher entry
+and icon, the `aresta-windows` plugin and the `aresta-auto` timer, then
+reloads Hyprland. It keeps your settings file.
 
 ## Credits
 
