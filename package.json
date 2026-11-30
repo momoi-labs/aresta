@@ -1,0 +1,13 @@
+{
+  "name": "omarchy-aresta",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "changeset": "changeset",
+    "version:packages": "changeset version && node scripts/release-version.mjs sync && npm install --package-lock-only --ignore-scripts",
+    "release:tag": "node scripts/release-version.mjs check && changeset git-tag"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3"
+  }
+}

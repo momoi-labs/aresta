@@ -1,0 +1,219 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  validate:
+    name: Validate tag and versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify tag matches repository versions
+        id: version
+        run: |
+          set -euo pipefail
+          tag="${TAG}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag is not a SemVer release tag: ${tag}" >&2
+            exit 1
+          fi
+          version="${tag#v}"
+          node scripts/release-version.mjs check "$version"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Arch Linux x86_64 binary
+    needs: validate
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    permissions:
+      contents: read
+    steps:
+      - name: Install Arch build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
+
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Verify lockfile is committed and current
+        run: |
+          set -euo pipefail
+          cargo metadata --manifest-path app/Cargo.toml --locked --format-version 1 >/dev/null
+          git diff --exit-code -- app/Cargo.lock
+
+      - name: Build release binary
+        run: cargo build --release --locked --manifest-path app/Cargo.toml
+
+      - name: Strip, package, and verify archive
+        run: |
+          set -euo pipefail
+          version="${{ needs.validate.outputs.version }}"
+          pkg="aresta-settings-v${version}-linux-x86_64"
+          archive="${pkg}.tar.gz"
+          strip app/target/release/aresta-settings
+          rm -rf dist stage verify
+          mkdir -p dist "stage/${pkg}" verify
+          install -m 755 app/target/release/aresta-settings "stage/${pkg}/aresta-settings"
+          install -m 644 LICENSE "stage/${pkg}/LICENSE"
+          tar -C stage -czf "dist/${archive}" "${pkg}"
+          (cd dist && sha256sum "${archive}" > SHA256SUMS)
+          tar -xzf "dist/${archive}" -C verify
+          binary="verify/${pkg}/aresta-settings"
+          test -x "$binary"
+          file "$binary"
+          if ldd "$binary" | grep -q "not found"; then
+            ldd "$binary" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Upload release dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: |
+            dist/aresta-settings-v${{ needs.validate.outputs.version }}-linux-x86_64.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Fail if the release already exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "release ${TAG} already exists" >&2
+            exit 1
+          fi
+
+      - name: Download release dist
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Reject unexpected files and verify SHA256SUMS
+        run: |
+          set -euo pipefail
+          version="${{ needs.validate.outputs.version }}"
+          expected="$(printf '%s\n' \
+            "aresta-settings-v${version}-linux-x86_64.tar.gz" \
+            SHA256SUMS | LC_ALL=C sort)"
+          actual="$(find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "unexpected dist contents:" >&2
+            echo "$actual" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${TAG}"
+          version="${{ needs.validate.outputs.version }}"
+          archive="aresta-settings-v${version}-linux-x86_64.tar.gz"
+          if changes="$(node scripts/release-version.mjs notes 2>/dev/null)"; then
+            notes="$(cat <<EOF
+          ## omarchy-aresta ${tag}
+
+          ${changes}
+
+          ### Assets
+
+          - \`${archive}\`
+          - \`SHA256SUMS\`
+
+          ### Verify checksums
+
+          \`\`\`sh
+          sha256sum -c SHA256SUMS
+          \`\`\`
+          EOF
+          )"
+            gh release create "$tag" \
+              --draft \
+              --title "$tag" \
+              --notes "$notes" \
+              "dist/${archive}" \
+              dist/SHA256SUMS
+          else
+            gh release create "$tag" \
+              --draft \
+              --title "$tag" \
+              --generate-notes \
+              "dist/${archive}" \
+              dist/SHA256SUMS
+          fi
+
+      - name: Publish the fully populated draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${TAG}"
+          version="${{ needs.validate.outputs.version }}"
+          expected="$(printf '%s\n' \
+            "aresta-settings-v${version}-linux-x86_64.tar.gz" \
+            SHA256SUMS | LC_ALL=C sort)"
+          assets="$(gh release view "$tag" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+          if [[ "$assets" != "$expected" ]]; then
+            echo "draft release assets mismatch:" >&2
+            echo "$assets" >&2
+            exit 1
+          fi
+          gh release edit "$tag" --draft=false

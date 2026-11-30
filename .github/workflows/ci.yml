@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Node and shell checks
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install Arch test dependencies
+        run: pacman -Syu --noconfirm --needed git jq lua nodejs npm qt6-shadertools
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Check shell syntax
+        run: bash -n install.sh uninstall.sh scripts/*.sh plugins/control-center/*.sh hooks/aresta-wallpaper
+
+      - name: Check synced versions
+        run: node scripts/release-version.mjs check
+
+      - name: Run Node tests
+        run: node --test tests/
+
+  arch:
+    name: Arch Linux (Rust and Qt 6)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install Arch build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify compiled transition shaders
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          bash scripts/build-shaders.sh "$tmp"
+          for frag in plugins/animations/shaders/*.frag; do
+            name="$(basename "$frag").qsb"
+            cmp -s "plugins/animations/shaders/$name" "$tmp/$name" || {
+              echo "Compiled shader differs from tracked plugins/animations/shaders/$name" >&2
+              exit 1
+            }
+          done
+          for qsb in plugins/animations/shaders/*.frag.qsb; do
+            frag="${qsb%.qsb}"
+            test -f "$frag" || {
+              echo "Orphaned precompiled shader $qsb" >&2
+              exit 1
+            }
+          done
+
+      - name: Validate plugin manifests
+        run: node --test tests/plugins.test.mjs
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path app/Cargo.toml --check
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path app/Cargo.toml --locked -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path app/Cargo.toml --locked
