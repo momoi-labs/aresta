@@ -49,7 +49,7 @@ Row {
       width: slider.ratio * parent.width
       height: 4
       radius: 2
-      color: slider.ui.accent
+      color: slider.enabled ? slider.ui.accent : slider.ui.textTertiary
     }
 
     Rectangle {

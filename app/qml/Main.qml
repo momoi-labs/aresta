@@ -149,6 +149,30 @@ Window {
     }
   }
 
+  readonly property var toggleLabels: ({
+    windows: {
+      "window-no-gaps": qsTr("No gaps (corners and border)"),
+      "corners-sharp": qsTr("Sharp corners (corners)"),
+      "corners-rounded": qsTr("Rounded corners (corners)"),
+      "no-animations": qsTr("No animations (shadows)")
+    },
+    animations: {
+      "no-animations": qsTr("No animations (transitions)")
+    }
+  })
+
+  function pageToggleWarning(pageId) {
+    var map = toggleLabels[pageId]
+    if (!map) return ""
+    var active = Array.from(store.activeToggles)
+    var items = []
+    for (var i = 0; i < active.length; i++) {
+      if (map[active[i]]) items.push(map[active[i]])
+    }
+    if (items.length === 0) return ""
+    return qsTr("Some settings on this page are set by Omarchy: %1.").arg(items.join(", "))
+  }
+
   readonly property string themeTitle: store.revision >= 0 ? store.themeTitle(store.themeName) : ""
 
   function fileUrl(path) {
@@ -417,9 +441,14 @@ Window {
     onTriggered: store.tick()
   }
 
+  onPanelChanged: store.refreshToggles()
   onActiveChanged: {
-    if (active) store.refreshThemes()
-    else store.stopRecording()
+    if (active) {
+      store.refreshThemes()
+      store.refreshToggles()
+    } else {
+      store.stopRecording()
+    }
   }
   Component.onDestruction: store.stopRecording()
 
@@ -703,6 +732,65 @@ Window {
         width: Math.min(content.width, 720)
         spacing: 20
         topPadding: 2
+
+        Item {
+          id: toggleBanner
+          readonly property string message: window.pageToggleWarning(window.currentSection.id)
+          visible: message !== ""
+          width: page.width
+          height: bannerRow.height
+
+          TextMetrics {
+            id: bannerMetrics
+            font: bannerText.font
+            text: toggleBanner.message
+          }
+
+          Item {
+            id: bannerRow
+            readonly property real maxTextWidth: Math.max(0, toggleBanner.width - 20 - warnIcon.width - 6)
+            width: warnIcon.width + 6 + bannerText.width
+            height: Math.max(warnIcon.height, bannerText.implicitHeight)
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            Shape {
+              id: warnIcon
+              x: 0
+              y: 0
+              width: 14
+              height: 14
+              preferredRendererType: Shape.CurveRenderer
+
+              ShapePath {
+                strokeColor: look.textSecondary
+                strokeWidth: 1.3
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M7 1.6 L12.8 11.8 Q13.2 12.5 12.4 12.5 H1.6 Q0.8 12.5 1.2 11.8 Z M7 5.2 V8.3" }
+              }
+
+              ShapePath {
+                strokeColor: "transparent"
+                fillColor: look.textSecondary
+                PathSvg { path: "M7 9.65 A0.75 0.75 0 1 1 7 11.15 A0.75 0.75 0 1 1 7 9.65" }
+              }
+            }
+
+            Text {
+              id: bannerText
+              x: warnIcon.width + 6
+              y: Math.max(0, Math.round((warnIcon.height - implicitHeight) / 2))
+              width: Math.min(Math.ceil(bannerMetrics.advanceWidth), bannerRow.maxTextWidth)
+              text: toggleBanner.message
+              color: look.textSecondary
+              font.family: look.fontFamily
+              font.pixelSize: 11
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.Wrap
+            }
+          }
+        }
 
         Repeater {
           model: window.currentSection.groups

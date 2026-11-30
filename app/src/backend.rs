@@ -26,6 +26,7 @@ pub mod qobject {
         #[qproperty(QString, auto_error, cxx_name = "autoError")]
         #[qproperty(i32, wallpapers)]
         #[qproperty(i32, thumbnails)]
+        #[qproperty(QStringList, active_toggles, cxx_name = "activeToggles")]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -173,6 +174,22 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "restoreDefaults"]
         fn restore_defaults(self: Pin<&mut Self>, page: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "refreshToggles"]
+        fn refresh_toggles(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "rowDisabled"]
+        fn row_disabled(&self, key: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "effectiveFlag"]
+        fn effective_flag(&self, key: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "effectiveNumber"]
+        fn effective_number(&self, key: &QString) -> f64;
     }
 
     impl cxx_qt::Initialize for Backend {}
@@ -184,6 +201,7 @@ use crate::keys;
 use crate::settings::{self, Page, Settings, Value};
 use crate::theme;
 use crate::thumbnail;
+use crate::toggles;
 use crate::wallpaper;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -219,12 +237,14 @@ pub struct BackendRust {
     auto_error: QString,
     wallpapers: i32,
     thumbnails: i32,
+    active_toggles: QStringList,
     thumbnail_queue: thumbnail::Queue,
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
+    toggles: Vec<&'static str>,
     settings: Settings,
     settings_stamp: Option<SystemTime>,
     colors_stamp: Option<SystemTime>,
@@ -251,12 +271,14 @@ impl Default for BackendRust {
             auto_error: QString::default(),
             wallpapers: 0,
             thumbnails: 0,
+            active_toggles: QStringList::default(),
             thumbnail_queue: thumbnail::Queue::default(),
             modes: Vec::new(),
             theme_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
+            toggles: Vec::new(),
             settings: Settings::load(),
             settings_stamp: modified(&Settings::path()),
             colors_stamp: None,
@@ -405,6 +427,7 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().refresh_wallpaper();
         self.as_mut().refresh_auto();
         self.as_mut().refresh_plugins();
+        self.as_mut().refresh_toggles();
     }
 }
 
@@ -1048,6 +1071,39 @@ impl qobject::Backend {
         if let Some(binding) = held.first() {
             let labels = keys::labels(binding).join("+");
             self.set_error(QString::from(&format!("{labels} is already in use")));
+        }
+    }
+
+    pub fn refresh_toggles(mut self: Pin<&mut Self>) {
+        let found = toggles::active();
+        if self.toggles == found {
+            return;
+        }
+        let active: QStringList = found.iter().copied().map(QString::from).collect();
+        self.as_mut().rust_mut().toggles = found;
+        self.as_mut().set_active_toggles(active);
+    }
+
+    pub fn row_disabled(&self, key: &QString) -> bool {
+        toggles::row_disabled(&self.toggles, &key.to_string())
+    }
+
+    pub fn effective_flag(&self, key: &QString) -> bool {
+        let key = key.to_string();
+        if let Some(value) = toggles::effective_flag(&self.toggles, &key) {
+            return value;
+        }
+        matches!(self.settings.get(&key), Some(Value::Flag(true)))
+    }
+
+    pub fn effective_number(&self, key: &QString) -> f64 {
+        let key = key.to_string();
+        if let Some(value) = toggles::effective_number(&self.toggles, &key) {
+            return value;
+        }
+        match self.settings.get(&key) {
+            Some(Value::Number(number)) => *number,
+            _ => 0.0,
         }
     }
 }

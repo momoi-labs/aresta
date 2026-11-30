@@ -13,6 +13,7 @@ Item {
   property bool blocked: false
 
   readonly property int revision: backend.revision
+  readonly property var activeToggles: backend.activeToggles
   readonly property bool recording: setting.type === "shortcut" && backend.recording === setting.key
   readonly property bool missing: setting.type === "plugin" && !backend.pluginInstalled(setting.plugin)
   readonly property bool auto: revision >= 0 && setting.type === "appearance" && backend.flag("appearance_auto")
@@ -36,7 +37,8 @@ Item {
     return setting.hint || ""
   }
 
-  readonly property bool available: !blocked && !setting.locked && (!setting.requires || (revision >= 0
+  readonly property bool toggleBlocked: !!setting.key && activeToggles.length > 0 && backend.rowDisabled(setting.key)
+  readonly property bool available: !blocked && !toggleBlocked && !setting.locked && (!setting.requires || (revision >= 0
     && (setting.requires.plugin ? backend.pluginEnabled(setting.requires.plugin) : backend.flag(setting.requires))))
 
   enabled: available
@@ -107,7 +109,7 @@ Item {
     id: toggleControl
     MacToggle {
       ui: row.ui
-      checked: row.revision >= 0 && row.backend.flag(row.setting.key)
+      checked: row.revision >= 0 && row.activeToggles.length >= 0 && row.backend.effectiveFlag(row.setting.key)
       onToggled: value => row.backend.setFlag(row.setting.key, value)
     }
   }
@@ -131,7 +133,7 @@ Item {
       to: row.setting.max
       stepSize: row.setting.step || 1
       unit: row.setting.unit || ""
-      value: row.revision >= 0 ? row.backend.number(row.setting.key) : 0
+      value: row.revision >= 0 && row.activeToggles.length >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
       onMoved: value => row.backend.setNumber(row.setting.key, value)
     }
   }
@@ -144,7 +146,7 @@ Item {
       to: row.setting.max
       stepSize: row.setting.step || 1
       unit: row.setting.unit || ""
-      value: row.revision >= 0 ? row.backend.number(row.setting.key) : 0
+      value: row.revision >= 0 && row.activeToggles.length >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
       onMoved: value => row.backend.setNumber(row.setting.key, value)
     }
   }
