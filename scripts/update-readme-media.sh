@@ -10,7 +10,7 @@ PNGS=(themes switcher settings dock)
 WIDTH=1280
 HEIGHT=720
 SCALE=1.25
-FRAME_MICROSECONDS=80000
+GIF_FPS=25
 GIF_LIMIT=$((4 * 1024 * 1024))
 HOST_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
 DEMO_APPS=(org.gnome.Nautilus omacalc omawrite org.gnome.Evince imv mpv libreoffice-calc libreoffice-writer libreoffice-impress)
@@ -355,17 +355,17 @@ restart_shell() {
   local _
 
   in_session quickshell kill -p "$OMARCHY_PATH/shell" --any-display >/dev/null 2>&1 || true
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 80); do
     [[ $(in_session omarchy-shell shell ping 2>/dev/null) != ok ]] && break
-    sleep 0.1
+    sleep 0.05
   done
   in_session hyprctl eval 'hl.exec_cmd("env QT_QPA_PLATFORMTHEME=gtk3 quickshell -n -p " .. os.getenv("OMARCHY_PATH") .. "/shell")' >/dev/null
-  for _ in $(seq 1 80); do
+  for _ in $(seq 1 160); do
     if [[ $(in_session omarchy-shell shell ping 2>/dev/null) == ok ]]; then
-      sleep 0.6
+      sleep 0.3
       return
     fi
-    sleep 0.2
+    sleep 0.1
   done
   fail "omarchy-shell did not restart"
 }
@@ -458,21 +458,35 @@ focus() {
 }
 
 glide() {
-  local x1=$1 y1=$2 x2=$3 y2=$4 steps=8 i x y
+  local x1=$1 y1=$2 x2=$3 y2=$4 duration_ms=${5:-260}
 
-  for (( i = 1; i <= steps; i++ )); do
-    x=$((x1 + (x2 - x1) * i / steps))
-    y=$((y1 + (y2 - y1) * i / steps))
-    hypr "hl.dsp.cursor.move({ x = $x, y = $y })"
-    sleep 0.04
-  done
+  in_session bash -ce '
+    x1=$1 y1=$2 x2=$3 y2=$4 dur=$5
+    steps=$((dur / 16))
+    if (( steps < 8 )); then steps=8; fi
+    start=${EPOCHREALTIME/[.,]/}
+    for (( i = 1; i <= steps; i++ )); do
+      t=$((i * 1000 / steps))
+      e=$(((3 * t * t - 2 * t * t * t / 1000) / 1000))
+      x=$((x1 + (x2 - x1) * e / 1000))
+      y=$((y1 + (y2 - y1) * e / 1000))
+      hyprctl dispatch "hl.dsp.cursor.move({ x = $x, y = $y })" >/dev/null
+      target=$((start + i * dur * 1000 / steps))
+      now=${EPOCHREALTIME/[.,]/}
+      if (( target > now )); then
+        rem=$((target - now))
+        sleep "$((rem / 1000000)).$(printf %06d $((rem % 1000000)))"
+      fi
+    done' _ "$x1" "$y1" "$x2" "$y2" "$duration_ms"
 }
 
 click() {
-  hypr "hl.dsp.cursor.move({ x = $1, y = $2 })"
-  sleep 0.4
-  hypr "hl.dsp.send_shortcut({ mods = '', key = 'mouse:272' })"
-  hypr "hl.dsp.cursor.move({ x = $(($1 + 1)), y = $2 })"
+  in_session bash -ce '
+    hyprctl dispatch "hl.dsp.cursor.move({ x = $1, y = $2 })" >/dev/null
+    sleep 0.14
+    hyprctl dispatch "hl.dsp.send_shortcut({ mods = \"\", key = \"mouse:272\" })" >/dev/null
+    hyprctl dispatch "hl.dsp.cursor.move({ x = $(($1 + 1)), y = $2 })" >/dev/null
+  ' _ "$1" "$2"
 }
 
 record() {
@@ -481,25 +495,18 @@ record() {
     --setenv WAYLAND_DISPLAY "$NESTED_DISPLAY" \
     --setenv HYPRLAND_INSTANCE_SIGNATURE "$NESTED_SIGNATURE" \
     bash -c '
-      next=${EPOCHREALTIME/[.,]/}
       while [[ ! -e $1 ]]; do
         grim -t ppm - || break
-        next=$((next + $2))
-        now=${EPOCHREALTIME/[.,]/}
-        if (( next > now )); then
-          sleep "0.$(printf %06d $((next - now)))"
-        else
-          next=$now
-        fi
-      done' _ "$WORK/stop" "$FRAME_MICROSECONDS" |
-    ffmpeg -loglevel error -y -f image2pipe -c:v ppm -framerate "1000000/$FRAME_MICROSECONDS" -i - \
-      -c:v ffv1 "$WORK/frames.mkv" &
+      done' _ "$WORK/stop" |
+    ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -framerate 1000 \
+      -f image2pipe -c:v ppm -i - -fps_mode vfr \
+      -c:v libx264rgb -preset ultrafast -crf 0 "$WORK/frames.mkv" &
   RECORDER=$!
 }
 
 encode_gif() {
   local width=$1 height=$2
-  local frame="scale=$width:$height:force_original_aspect_ratio=increase:flags=lanczos,crop=$width:$height"
+  local frame="fps=$GIF_FPS,scale=$width:$height:force_original_aspect_ratio=increase:flags=lanczos,crop=$width:$height"
 
   ffmpeg -loglevel error -y -i "$WORK/frames.mkv" -vf "$frame,palettegen=stats_mode=diff" "$WORK/palette.png"
   ffmpeg -loglevel error -y -i "$WORK/frames.mkv" -i "$WORK/palette.png" \
@@ -511,6 +518,9 @@ write_gif() {
   wait "$RECORDER"
   RECORDER=""
   encode_gif "$WIDTH" "$HEIGHT"
+  if (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
+    encode_gif 1024 576
+  fi
   if (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
     encode_gif 960 540
   fi
@@ -544,22 +554,22 @@ target_menu_bar() {
   focus "$SETTINGS"
   click 316 215
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
-  sleep 1
-  record
-  sleep 1.4
-  glide 620 290 935 148
-  click 935 148
   sleep 0.6
+  record
+  sleep 0.6
+  glide 620 290 935 148 280
+  click 935 148
+  sleep 0.35
   restart_shell
-  sleep 1.8
-  glide 935 148 120 440
-  sleep 0.25
+  sleep 0.9
+  glide 935 148 120 440 280
+  sleep 0.12
   focus "$FILES"
-  sleep 1.6
-  glide 360 290 760 115
-  sleep 0.25
+  sleep 0.85
+  glide 360 290 760 115 260
+  sleep 0.12
   focus "$SETTINGS"
-  sleep 1.8
+  sleep 0.95
   write_gif menu-bar
 }
 
@@ -568,51 +578,51 @@ target_control_center() {
   open_files
   place "$FILES" 60 90 600 420
   hypr "hl.dsp.cursor.move({ x = 680, y = 260 })"
-  sleep 1
+  sleep 0.6
   record
-  sleep 0.9
-  glide 680 260 877 14
-  sleep 0.35
+  sleep 0.45
+  glide 680 260 877 14 280
+  sleep 0.14
   shell aresta-control-center reveal
-  sleep 1.4
-  glide 877 14 832 72
-  sleep 0.6
+  sleep 0.95
+  glide 877 14 832 72 180
+  sleep 0.2
   shell aresta-control-center dismiss
   shell shell toggle omarchy.network
-  sleep 2
-  glide 832 72 877 14
-  sleep 0.35
+  sleep 1.1
+  glide 832 72 877 14 180
+  sleep 0.14
   shell shell toggle omarchy.network
   shell aresta-control-center reveal
-  sleep 0.8
-  glide 877 14 995 390
   sleep 0.6
+  glide 877 14 995 390 280
+  sleep 0.2
   shell aresta-control-center dismiss
   shell shell toggle omarchy.audio
-  sleep 2
-  glide 995 390 680 260
-  sleep 0.3
+  sleep 1.1
+  glide 995 390 680 260 260
+  sleep 0.14
   shell shell toggle omarchy.audio
-  sleep 0.8
+  sleep 0.55
   write_gif control-center
 }
 
 target_search() {
   start_session
   record
-  sleep 1
+  sleep 0.5
   shell shell toggle omarchy.menu '{"menu":"root"}'
-  sleep 1.6
-  keys -d 150 calc
-  sleep 2
-  keys -d 90 -k BackSpace -k BackSpace -k BackSpace -k BackSpace
-  sleep 0.4
-  keys -d 170 '2^10'
-  sleep 2.4
+  sleep 0.85
+  keys -d 65 calc
+  sleep 1.1
+  keys -d 45 -k BackSpace -k BackSpace -k BackSpace -k BackSpace
+  sleep 0.25
+  keys -d 75 '2^10'
+  sleep 1.25
   keys -k Escape
-  sleep 0.6
+  sleep 0.35
   keys -k Escape
-  sleep 1
+  sleep 0.55
   write_gif search
 }
 
@@ -621,22 +631,22 @@ target_title_bars() {
   in_session hyprctl eval 'hl.config({ dwindle = { default_split_ratio = 0.5 } })' >/dev/null
   open_files
   open_settings
-  sleep 1
+  sleep 0.6
   record
-  sleep 1.2
+  sleep 0.65
   in_session hyprctl eval 'o.workspace_mode({ workspace = "1", mode = "floating" })' >/dev/null
-  sleep 1.2
+  sleep 0.75
   place "$FILES" 36 70 500 360
   place "$SETTINGS" 250 86 760 480
-  sleep 1.4
+  sleep 0.85
   open_calculator
-  sleep 1.6
+  sleep 0.7
   focus "$FILES"
-  sleep 1.4
+  sleep 0.85
   focus "$SETTINGS"
-  sleep 1.4
+  sleep 0.85
   focus "$CALCULATOR"
-  sleep 1.6
+  sleep 0.95
   write_gif title-bars
 }
 
@@ -647,18 +657,18 @@ target_animations() {
   focus "$SETTINGS"
   click 228 443
   hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
-  sleep 1
+  sleep 0.6
   record
-  sleep 1
-  glide 560 260 806 476
+  sleep 0.5
+  glide 560 260 806 476 280
   click 806 476
-  sleep 1.4
-  glide 806 476 700 525
+  sleep 1.15
+  glide 806 476 700 525 220
   click 700 525
-  sleep 1.4
-  glide 700 525 810 525
+  sleep 1.15
+  glide 700 525 810 525 200
   click 810 525
-  sleep 1.6
+  sleep 1.05
   write_gif animations
 }
 
