@@ -5,23 +5,23 @@ use std::process::Command;
 
 fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("shaders");
-    println!("cargo::rerun-if-changed=../animations/shaders");
+    println!("cargo::rerun-if-changed=../plugins/animations/shaders");
     println!("cargo::rerun-if-changed=../scripts/build-shaders.sh");
-    println!("cargo::rerun-if-changed=../animations/TransitionEffect.qml");
+    println!("cargo::rerun-if-changed=../plugins/animations/TransitionEffect.qml");
     let status = Command::new("bash")
         .arg("../scripts/build-shaders.sh")
         .arg(&out)
         .status()
         .expect("could not run scripts/build-shaders.sh");
     assert!(status.success(), "scripts/build-shaders.sh failed");
-    let effect = std::fs::canonicalize("../animations/TransitionEffect.qml")
-        .expect("could not find animations/TransitionEffect.qml");
+    let effect = std::fs::canonicalize("../plugins/animations/TransitionEffect.qml")
+        .expect("could not find plugins/animations/TransitionEffect.qml");
     let mut qrc = format!(
         "<RCC>\n  <qresource prefix=\"/qt/qml/Aresta/qml\">\n    <file alias=\"TransitionEffect.qml\">{}</file>\n",
         escape(&effect)
     );
-    let mut shaders: Vec<PathBuf> = std::fs::read_dir("../animations/shaders")
-        .expect("could not read animations/shaders")
+    let mut shaders: Vec<PathBuf> = std::fs::read_dir("../plugins/animations/shaders")
+        .expect("could not read plugins/animations/shaders")
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
             path.extension()

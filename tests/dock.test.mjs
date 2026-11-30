@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import vm from "node:vm"
 
-const source = readFileSync(new URL("../dock/DockModel.js", import.meta.url), "utf8")
+const source = readFileSync(new URL("../plugins/dock/DockModel.js", import.meta.url), "utf8")
 const model = {}
 vm.runInNewContext(source.replace(/^\.pragma library$/m, ""), model)
 

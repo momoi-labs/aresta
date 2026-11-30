@@ -7,8 +7,8 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const script = fileURLToPath(new URL("../scripts/build-shaders.sh", import.meta.url))
-const shaders = fileURLToPath(new URL("../animations/shaders", import.meta.url))
-const effect = readFileSync(new URL("../animations/TransitionEffect.qml", import.meta.url), "utf8")
+const shaders = fileURLToPath(new URL("../plugins/animations/shaders", import.meta.url))
+const effect = readFileSync(new URL("../plugins/animations/TransitionEffect.qml", import.meta.url), "utf8")
 const qsb = spawnSync("bash", ["-c", "command -v qsb || ls /usr/lib/qt6/bin/qsb"], { encoding: "utf8" }).stdout.trim()
 
 function reflection(file) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import vm from "node:vm"
 
-const source = readFileSync(new URL("../control-center/PanelSettings.js", import.meta.url), "utf8")
+const source = readFileSync(new URL("../plugins/control-center/PanelSettings.js", import.meta.url), "utf8")
 const panel = {}
 vm.runInNewContext(source.replace(/^\.pragma library$/m, ""), panel)
 
