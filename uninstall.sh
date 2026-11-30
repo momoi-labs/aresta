@@ -2,6 +2,10 @@
 
 set -euo pipefail
 
+if [[ -d /usr/share/omarchy ]]; then
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+fi
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HYPR_DIR="$HOME/.config/hypr"
 CONFIG="$HYPR_DIR/hyprland.lua"

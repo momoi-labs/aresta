@@ -63,7 +63,7 @@ function resolveTool(name) {
   return result.stdout.trim()
 }
 
-function createFixture({ withCargo = true } = {}) {
+function createFixture({ withCargo = true, withMise = false, withQsb = true, withGum = false, cargoFails = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "aresta-install-"))
   const repo = join(root, "repo")
   const home = join(root, "home")
@@ -84,6 +84,7 @@ function createFixture({ withCargo = true } = {}) {
   for (const rel of [
     "install.sh",
     "uninstall.sh",
+    "mise.toml",
     "scripts/build-shaders.sh",
     "hypr/aresta.lua",
     "hypr/windows/shaders/shadow.glsl",
@@ -104,9 +105,10 @@ function createFixture({ withCargo = true } = {}) {
     symlinkSync(resolveTool(tool), join(sysbin, tool))
   }
 
-  writeExecutable(
-    join(bin, "qsb"),
-    `#!/bin/bash
+  if (withQsb) {
+    writeExecutable(
+      join(bin, "qsb"),
+      `#!/bin/bash
 echo "qsb $*" >>"${log}"
 out=""
 while (( $# > 0 )); do
@@ -119,12 +121,14 @@ while (( $# > 0 )); do
 done
 [[ -n $out ]] && printf 'qsb' >"$out"
 `,
-  )
+    )
+  }
 
   writeExecutable(
     join(bin, "make"),
     `#!/bin/bash
 echo "make $*" >>"${log}"
+echo "make-verbose-marker"
 printf 'so' >"${repo}/hypr/windows/aresta-windows.so"
 `,
   )
@@ -132,11 +136,52 @@ printf 'so' >"${repo}/hypr/windows/aresta-windows.so"
   if (withCargo) {
     writeExecutable(
       join(bin, "cargo"),
-      `#!/bin/bash
+      cargoFails
+        ? `#!/bin/bash
 echo "cargo $*" >>"${log}"
+echo "cargo-build-failure-marker" >&2
+exit 1
+`
+        : `#!/bin/bash
+echo "cargo $*" >>"${log}"
+echo "cargo-verbose-marker"
 mkdir -p "${repo}/app/target/release"
 printf '#!/bin/bash\\nexit 0\\n' >"${repo}/app/target/release/aresta-settings"
 chmod +x "${repo}/app/target/release/aresta-settings"
+`,
+    )
+  }
+
+  if (withMise) {
+    writeExecutable(
+      join(bin, "mise"),
+      `#!/bin/bash
+echo "mise $*" >>"${log}"
+if [[ \${1:-} == trust ]]; then
+  exit 0
+fi
+if [[ \${1:-} == exec ]]; then
+  if [[ ${cargoFails ? "true" : "false"} == true ]]; then
+    echo "mise-cargo-failure-marker" >&2
+    exit 1
+  fi
+  echo "mise-verbose-marker"
+  mkdir -p "${repo}/app/target/release"
+  printf '#!/bin/bash\\nexit 0\\n' >"${repo}/app/target/release/aresta-settings"
+  chmod +x "${repo}/app/target/release/aresta-settings"
+  exit 0
+fi
+exit 1
+`,
+    )
+  }
+
+  if (withGum) {
+    writeExecutable(
+      join(bin, "gum"),
+      `#!/bin/bash
+echo "gum $*" >>"${log}"
+exit 99
 `,
     )
   }
@@ -332,8 +377,8 @@ test("fresh install with --without-settings skips aresta-settings even when carg
   }
 })
 
-test("fresh install without cargo on PATH falls back gracefully and skips aresta-settings", () => {
-  const fx = createFixture({ withCargo: false })
+test("fresh install without cargo or mise on PATH falls back gracefully and skips aresta-settings", () => {
+  const fx = createFixture({ withCargo: false, withMise: false })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -352,7 +397,7 @@ test("fresh install without cargo on PATH falls back gracefully and skips aresta
     const log = fx.calls()
     assert.equal(log.some(line => line.startsWith("systemctl ")), false)
     assert.ok(log.includes("omarchy-restart-shell"))
-    assert.match(run.stdout, /cargo not found on PATH/)
+    assert.match(run.stdout, /cargo and mise not found on PATH/)
     assert.match(run.stdout, /settings\.toml/)
   } finally {
     fx.cleanup()
@@ -498,6 +543,97 @@ test("uninstall.sh removes old-layout symlinks and disables switcher", () => {
     assert.ok(log.includes("omarchy-plugin-disable dev.momoi-labs.aresta.switcher"))
     assert.ok(log.includes("omarchy-plugin-disable dev.momoi-labs.aresta.menu"))
     assert.ok(log.includes("omarchy-shell shell rescanPlugins"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("fresh install uses mise when cargo is missing on PATH", () => {
+  const fx = createFixture({ withCargo: false, withMise: true })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), true)
+    assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), true)
+
+    const log = fx.calls()
+    assert.ok(log.some(line => line === `mise trust ${join(fx.repo, "mise.toml")}`))
+    assert.ok(log.some(line => line.startsWith("mise exec -- cargo build --release --locked --manifest-path ")))
+    assert.match(run.stdout, /Building  aresta-settings \(via mise · rust stable\)/)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("failed aresta-settings build via mise warns and still installs all plugins", () => {
+  const fx = createFixture({ withCargo: false, withMise: true, cargoFails: true })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
+    for (const [id, folder] of pluginMap) {
+      assert.equal(realpathSync(join(fx.home, ".config/omarchy/plugins", id)), join(fx.repo, "plugins", folder), id)
+    }
+    assert.match(run.stderr, /Warning  aresta-settings failed to build via mise/)
+    assert.match(run.stderr, /mise-cargo-failure-marker/)
+    assert.match(run.stderr, /hint:/)
+    assert.match(run.stdout, /Finished  in /)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("install.sh uses precompiled shaders when qsb is absent", () => {
+  const fx = createFixture({ withCargo: false, withMise: false, withQsb: false })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: { ...fx.env, QSB: "" },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /Shaders  precompiled \(\.frag\.qsb\)/)
+    assert.equal(fx.calls().some(line => line.startsWith("qsb ")), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("install.sh logs quietly by default and streams build output with --verbose", () => {
+  const fx = createFixture({ withCargo: true })
+  try {
+    const quiet = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(quiet.status, 0, quiet.stderr)
+    assert.doesNotMatch(quiet.stdout, /make-verbose-marker/)
+    assert.doesNotMatch(quiet.stdout, /cargo-verbose-marker/)
+    const installLog = readFileSync(join(fx.backup, "install.log"), "utf8")
+    assert.match(installLog, /make-verbose-marker/)
+    assert.match(installLog, /cargo-verbose-marker/)
+    assert.match(quiet.stdout, /◆ Aresta — A crafted desktop, with rounded edges\./)
+    assert.match(quiet.stdout, /Finished  in \d+\.\ds/)
+    assert.match(quiet.stdout, /hint  Super\+Space \(Search\) · Super\+Tab \(Switcher\) · Backups: /)
+
+    const verbose = spawnSync("bash", [join(fx.repo, "install.sh"), "--verbose"], { env: fx.env, encoding: "utf8" })
+    assert.equal(verbose.status, 0, verbose.stderr)
+    assert.match(verbose.stdout, /make-verbose-marker/)
+    assert.match(verbose.stdout, /cargo-verbose-marker/)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("install.sh produces ANSI-free output and skips gum when NO_COLOR is set or piped", () => {
+  const fx = createFixture({ withCargo: true, withGum: true })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], {
+      env: { ...fx.env, TERM: "xterm-256color", NO_COLOR: "1" },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(/\x1b\[/.test(run.stdout), false)
+    assert.equal(/\x1b\[/.test(run.stderr), false)
+    assert.equal(fx.calls().some(line => line.startsWith("gum ")), false)
   } finally {
     fx.cleanup()
   }

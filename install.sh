@@ -2,9 +2,77 @@
 
 set -euo pipefail
 
-say() { echo -e "\e[32m==>\e[0m $*"; }
-warn() { echo -e "install.sh: $*" >&2; }
-fail() { warn "$*"; exit 1; }
+USE_COLOR=false
+if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+  USE_COLOR=true
+fi
+
+if [[ $USE_COLOR == true ]]; then
+  C_RESET='\033[0m'
+  C_BOLD='\033[1m'
+  C_DIM='\033[2m'
+  C_GREEN='\033[1;32m'
+  C_YELLOW='\033[1;33m'
+  C_RED='\033[1;31m'
+  C_CYAN='\033[1;36m'
+else
+  C_RESET=''
+  C_BOLD=''
+  C_DIM=''
+  C_GREEN=''
+  C_YELLOW=''
+  C_RED=''
+  C_CYAN=''
+fi
+
+header() {
+  printf '  %b◆%b %bAresta%b %b— A crafted desktop, with rounded edges.%b\n\n' \
+    "$C_GREEN" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_DIM" "$C_RESET"
+}
+
+status() { printf '%b%12s%b  %s\n' "$C_GREEN" "$1" "$C_RESET" "$2"; }
+skip() { printf '%b%12s%b  %s\n' "$C_CYAN" "Skipping" "$C_RESET" "$1"; }
+warn() { printf '%b%12s%b  %s\n' "$C_YELLOW" "Warning" "$C_RESET" "$1" >&2; }
+hint() { printf '%b%12s%b  %s\n' "$C_DIM" "hint" "$C_RESET" "$1"; }
+err_hint() { printf '%b%12s%b  %s\n' "$C_CYAN" "hint:" "$C_RESET" "$1" >&2; }
+
+fail() {
+  local msg=$1 advice=${2:-}
+  printf '%b%12s%b  %s\n' "$C_RED" "error:" "$C_RESET" "$msg" >&2
+  if [[ -n $advice ]]; then
+    err_hint "$advice"
+  fi
+  exit 1
+}
+
+now_ms() {
+  local raw="$EPOCHREALTIME"
+  local sec="${raw%%[.,]*}"
+  local frac="${raw#*[.,]}"
+  frac="${frac}000"
+  printf '%s' "$(( 10#$sec * 1000 + 10#${frac:0:3} ))"
+}
+
+elapsed_text() {
+  local delta=$(( $(now_ms) - START_MS ))
+  (( delta < 0 )) && delta=0
+  local tenths=$(( (delta + 50) / 100 ))
+  printf '%d.%ds' "$(( tenths / 10 ))" "$(( tenths % 10 ))"
+}
+
+show_log_tail() {
+  local file=$1 count=${2:-20}
+  [[ $VERBOSE == false && -s $file ]] || return 0
+  local lines=()
+  mapfile -t lines <"$file"
+  local total=${#lines[@]}
+  local start=0
+  (( total > count )) && start=$(( total - count ))
+  local i
+  for (( i = start; i < total; i++ )); do
+    printf '              %s\n' "${lines[$i]}" >&2
+  done
+}
 
 usage() {
   cat <<'EOF'
@@ -15,17 +83,23 @@ Install Aresta shell plugins, Hyprland rules, themes, and optionally Aresta Sett
 Options:
   --without-settings  Skip building and installing Aresta Settings, its desktop
                       entry, icon, and Auto appearance timer.
+  -v, --verbose       Stream full build and shell output instead of logging it.
   -h, --help          Show this help message and exit.
 
-If cargo is not found on PATH, Aresta Settings is skipped automatically.
+If cargo is not found on PATH, install.sh uses mise with mise.toml when available,
+or skips Aresta Settings if neither cargo nor mise is available.
 EOF
 }
 
 WITHOUT_SETTINGS=false
+VERBOSE=false
 while (( $# > 0 )); do
   case "$1" in
     --without-settings)
       WITHOUT_SETTINGS=true
+      ;;
+    -v | --verbose)
+      VERBOSE=true
       ;;
     -h | --help)
       usage
@@ -38,6 +112,15 @@ while (( $# > 0 )); do
   shift
 done
 
+USE_SPINNER=false
+if [[ $USE_COLOR == true && $VERBOSE == false && -t 2 ]] && command -v gum >/dev/null; then
+  USE_SPINNER=true
+fi
+
+if [[ -d /usr/share/omarchy ]]; then
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+fi
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HYPR_DIR="$HOME/.config/hypr"
 CONFIG="$HYPR_DIR/hyprland.lua"
@@ -46,6 +129,7 @@ TARGET="$HYPR_DIR/aresta.lua"
 REQUIRE='require("hypr.aresta")'
 TOGGLES='require("default.hypr.toggles")'
 BACKUP_DIR="${ARESTA_BACKUP_DIR:-${TMPDIR:-/tmp}/aresta}"
+INSTALL_LOG="$BACKUP_DIR/install.log"
 PLUGIN_ID="$(jq -r .id "$REPO/plugins/bar/manifest.json")"
 PLUGIN_LINK="$HOME/.config/omarchy/plugins/$PLUGIN_ID"
 MENU_ID="$(jq -r .id "$REPO/plugins/menu/manifest.json")"
@@ -104,156 +188,158 @@ for theme in "$REPO"/themes/*/; do
 done
 check_link "$HOOK_LINK" "$(readlink -m "$HOOK_SOURCE")"
 
-INSTALL_SETTINGS=true
-SETTINGS_SKIP_REASON=""
-if [[ $WITHOUT_SETTINGS == true ]]; then
-  INSTALL_SETTINGS=false
-  SETTINGS_SKIP_REASON="flag"
-elif ! command -v cargo >/dev/null; then
-  INSTALL_SETTINGS=false
-  SETTINGS_SKIP_REASON="no-cargo"
+START_MS="$(now_ms)"
+header
+
+if [[ $VERBOSE == false ]]; then
+  mkdir -p "$BACKUP_DIR"
+  : >"$INSTALL_LOG"
 fi
 
-say "Building the transition shaders"
-"$REPO/scripts/build-shaders.sh" || fail "the transition shaders did not build (error above)"
+run_logged() {
+  if [[ $VERBOSE == true ]]; then
+    "$@"
+    return $?
+  fi
+  {
+    printf '\n$ '
+    printf '%q ' "$@"
+    printf '\n'
+  } >>"$INSTALL_LOG"
+  "$@" >>"$INSTALL_LOG" 2>&1
+}
 
-if [[ $INSTALL_SETTINGS == true ]]; then
-  say "Building Aresta Settings"
-  cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
+run_step() {
+  local verb=$1 label=$2
+  shift 2
+  if [[ $VERBOSE == true ]]; then
+    status "$verb" "$label"
+    "$@"
+    return $?
+  fi
+  {
+    printf '\n$ '
+    printf '%q ' "$@"
+    printf '\n'
+  } >>"$INSTALL_LOG"
+  local rc=0
+  if [[ $USE_SPINNER == true ]]; then
+    local title
+    title="$(printf '%10s  %s' "$verb" "$label")"
+    gum spin --spinner dot --spinner.foreground 2 --title "$title" -- \
+      bash -c 'exec >>"$1" 2>&1; shift; "$@"' _ "$INSTALL_LOG" "$@" || rc=$?
+  else
+    "$@" >>"$INSTALL_LOG" 2>&1 || rc=$?
+  fi
+  if (( rc == 0 )); then
+    status "$verb" "$label"
+  fi
+  return "$rc"
+}
+
+has_qsb() {
+  if [[ -n ${QSB+x} ]]; then
+    [[ -n $QSB ]]
+  else
+    command -v qsb >/dev/null || [[ -x /usr/lib/qt6/bin/qsb ]]
+  fi
+}
+
+SHADER_LABEL="precompiled (.frag.qsb)"
+if has_qsb; then
+  SHADER_LABEL="compiled (.frag.qsb)"
 fi
+if ! run_logged "$REPO/scripts/build-shaders.sh"; then
+  show_log_tail "$INSTALL_LOG" 20
+  if [[ $VERBOSE == true ]]; then
+    fail "transition shaders failed to build" "install qt6-shadertools and re-run ./install.sh"
+  else
+    fail "transition shaders failed to build" "install qt6-shadertools or inspect $INSTALL_LOG"
+  fi
+fi
+status "Shaders" "$SHADER_LABEL"
 
-say "Building the window plugin"
-if ! make -C "$WINDOWS_DIR" -B; then
-  warn "the window plugin did not build (error above); Aresta keeps the rounded seam under the title bar and the even shadow"
+WINDOWS_BUILT=false
+if run_step "Building" "aresta-windows.so" make -C "$WINDOWS_DIR" -B; then
+  WINDOWS_BUILT=true
+else
+  warn "aresta-windows.so failed to build; keeping default window seam & shadow"
+  show_log_tail "$INSTALL_LOG" 12
+  if [[ $VERBOSE == false ]]; then
+    err_hint "full log: $INSTALL_LOG (or re-run with --verbose)"
+  fi
   hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
   rm -f "$WINDOWS_PLUGIN" "$WINDOWS_SHADER"
-elif ! cmp -s "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN" ||
-  ! cmp -s "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"; then
-  hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
-  install -Dm644 "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"
-  install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
+fi
+
+INSTALL_SETTINGS=false
+CARGO_PATH="$(command -v cargo || true)"
+if [[ $WITHOUT_SETTINGS == true ]]; then
+  skip "aresta-settings (--without-settings)"
+  hint "all 6 plugins and ~/.config/aresta/settings.toml work without it"
+elif [[ -n $CARGO_PATH && $CARGO_PATH != */mise/shims/* ]]; then
+  if run_step "Building" "aresta-settings" \
+    cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"; then
+    INSTALL_SETTINGS=true
+  else
+    warn "aresta-settings failed to build; continuing without it"
+    show_log_tail "$INSTALL_LOG" 15
+    if [[ $VERBOSE == false ]]; then
+      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+    else
+      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+    fi
+  fi
+elif command -v mise >/dev/null; then
+  if run_step "Building" "aresta-settings (via mise · rust stable)" \
+    bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec -- cargo build --release --locked --manifest-path "$1/app/Cargo.toml"' \
+    _ "$REPO"; then
+    INSTALL_SETTINGS=true
+  else
+    warn "aresta-settings failed to build via mise; continuing without it"
+    show_log_tail "$INSTALL_LOG" 15
+    if [[ $VERBOSE == false ]]; then
+      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+    else
+      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+    fi
+  fi
+else
+  skip "aresta-settings (cargo and mise not found on PATH)"
+  hint "all 6 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
+fi
+
+if [[ $WINDOWS_BUILT == true ]]; then
+  if ! cmp -s "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN" ||
+    ! cmp -s "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"; then
+    hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
+    install -Dm644 "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"
+    install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
+  fi
 fi
 
 if [[ ! -L $TARGET ]]; then
-  say "Linking $TARGET"
   ln -s "$SOURCE" "$TARGET"
 fi
 
 if ! grep -qxF "$REQUIRE" "$CONFIG"; then
   mkdir -p "$BACKUP_DIR"
   cp "$CONFIG" "$BACKUP_DIR/hyprland.lua.orig"
-  say "Backed up $CONFIG to $BACKUP_DIR/hyprland.lua.orig"
-  say "Adding $REQUIRE to $CONFIG"
   sed -i "s/^require(\"default\.hypr\.toggles\")\$/require(\"hypr.aresta\")\n&/" "$CONFIG"
 fi
 
-say "Reloading Hyprland"
 hyprctl reload >/dev/null
 sleep 1
 errors="$(hyprctl configerrors)"
-[[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors:\n$errors"
+[[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors" "$errors"
 
 if [[ -f $WINDOWS_PLUGIN ]] && ! hyprctl plugin list | grep -q '^Plugin aresta-windows '; then
   reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
   [[ $reply == ok ]] ||
-    warn "Hyprland did not load the window plugin: $reply\nAresta keeps the rounded seam under the title bar and the even shadow"
-fi
-
-PLUGINS_CHANGED=false
-
-link_plugin() {
-  local link=$1 expected=$2 legacy=$3 resolved
-  if [[ -L $link ]]; then
-    resolved="$(readlink -m "$link")"
-    if [[ $resolved == "$expected" ]]; then
-      return 0
-    fi
-    if [[ $resolved == "$legacy" ]]; then
-      say "Updating $link"
-      ln -sfn "$expected" "$link"
-      PLUGINS_CHANGED=true
-      return 0
-    fi
-  fi
-  say "Linking $link"
-  mkdir -p "$(dirname "$link")"
-  ln -s "$expected" "$link"
-  PLUGINS_CHANGED=true
-}
-
-link_plugin "$PLUGIN_LINK" "$REPO/plugins/bar" "$REPO"
-link_plugin "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
-link_plugin "$SWITCHER_LINK" "$REPO/plugins/switcher" "$REPO/switcher"
-link_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
-link_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
-link_plugin "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
-
-if [[ $PLUGINS_CHANGED == true ]]; then
-  omarchy-shell shell rescanPlugins >/dev/null
-fi
-
-if ! omarchy-plugin-list | grep -qE "^$MENU_ID +enabled "; then
-  say "Enabling Aresta Search"
-  omarchy-plugin-enable "$MENU_ID" >/dev/null
-fi
-
-if ! omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
-  say "Enabling the app switcher"
-  omarchy-plugin-enable "$SWITCHER_ID" >/dev/null
-fi
-
-if ! omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
-  say "Enabling the animations"
-  omarchy-plugin-enable "$ANIMATIONS_ID" >/dev/null
-fi
-
-if ! omarchy-plugin-list | grep -qE "^$CONTROL_CENTER_ID +enabled "; then
-  say "Enabling the Control Center"
-  omarchy-plugin-enable "$CONTROL_CENTER_ID" >/dev/null
-fi
-
-if omarchy-plugin-list | grep -qE "^$OLD_DOCK_ID +enabled "; then
-  say "Disabling the macOS Dock plugin, which the Aresta Dock replaces"
-  omarchy-plugin-disable "$OLD_DOCK_ID" >/dev/null
-fi
-
-if ! omarchy-plugin-list | grep -qE "^$DOCK_ID +enabled "; then
-  say "Enabling the dock"
-  omarchy-plugin-enable "$DOCK_ID" >/dev/null
-fi
-
-if [[ $(jq -r '.bar.id // ""' "$SHELL_CONFIG" 2>/dev/null) != "$PLUGIN_ID" ]]; then
-  if [[ -f $SHELL_CONFIG ]]; then
-    mkdir -p "$BACKUP_DIR"
-    cp "$SHELL_CONFIG" "$BACKUP_DIR/shell.json.orig"
-    say "Backed up $SHELL_CONFIG to $BACKUP_DIR/shell.json.orig"
-  fi
-  say "Selecting the Aresta bar"
-  omarchy-bar use "$PLUGIN_ID" >/dev/null
-fi
-
-for theme in "$REPO"/themes/*/; do
-  theme="${theme%/}"
-  link="$THEMES_DIR/$(basename "$theme")"
-  if [[ ! -L $link ]]; then
-    say "Linking $link"
-    mkdir -p "$THEMES_DIR"
-    ln -s "$theme" "$link"
-  fi
-done
-
-if [[ ! -L $HOOK_LINK ]]; then
-  say "Linking $HOOK_LINK"
-  mkdir -p "$(dirname "$HOOK_LINK")"
-  ln -s "$HOOK_SOURCE" "$HOOK_LINK"
-fi
-
-if [[ ! -f $LAST_THEME_FILE && -f $HOME/.local/state/omarchy/current/theme.name ]]; then
-  cp "$HOME/.local/state/omarchy/current/theme.name" "$LAST_THEME_FILE"
+    warn "Hyprland did not load aresta-windows.so: $reply"
 fi
 
 if [[ $INSTALL_SETTINGS == true ]]; then
-  say "Installing $APP_BIN"
   install -Dm755 "$REPO/app/target/release/aresta-settings" "$APP_BIN"
   install -Dm644 "$REPO/assets/brand/icon.svg" "$APP_ICON"
   if command -v gtk-update-icon-cache >/dev/null; then
@@ -271,7 +357,6 @@ Categories=Settings;
 StartupWMClass=aresta-settings
 EOF
 
-  say "Installing the Auto appearance timer"
   mkdir -p "$UNIT_DIR"
   cat >"$UNIT_DIR/aresta-auto.service" <<EOF
 [Unit]
@@ -297,20 +382,113 @@ WantedBy=timers.target
 EOF
   systemctl --user daemon-reload
   systemctl --user enable --now aresta-auto.timer >/dev/null 2>&1
+fi
+
+if [[ $WINDOWS_BUILT == true && $INSTALL_SETTINGS == true ]]; then
+  status "Installing" "Hyprland config, window plugin & aresta-settings"
+elif [[ $WINDOWS_BUILT == true ]]; then
+  status "Installing" "Hyprland config & window plugin"
+elif [[ $INSTALL_SETTINGS == true ]]; then
+  status "Installing" "Hyprland config & aresta-settings"
 else
-  if [[ $SETTINGS_SKIP_REASON == no-cargo ]]; then
-    say "Skipping Aresta Settings (cargo not found on PATH)"
-    echo "All 6 plugins, Hyprland rules, themes, and ~/.config/aresta/settings.toml defaults work without Aresta Settings."
-    echo "To install Aresta Settings later, install Rust/Cargo and re-run ./install.sh."
+  status "Installing" "Hyprland config"
+fi
+
+PLUGINS_CHANGED=false
+
+link_plugin() {
+  local link=$1 expected=$2 legacy=$3 resolved
+  if [[ -L $link ]]; then
+    resolved="$(readlink -m "$link")"
+    if [[ $resolved == "$expected" ]]; then
+      return 0
+    fi
+    if [[ $resolved == "$legacy" ]]; then
+      ln -sfn "$expected" "$link"
+      PLUGINS_CHANGED=true
+      return 0
+    fi
+  fi
+  mkdir -p "$(dirname "$link")"
+  ln -s "$expected" "$link"
+  PLUGINS_CHANGED=true
+}
+
+link_plugin "$PLUGIN_LINK" "$REPO/plugins/bar" "$REPO"
+link_plugin "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
+link_plugin "$SWITCHER_LINK" "$REPO/plugins/switcher" "$REPO/switcher"
+link_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
+link_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
+link_plugin "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
+
+if [[ $PLUGINS_CHANGED == true ]]; then
+  omarchy-shell shell rescanPlugins >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$MENU_ID +enabled "; then
+  omarchy-plugin-enable "$MENU_ID" >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
+  omarchy-plugin-enable "$SWITCHER_ID" >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
+  omarchy-plugin-enable "$ANIMATIONS_ID" >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$CONTROL_CENTER_ID +enabled "; then
+  omarchy-plugin-enable "$CONTROL_CENTER_ID" >/dev/null
+fi
+
+if omarchy-plugin-list | grep -qE "^$OLD_DOCK_ID +enabled "; then
+  omarchy-plugin-disable "$OLD_DOCK_ID" >/dev/null
+fi
+
+if ! omarchy-plugin-list | grep -qE "^$DOCK_ID +enabled "; then
+  omarchy-plugin-enable "$DOCK_ID" >/dev/null
+fi
+
+if [[ $(jq -r '.bar.id // ""' "$SHELL_CONFIG" 2>/dev/null) != "$PLUGIN_ID" ]]; then
+  if [[ -f $SHELL_CONFIG ]]; then
+    mkdir -p "$BACKUP_DIR"
+    cp "$SHELL_CONFIG" "$BACKUP_DIR/shell.json.orig"
+  fi
+  omarchy-bar use "$PLUGIN_ID" >/dev/null
+fi
+
+status "Enabling" "bar, dock, menu, switcher, control-center, animations"
+
+for theme in "$REPO"/themes/*/; do
+  theme="${theme%/}"
+  link="$THEMES_DIR/$(basename "$theme")"
+  if [[ ! -L $link ]]; then
+    mkdir -p "$THEMES_DIR"
+    ln -s "$theme" "$link"
+  fi
+done
+
+if [[ ! -L $HOOK_LINK ]]; then
+  mkdir -p "$(dirname "$HOOK_LINK")"
+  ln -s "$HOOK_SOURCE" "$HOOK_LINK"
+fi
+
+if [[ ! -f $LAST_THEME_FILE && -f $HOME/.local/state/omarchy/current/theme.name ]]; then
+  mkdir -p "$(dirname "$LAST_THEME_FILE")"
+  cp "$HOME/.local/state/omarchy/current/theme.name" "$LAST_THEME_FILE"
+fi
+
+status "Linking" "Aresta Light, Aresta Dark & wallpaper hook"
+
+if ! run_step "Restarting" "Omarchy shell" omarchy-restart-shell; then
+  show_log_tail "$INSTALL_LOG" 15
+  if [[ $VERBOSE == true ]]; then
+    fail "omarchy-restart-shell failed" "run omarchy-restart-shell again to load the new version"
   else
-    say "Skipping Aresta Settings (--without-settings)"
-    echo "All 6 plugins, Hyprland rules, themes, and ~/.config/aresta/settings.toml defaults work without Aresta Settings."
-    echo "To install Aresta Settings later, re-run ./install.sh without --without-settings."
+    fail "omarchy-restart-shell failed" "run omarchy-restart-shell again to load the new version (log: $INSTALL_LOG)"
   fi
 fi
 
-say "Restarting the Omarchy shell"
-omarchy-restart-shell ||
-  fail "Aresta is installed, but omarchy-restart-shell failed with the error above; run it again to load the new version"
-
-say "Done."
+printf '\n'
+status "Finished" "in $(elapsed_text)"
+hint "Super+Space (Search) · Super+Tab (Switcher) · Backups: $BACKUP_DIR"
