@@ -1,1 +1,2 @@
 *.qsb
+!plugins/animations/shaders/*.frag.qsb
