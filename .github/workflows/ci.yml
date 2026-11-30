@@ -21,7 +21,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install Arch test dependencies
-        run: pacman -Syu --noconfirm --needed git jq lua nodejs npm qt6-shadertools
+        run: pacman -Syu --noconfirm --needed diffutils git jq lua nodejs npm qt6-shadertools
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -44,7 +44,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install Arch build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
+        run: pacman -Syu --noconfirm --needed base-devel diffutils git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
 
       - name: Check out repository
         uses: actions/checkout@v4
