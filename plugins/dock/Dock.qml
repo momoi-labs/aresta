@@ -12,7 +12,6 @@ import Quickshell.Io
 import Qt.labs.folderlistmodel
 import qs.Commons
 import "DockModel.js" as DockModel
-import "file:///usr/share/omarchy/shell/services" as Services
 
 Item {
   id: root
@@ -20,8 +19,12 @@ Item {
   property var shell: null
   property var manifest: null
 
-  readonly property var appLibrary: shell && shell.appLibrary ? shell.appLibrary : ownAppLibrary
-  Services.AppLibrary { id: ownAppLibrary }
+  readonly property var appLibrary: shell && shell.appLibrary ? shell.appLibrary : ownAppLibraryLoader.item
+  Loader {
+    id: ownAppLibraryLoader
+    active: !(root.shell && root.shell.appLibrary)
+    source: Util.fileUrl((Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy") + "/shell/services/AppLibrary.qml")
+  }
 
   property var userShellConfig: ({})
   property var defaultShellConfig: ({})
