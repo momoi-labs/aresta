@@ -1,5 +1,6 @@
 mod auto;
 mod backend;
+mod check;
 mod keys;
 mod settings;
 mod shadow;

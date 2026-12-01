@@ -25,9 +25,13 @@ QtObject {
   readonly property color key: mix(0.16)
   readonly property color keyBorder: Qt.alpha(foreground, 0.16)
   readonly property color accentText: luminance(accent) > 0.3 ? "#111113" : "#ffffff"
+  readonly property bool dark: luminance(background) <= 0.5
   readonly property color knob: "#ffffff"
   readonly property color knobBorder: Qt.rgba(0, 0, 0, 0.15)
   readonly property color record: "#ff5f57"
+  readonly property color ok: dark ? "#30d158" : "#248a3d"
+  readonly property color warningBadge: dark ? "#e08600" : "#c97400"
+  readonly property color warningBadgeText: "#ffffff"
 
   readonly property FontMetrics fontProbe: FontMetrics {}
 

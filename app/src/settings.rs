@@ -12,6 +12,7 @@ pub enum Value {
     List(Vec<String>),
 }
 
+#[derive(Clone)]
 pub struct Entry {
     pub key: &'static str,
     pub value: Value,
@@ -271,12 +272,18 @@ pub const PAGES: &[Page] = &[
         ],
         plugin: None,
     },
+    Page {
+        id: "doctor",
+        keys: &[],
+        plugin: None,
+    },
 ];
 
 pub fn page(id: &str) -> Option<&'static Page> {
     PAGES.iter().find(|page| page.id == id)
 }
 
+#[derive(Clone)]
 pub struct Settings {
     path: PathBuf,
     entries: Vec<Entry>,

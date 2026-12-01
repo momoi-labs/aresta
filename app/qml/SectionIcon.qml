@@ -18,7 +18,8 @@ Rectangle {
     animations: { color: "#5e5ce6", stroke: "M10 4.2 A3.8 3.8 0 1 1 10 11.8 A3.8 3.8 0 1 1 10 4.2 Z M5.4 4.8 Q3.4 8 5.4 11.2 M2.9 5.6 Q1.7 8 2.9 10.4", fill: "" },
     keyboard: { color: "#8e8e93", stroke: "M3.8 4 H12.2 Q14.2 4 14.2 6 V10 Q14.2 12 12.2 12 H3.8 Q1.8 12 1.8 10 V6 Q1.8 4 3.8 4 Z M4.5 6.8 H4.6 M7 6.8 H7.1 M9.5 6.8 H9.6 M11.8 6.8 H11.9 M5 9.6 H11", fill: "" },
     search: { color: "#8e8e93", stroke: "M7 3 A4 4 0 1 1 7 11 A4 4 0 1 1 7 3 M9.9 9.9 L13 13", fill: "" },
-    windows: { color: "#0a7aff", stroke: "M4.6 10 H4 Q2.5 10 2.5 8.5 V4.5 Q2.5 3 4 3 H9.5 Q11 3 11 4.5 V5.2 M6.5 6.5 H12 Q13.5 6.5 13.5 8 V11.5 Q13.5 13 12 13 H6.5 Q5 13 5 11.5 V8 Q5 6.5 6.5 6.5 Z", fill: "M6.5 6.5 H12 Q13.5 6.5 13.5 8 V8.7 H5 V8 Q5 6.5 6.5 6.5 Z" }
+    windows: { color: "#0a7aff", stroke: "M4.6 10 H4 Q2.5 10 2.5 8.5 V4.5 Q2.5 3 4 3 H9.5 Q11 3 11 4.5 V5.2 M6.5 6.5 H12 Q13.5 6.5 13.5 8 V11.5 Q13.5 13 12 13 H6.5 Q5 13 5 11.5 V8 Q5 6.5 6.5 6.5 Z", fill: "M6.5 6.5 H12 Q13.5 6.5 13.5 8 V8.7 H5 V8 Q5 6.5 6.5 6.5 Z" },
+    doctor: { color: "#ff3b30", stroke: "M3.5 5 H12.5 Q14 5 14 6.5 V11.5 Q14 13 12.5 13 H3.5 Q2 13 2 11.5 V6.5 Q2 5 3.5 5 Z M6 5 V3.8 Q6 3 6.8 3 H9.2 Q10 3 10 3.8 V5", fill: "M7.3 6.6 H8.7 V8.3 H10.4 V9.7 H8.7 V11.4 H7.3 V9.7 H5.6 V8.3 H7.3 Z" }
   })
   readonly property var shape: shapes[kind] || shapes.windows
 

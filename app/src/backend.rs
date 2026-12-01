@@ -26,7 +26,10 @@ pub mod qobject {
         #[qproperty(QString, auto_error, cxx_name = "autoError")]
         #[qproperty(i32, wallpapers)]
         #[qproperty(i32, thumbnails)]
-        #[qproperty(QStringList, active_toggles, cxx_name = "activeToggles")]
+        #[qproperty(i32, check_revision, cxx_name = "checkRevision")]
+        #[qproperty(i32, issue_count, cxx_name = "issueCount")]
+        #[qproperty(bool, checking)]
+        #[qproperty(QString, checked_at, cxx_name = "checkedAt")]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -176,8 +179,40 @@ pub mod qobject {
         fn restore_defaults(self: Pin<&mut Self>, page: &QString);
 
         #[qinvokable]
-        #[cxx_name = "refreshToggles"]
-        fn refresh_toggles(self: Pin<&mut Self>);
+        #[cxx_name = "refreshCheck"]
+        fn refresh_check(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "checkAgain"]
+        fn check_again(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "pageWarning"]
+        fn page_warning(&self, page: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "doctorIssues"]
+        fn doctor_issues(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "passedChecks"]
+        fn passed_checks(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "doctorReport"]
+        fn doctor_report(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "revertedToggles"]
+        fn reverted_toggles(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "revertToggle"]
+        fn revert_toggle(self: Pin<&mut Self>, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "undoRevert"]
+        fn undo_revert(self: Pin<&mut Self>, name: &QString);
 
         #[qinvokable]
         #[cxx_name = "rowDisabled"]
@@ -190,6 +225,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "effectiveNumber"]
         fn effective_number(&self, key: &QString) -> f64;
+
+        #[qinvokable]
+        #[cxx_name = "effectiveText"]
+        fn effective_text(&self, key: &QString) -> QString;
     }
 
     impl cxx_qt::Initialize for Backend {}
@@ -197,15 +236,18 @@ pub mod qobject {
 }
 
 use crate::auto;
+use crate::check::{self, ScanResult};
 use crate::keys;
 use crate::settings::{self, Page, Settings, Value};
 use crate::theme;
 use crate::thumbnail;
-use crate::toggles;
+use crate::toggles::{self, RevertedToggle};
 use crate::wallpaper;
+use chrono::Local;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -214,6 +256,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant, SystemTime};
 
 const RELOAD_DELAY: Duration = Duration::from_millis(250);
+const CHECK_SPIN_MIN: Duration = Duration::from_millis(320);
 const FREEZE_LIMIT: Duration = Duration::from_millis(200);
 const FREEZE_PAINT: Duration = Duration::from_millis(34);
 static HOLDS: AtomicU64 = AtomicU64::new(0);
@@ -237,14 +280,20 @@ pub struct BackendRust {
     auto_error: QString,
     wallpapers: i32,
     thumbnails: i32,
-    active_toggles: QStringList,
+    check_revision: i32,
+    issue_count: i32,
+    checking: bool,
+    checked_at: QString,
     thumbnail_queue: thumbnail::Queue,
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
+    check_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
-    toggles: Vec<&'static str>,
+    scan: ScanResult,
+    checked_stamp: String,
+    reverted: Vec<RevertedToggle>,
     settings: Settings,
     settings_stamp: Option<SystemTime>,
     colors_stamp: Option<SystemTime>,
@@ -271,14 +320,20 @@ impl Default for BackendRust {
             auto_error: QString::default(),
             wallpapers: 0,
             thumbnails: 0,
-            active_toggles: QStringList::default(),
+            check_revision: 0,
+            issue_count: 0,
+            checking: false,
+            checked_at: QString::default(),
             thumbnail_queue: thumbnail::Queue::default(),
             modes: Vec::new(),
             theme_requests: Arc::default(),
+            check_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
-            toggles: Vec::new(),
+            scan: ScanResult::default(),
+            checked_stamp: String::new(),
+            reverted: Vec::new(),
             settings: Settings::load(),
             settings_stamp: modified(&Settings::path()),
             colors_stamp: None,
@@ -427,7 +482,7 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().refresh_wallpaper();
         self.as_mut().refresh_auto();
         self.as_mut().refresh_plugins();
-        self.as_mut().refresh_toggles();
+        self.as_mut().refresh_check();
     }
 }
 
@@ -645,10 +700,23 @@ impl qobject::Backend {
 
         if self.reload_at.is_some_and(|at| Instant::now() >= at) {
             self.as_mut().rust_mut().reload_at = None;
-            let result = spawn("hyprctl", &["reload"]);
-            if result.is_err() {
-                self.report(result);
-            }
+            let thread = self.qt_thread();
+            std::thread::spawn(move || {
+                let result = Command::new("hyprctl")
+                    .arg("reload")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|_| ())
+                    .map_err(|error| format!("hyprctl: {error}"));
+                let _ = thread.queue(move |mut backend| {
+                    if result.is_err() {
+                        backend.as_mut().report(result);
+                    }
+                    backend.refresh_check();
+                });
+            });
         }
     }
 
@@ -1074,23 +1142,183 @@ impl qobject::Backend {
         }
     }
 
-    pub fn refresh_toggles(mut self: Pin<&mut Self>) {
-        let found = toggles::active();
-        if self.toggles == found {
-            return;
+    fn bump_check(mut self: Pin<&mut Self>) {
+        let next = self.check_revision().wrapping_add(1);
+        self.as_mut().set_check_revision(next);
+    }
+
+    fn apply_scan(mut self: Pin<&mut Self>, result: ScanResult, force_bump: bool) {
+        let now = Local::now();
+        let time_label = QString::from(&now.format("%H:%M").to_string());
+        let stamp = now.format("%Y-%m-%d %H:%M").to_string();
+        let count = result.issue_count() as i32;
+        let changed = self.scan != result || *self.issue_count() != count;
+        self.as_mut().rust_mut().checked_stamp = stamp;
+        if *self.checked_at() != time_label {
+            self.as_mut().set_checked_at(time_label);
         }
-        let active: QStringList = found.iter().copied().map(QString::from).collect();
-        self.as_mut().rust_mut().toggles = found;
-        self.as_mut().set_active_toggles(active);
+        if changed {
+            self.as_mut().rust_mut().scan = result;
+            self.as_mut().set_issue_count(count);
+        }
+        if changed || force_bump {
+            self.bump_check();
+        }
+    }
+
+    fn start_scan(mut self: Pin<&mut Self>, show_spinner: bool, force_bump: bool) {
+        let needs_reload = self.as_mut().rust_mut().reload_at.take().is_some();
+        let settings = self.settings.clone();
+        let newest = theme::newest(&self.check_requests);
+        let thread = self.qt_thread();
+        if show_spinner {
+            self.as_mut().set_checking(true);
+        }
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            if needs_reload {
+                let _ = Command::new("hyprctl")
+                    .arg("reload")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            let result = check::scan(&settings);
+            if show_spinner && let Some(remaining) = CHECK_SPIN_MIN.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+            let _ = thread.queue(move |mut backend| {
+                if !newest() {
+                    return;
+                }
+                if *backend.checking() {
+                    backend.as_mut().set_checking(false);
+                }
+                backend.apply_scan(result, force_bump);
+            });
+        });
+    }
+
+    fn refresh_check_sync(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().reload_at.take().is_some() {
+            let _ = Command::new("hyprctl")
+                .arg("reload")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = theme::newest(&self.check_requests);
+        if *self.checking() {
+            self.as_mut().set_checking(false);
+        }
+        let result = check::scan(&self.settings);
+        self.apply_scan(result, true);
+    }
+
+    pub fn refresh_check(self: Pin<&mut Self>) {
+        self.start_scan(false, false);
+    }
+
+    pub fn check_again(self: Pin<&mut Self>) {
+        self.start_scan(true, true);
+    }
+
+    pub fn page_warning(&self, page: &QString) -> QString {
+        QString::from(&self.scan.page_warning(&page.to_string()))
+    }
+
+    pub fn doctor_issues(&self) -> QString {
+        QString::from(&self.scan.issues_json())
+    }
+
+    pub fn passed_checks(&self) -> QString {
+        QString::from(&self.scan.passed_json())
+    }
+
+    pub fn doctor_report(&self) -> QString {
+        let checked_at = if self.checked_stamp.is_empty() {
+            Local::now().format("%Y-%m-%d %H:%M").to_string()
+        } else {
+            self.checked_stamp.clone()
+        };
+        let hypr_version = check::hyprland_version();
+        let report = self.scan.report(
+            env!("CARGO_PKG_VERSION"),
+            &hypr_version,
+            &checked_at,
+            &theme::home(),
+        );
+        QString::from(&report)
+    }
+
+    pub fn reverted_toggles(&self) -> QString {
+        let home = theme::home();
+        let rows: Vec<serde_json::Value> = self
+            .reverted
+            .iter()
+            .map(|entry| {
+                json!({
+                    "toggle": entry.toggle,
+                    "label": toggles::label(entry.toggle),
+                    "backupPath": check::short_path(&entry.backup_path, &home),
+                })
+            })
+            .collect();
+        QString::from(&serde_json::Value::Array(rows).to_string())
+    }
+
+    pub fn revert_toggle(mut self: Pin<&mut Self>, name: &QString) {
+        let toggle = name.to_string();
+        match toggles::revert_toggle(&toggle) {
+            Ok(entries) => {
+                let reverted = &mut self.as_mut().rust_mut().reverted;
+                for entry in entries {
+                    reverted.retain(|existing| existing.toggle != entry.toggle);
+                    reverted.push(entry);
+                }
+                self.as_mut().report(Ok(()));
+            }
+            Err(message) => {
+                self.as_mut().report(Err(message));
+            }
+        }
+        self.as_mut().refresh_check_sync();
+    }
+
+    pub fn undo_revert(mut self: Pin<&mut Self>, name: &QString) {
+        let toggle = name.to_string();
+        let backup = self
+            .reverted
+            .iter()
+            .find(|entry| entry.toggle == toggle)
+            .map(|entry| entry.backup_path.clone());
+        let Some(backup_path) = backup else {
+            return;
+        };
+        match toggles::undo_toggle(&toggle, &backup_path) {
+            Ok(()) => {
+                self.as_mut()
+                    .rust_mut()
+                    .reverted
+                    .retain(|entry| entry.toggle != toggle);
+                self.as_mut().report(Ok(()));
+            }
+            Err(message) => {
+                self.as_mut().report(Err(message));
+            }
+        }
+        self.as_mut().refresh_check_sync();
     }
 
     pub fn row_disabled(&self, key: &QString) -> bool {
-        toggles::row_disabled(&self.toggles, &key.to_string())
+        self.scan.row_disabled(&key.to_string())
     }
 
     pub fn effective_flag(&self, key: &QString) -> bool {
         let key = key.to_string();
-        if let Some(value) = toggles::effective_flag(&self.toggles, &key) {
+        if let Some(value) = self.scan.effective_flag(&key) {
             return value;
         }
         matches!(self.settings.get(&key), Some(Value::Flag(true)))
@@ -1098,12 +1326,23 @@ impl qobject::Backend {
 
     pub fn effective_number(&self, key: &QString) -> f64 {
         let key = key.to_string();
-        if let Some(value) = toggles::effective_number(&self.toggles, &key) {
+        if let Some(value) = self.scan.effective_number(&key, &self.settings) {
             return value;
         }
         match self.settings.get(&key) {
             Some(Value::Number(number)) => *number,
             _ => 0.0,
+        }
+    }
+
+    pub fn effective_text(&self, key: &QString) -> QString {
+        let key = key.to_string();
+        if let Some(value) = self.scan.effective_text(&key) {
+            return QString::from(&value);
+        }
+        match self.settings.get(&key) {
+            Some(Value::Text(text)) => QString::from(text),
+            _ => QString::default(),
         }
     }
 }

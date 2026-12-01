@@ -20,18 +20,18 @@ Item {
   readonly property string align: backend.revision >= 0 ? backend.text("title_align") : "center"
   readonly property bool buttonsRight: backend.revision >= 0 && backend.text("traffic_lights_position") === "right"
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
-  readonly property var activeToggles: backend.activeToggles
-  readonly property bool cornersBlocked: activeToggles.length > 0 && backend.rowDisabled("corners_enabled")
-  readonly property bool borderBlocked: activeToggles.length > 0 && backend.rowDisabled("border_enabled")
-  readonly property bool shadowBlocked: activeToggles.length > 0 && backend.rowDisabled("shadow_enabled")
+  readonly property int checkRevision: backend.checkRevision
+  readonly property bool cornersBlocked: checkRevision >= 0 && backend.rowDisabled("corners_enabled")
+  readonly property bool borderBlocked: checkRevision >= 0 && backend.rowDisabled("border_enabled")
+  readonly property bool shadowBlocked: checkRevision >= 0 && backend.rowDisabled("shadow_enabled")
   readonly property bool styled: backend.revision >= 0 && backend.flag("windows_enabled")
-  readonly property bool rounded: (styled || cornersBlocked) && activeToggles.length >= 0 && backend.effectiveFlag("corners_enabled")
-  readonly property real roundingPower: rounded && activeToggles.length >= 0 ? Math.max(1, Math.min(10, backend.effectiveNumber("window_rounding_power"))) : 2
-  readonly property real radius: rounded && activeToggles.length >= 0 ? Math.min(20, Math.round(backend.effectiveNumber("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
+  readonly property bool rounded: (styled || cornersBlocked) && checkRevision >= 0 && backend.effectiveFlag("corners_enabled")
+  readonly property real roundingPower: rounded && checkRevision >= 0 ? Math.max(1, Math.min(10, backend.effectiveNumber("window_rounding_power"))) : 2
+  readonly property real radius: rounded && checkRevision >= 0 ? Math.min(20, Math.round(backend.effectiveNumber("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
   readonly property real outerRadius: styled || cornersBlocked ? radius + borderSize : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
-  readonly property bool neutralBorder: styled && activeToggles.length >= 0 && backend.effectiveFlag("border_enabled")
+  readonly property bool neutralBorder: styled && checkRevision >= 0 && backend.effectiveFlag("border_enabled")
   readonly property real borderSize: borderBlocked || neutralBorder ? Math.floor(backend.effectiveNumber("border_size")) : 2
   readonly property real barHeight: 30
   readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
@@ -46,10 +46,10 @@ Item {
   readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
   readonly property bool dark: themeName === backend.themeName ? backend.appearanceDark : backend.themeDark(themeName)
-  readonly property bool shadows: backend.revision >= 0 && !shadowBlocked && (!styled || backend.effectiveFlag("shadow_enabled"))
-  readonly property real shadowSize: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
+  readonly property bool shadows: backend.revision >= 0 && checkRevision >= 0 && !shadowBlocked && (!styled || backend.effectiveFlag("shadow_enabled"))
+  readonly property real shadowSize: backend.revision >= 0 && checkRevision >= 0 ? Math.min(Math.floor(backend.effectiveNumber("shadow_range")), 60) : 45
   readonly property real shadowReach: styled ? Math.floor(shadowSize * 4 / 3 + 0.5) : 16
-  readonly property real shadowOffset: !styled ? 0 : backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 18
+  readonly property real shadowOffset: !styled ? 0 : backend.revision >= 0 && checkRevision >= 0 ? Math.floor(backend.effectiveNumber("shadow_offset")) : 18
   readonly property real shadowRadius: radius > 0
     ? Math.floor(radius + borderSize - borderSize * (Math.SQRT2 - 1) * Math.max(2 - roundingPower, 0)) : 0
   readonly property var themeColors: {
@@ -68,9 +68,9 @@ Item {
   readonly property color edgeColor: backend.revision < 0 || !neutralBorder
     ? (focused ? themeColors.hyprland_active_border || themeColors.accent || ui.foreground
       : themeColors.hyprland_inactive_border || "#aa595959")
-    : Qt.rgba(0, 0, 0, backend.number(dark ? "border_dark_opacity" : "border_light_opacity") / 100)
-  readonly property real shadowStrength: !styled ? 0x35 / 255 : Math.floor(Math.max(0, Math.min(100, backend.revision >= 0
-    ? backend.number(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13)) * 255 / 100 + 0.5) / 255
+    : Qt.rgba(0, 0, 0, (checkRevision >= 0 ? backend.effectiveNumber(dark ? "border_dark_opacity" : "border_light_opacity") : backend.number(dark ? "border_dark_opacity" : "border_light_opacity")) / 100)
+  readonly property real shadowStrength: !styled ? 0x35 / 255 : Math.floor(Math.max(0, Math.min(100, backend.revision >= 0 && checkRevision >= 0
+    ? backend.effectiveNumber(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") : focused ? 20 : 13)) * 255 / 100 + 0.5) / 255
   readonly property var lights: [
     { icon: "×", color: "#ff5f57" },
     { icon: "−", color: "#febc2e" },

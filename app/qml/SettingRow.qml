@@ -13,7 +13,7 @@ Item {
   property bool blocked: false
 
   readonly property int revision: backend.revision
-  readonly property var activeToggles: backend.activeToggles
+  readonly property int checkRevision: backend.checkRevision
   readonly property bool recording: setting.type === "shortcut" && backend.recording === setting.key
   readonly property bool missing: setting.type === "plugin" && !backend.pluginInstalled(setting.plugin)
   readonly property bool auto: revision >= 0 && setting.type === "appearance" && backend.flag("appearance_auto")
@@ -37,7 +37,7 @@ Item {
     return setting.hint || ""
   }
 
-  readonly property bool toggleBlocked: !!setting.key && activeToggles.length > 0 && backend.rowDisabled(setting.key)
+  readonly property bool toggleBlocked: !!setting.key && checkRevision >= 0 && backend.rowDisabled(setting.key)
   readonly property bool available: !blocked && !toggleBlocked && !setting.locked && (!setting.requires || (revision >= 0
     && (setting.requires.plugin ? backend.pluginEnabled(setting.requires.plugin) : backend.flag(setting.requires))))
 
@@ -109,7 +109,7 @@ Item {
     id: toggleControl
     MacToggle {
       ui: row.ui
-      checked: row.revision >= 0 && row.activeToggles.length >= 0 && row.backend.effectiveFlag(row.setting.key)
+      checked: row.revision >= 0 && row.checkRevision >= 0 && row.backend.effectiveFlag(row.setting.key)
       onToggled: value => row.backend.setFlag(row.setting.key, value)
     }
   }
@@ -133,7 +133,7 @@ Item {
       to: row.setting.max
       stepSize: row.setting.step || 1
       unit: row.setting.unit || ""
-      value: row.revision >= 0 && row.activeToggles.length >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
+      value: row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
       onMoved: value => row.backend.setNumber(row.setting.key, value)
     }
   }
@@ -146,7 +146,7 @@ Item {
       to: row.setting.max
       stepSize: row.setting.step || 1
       unit: row.setting.unit || ""
-      value: row.revision >= 0 && row.activeToggles.length >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
+      value: row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
       onMoved: value => row.backend.setNumber(row.setting.key, value)
     }
   }
@@ -155,7 +155,7 @@ Item {
     id: selectControl
     MacSelect {
       ui: row.ui
-      readonly property string stored: row.revision >= 0 ? row.backend.text(row.setting.key) : ""
+      readonly property string stored: row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveText(row.setting.key) : ""
       options: row.setting.options
       value: row.setting.otherwise && !options.some(option => option.value === stored) ? row.setting.otherwise : stored
       onPicked: value => row.backend.setText(row.setting.key, value)
@@ -254,7 +254,7 @@ Item {
     id: segmentControl
     MacSegmented {
       ui: row.ui
-      readonly property string stored: row.revision >= 0 ? row.backend.text(row.setting.key) : ""
+      readonly property string stored: row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveText(row.setting.key) : ""
       options: row.setting.options
       value: row.setting.otherwise && !options.some(option => option.value === stored) ? row.setting.otherwise : stored
       onPicked: value => row.backend.setText(row.setting.key, value)
