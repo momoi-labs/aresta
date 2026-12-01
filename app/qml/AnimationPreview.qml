@@ -10,7 +10,9 @@ Item {
   required property Theme ui
   required property App.Backend backend
 
-  readonly property bool active: backend.revision >= 0 && backend.flag("transitions_enabled")
+  readonly property var activeToggles: backend.activeToggles
+  readonly property bool blocked: activeToggles.length > 0 && backend.rowDisabled("transitions_enabled")
+  readonly property bool active: backend.revision >= 0 && !blocked && backend.effectiveFlag("transitions_enabled")
   readonly property string style: {
     var stored = backend.revision >= 0 ? backend.text("transitions_style") : ""
     return stored === "wipe" || stored === "katana" ? stored : "crossfade"
@@ -221,7 +223,8 @@ Item {
       anchors.rightMargin: 12
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
-      text: !root.active ? qsTr("Turn on Aresta transitions to preview them")
+      text: root.blocked ? qsTr("Transitions are off while No animations is active")
+        : !root.active ? qsTr("Turn on Aresta transitions to preview them")
         : root.dark ? qsTr("Next: Dark to Light") : qsTr("Next: Light to Dark")
       color: root.ui.textSecondary
       font.family: root.ui.fontFamily

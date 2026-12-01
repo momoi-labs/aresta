@@ -20,15 +20,19 @@ Item {
   readonly property string align: backend.revision >= 0 ? backend.text("title_align") : "center"
   readonly property bool buttonsRight: backend.revision >= 0 && backend.text("traffic_lights_position") === "right"
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
+  readonly property var activeToggles: backend.activeToggles
+  readonly property bool cornersBlocked: activeToggles.length > 0 && backend.rowDisabled("corners_enabled")
+  readonly property bool borderBlocked: activeToggles.length > 0 && backend.rowDisabled("border_enabled")
+  readonly property bool shadowBlocked: activeToggles.length > 0 && backend.rowDisabled("shadow_enabled")
   readonly property bool styled: backend.revision >= 0 && backend.flag("windows_enabled")
-  readonly property bool rounded: styled && backend.flag("corners_enabled")
-  readonly property real roundingPower: rounded ? Math.max(1, Math.min(10, backend.number("window_rounding_power"))) : 2
-  readonly property real radius: rounded ? Math.min(20, Math.round(backend.number("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
-  readonly property real outerRadius: styled ? radius + borderSize : 0
+  readonly property bool rounded: (styled || cornersBlocked) && activeToggles.length >= 0 && backend.effectiveFlag("corners_enabled")
+  readonly property real roundingPower: rounded && activeToggles.length >= 0 ? Math.max(1, Math.min(10, backend.effectiveNumber("window_rounding_power"))) : 2
+  readonly property real radius: rounded && activeToggles.length >= 0 ? Math.min(20, Math.round(backend.effectiveNumber("window_rounding") * 2 / roundingPower)) * roundingPower / 2 : 0
+  readonly property real outerRadius: styled || cornersBlocked ? radius + borderSize : 0
   readonly property real barRadius: Math.max(0, Math.floor(radius - 2))
   readonly property real bodyRadius: Math.max(0, Math.floor(radius) - 1)
-  readonly property bool neutralBorder: styled && backend.flag("border_enabled")
-  readonly property real borderSize: neutralBorder ? Math.floor(backend.number("border_size")) : 2
+  readonly property bool neutralBorder: styled && activeToggles.length >= 0 && backend.effectiveFlag("border_enabled")
+  readonly property real borderSize: borderBlocked || neutralBorder ? Math.floor(backend.effectiveNumber("border_size")) : 2
   readonly property real barHeight: 30
   readonly property real lightInset: Math.round((barHeight - lightSize) / 2)
   readonly property real sideInset: {
@@ -42,7 +46,7 @@ Item {
   readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
   readonly property real omarchyWidth: 3 * 20 + 2 * 8
   readonly property bool dark: themeName === backend.themeName ? backend.appearanceDark : backend.themeDark(themeName)
-  readonly property bool shadows: backend.revision >= 0 && (!styled || backend.flag("shadow_enabled"))
+  readonly property bool shadows: backend.revision >= 0 && !shadowBlocked && (!styled || backend.effectiveFlag("shadow_enabled"))
   readonly property real shadowSize: backend.revision >= 0 ? Math.min(Math.floor(backend.number("shadow_range")), 60) : 45
   readonly property real shadowReach: styled ? Math.floor(shadowSize * 4 / 3 + 0.5) : 16
   readonly property real shadowOffset: !styled ? 0 : backend.revision >= 0 ? Math.floor(backend.number("shadow_offset")) : 18
