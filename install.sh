@@ -337,7 +337,7 @@ sleep 1
 errors="$(hyprctl configerrors)"
 [[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors" "$errors"
 
-if [[ -f $WINDOWS_PLUGIN ]] && ! hyprctl plugin list | grep -q '^Plugin aresta-windows '; then
+if [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl plugin list)"; then
   reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
   [[ $reply == ok ]] ||
     warn "Hyprland did not load aresta-windows.so: $reply"
@@ -429,27 +429,27 @@ if [[ $PLUGINS_CHANGED == true ]]; then
   omarchy-shell shell rescanPlugins >/dev/null
 fi
 
-if ! omarchy-plugin-list | grep -qE "^$MENU_ID +enabled "; then
+if ! grep -qE "^$MENU_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-enable "$MENU_ID" >/dev/null
 fi
 
-if ! omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
+if ! grep -qE "^$SWITCHER_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-enable "$SWITCHER_ID" >/dev/null
 fi
 
-if ! omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
+if ! grep -qE "^$ANIMATIONS_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-enable "$ANIMATIONS_ID" >/dev/null
 fi
 
-if ! omarchy-plugin-list | grep -qE "^$CONTROL_CENTER_ID +enabled "; then
+if ! grep -qE "^$CONTROL_CENTER_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-enable "$CONTROL_CENTER_ID" >/dev/null
 fi
 
-if omarchy-plugin-list | grep -qE "^$OLD_DOCK_ID +enabled "; then
+if grep -qE "^$OLD_DOCK_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-disable "$OLD_DOCK_ID" >/dev/null
 fi
 
-if ! omarchy-plugin-list | grep -qE "^$DOCK_ID +enabled "; then
+if ! grep -qE "^$DOCK_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   omarchy-plugin-enable "$DOCK_ID" >/dev/null
 fi
 

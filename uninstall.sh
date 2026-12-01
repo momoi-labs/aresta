@@ -66,31 +66,31 @@ unlink_plugin() {
   fi
 }
 
-if omarchy-plugin-list | grep -qE "^$MENU_ID +enabled "; then
+if grep -qE "^$MENU_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   say "Disabling Aresta Search"
   omarchy-plugin-disable "$MENU_ID" >/dev/null
 fi
 unlink_plugin "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
 
-if omarchy-plugin-list | grep -qE "^$CONTROL_CENTER_ID +enabled "; then
+if grep -qE "^$CONTROL_CENTER_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   say "Disabling the Control Center"
   omarchy-plugin-disable "$CONTROL_CENTER_ID" >/dev/null
 fi
 unlink_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
 
-if omarchy-plugin-list | grep -qE "^$DOCK_ID +enabled "; then
+if grep -qE "^$DOCK_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   say "Disabling the dock"
   omarchy-plugin-disable "$DOCK_ID" >/dev/null
 fi
 unlink_plugin "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
 
-if omarchy-plugin-list | grep -qE "^$ANIMATIONS_ID +enabled "; then
+if grep -qE "^$ANIMATIONS_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   say "Disabling the animations"
   omarchy-plugin-disable "$ANIMATIONS_ID" >/dev/null
 fi
 unlink_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
 
-if omarchy-plugin-list | grep -qE "^$SWITCHER_ID +enabled "; then
+if grep -qE "^$SWITCHER_ID +enabled " <<<"$(omarchy-plugin-list)"; then
   say "Disabling the app switcher"
   omarchy-plugin-disable "$SWITCHER_ID" >/dev/null
 fi
