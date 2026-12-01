@@ -81,22 +81,30 @@ Usage: ./install.sh [OPTIONS]
 Install Aresta shell plugins, Hyprland rules, themes, and optionally Aresta Settings.
 
 Options:
-  --without-settings  Skip building and installing Aresta Settings, its desktop
-                      entry, icon, and Auto appearance timer.
-  -v, --verbose       Stream full build and shell output instead of logging it.
-  -h, --help          Show this help message and exit.
+  --without-settings   Skip installing Aresta Settings, its desktop entry,
+                       icon, and Auto appearance timer.
+  --build-from-source  Build Aresta Settings from source instead of downloading
+                       the prebuilt release binary.
+  -v, --verbose        Stream full build and shell output instead of logging it.
+  -h, --help           Show this help message and exit.
 
-If cargo is not found on PATH, install.sh uses mise with mise.toml when available,
-or skips Aresta Settings if neither cargo nor mise is available.
+On x86_64, install.sh downloads the prebuilt Aresta Settings binary for the
+repo's version and verifies its SHA-256 checksum, falling back to building
+from source (with cargo, or mise using mise.toml) if the download fails.
+If neither cargo nor mise is available, Aresta Settings is skipped.
 EOF
 }
 
 WITHOUT_SETTINGS=false
+BUILD_FROM_SOURCE=false
 VERBOSE=false
 while (( $# > 0 )); do
   case "$1" in
     --without-settings)
       WITHOUT_SETTINGS=true
+      ;;
+    --build-from-source)
+      BUILD_FROM_SOURCE=true
       ;;
     -v | --verbose)
       VERBOSE=true
@@ -111,6 +119,14 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+SETTINGS_TMP=""
+cleanup() {
+  if [[ -n $SETTINGS_TMP ]]; then
+    rm -rf "$SETTINGS_TMP"
+  fi
+}
+trap cleanup EXIT
 
 USE_SPINNER=false
 if [[ $USE_COLOR == true && $VERBOSE == false && -t 2 ]] && command -v gum >/dev/null; then
@@ -275,42 +291,101 @@ else
 fi
 
 INSTALL_SETTINGS=false
-CARGO_PATH="$(command -v cargo || true)"
-HAS_MISE=false
-command -v mise >/dev/null && HAS_MISE=true
+SETTINGS_BIN=""
 if [[ $WITHOUT_SETTINGS == true ]]; then
   skip "aresta-settings (--without-settings)"
   hint "all 6 plugins and ~/.config/aresta/settings.toml work without it"
-elif [[ -n $CARGO_PATH && ( $CARGO_PATH != */mise/shims/* || $HAS_MISE == false ) ]]; then
-  if run_step "Building" "aresta-settings" \
-    cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"; then
-    INSTALL_SETTINGS=true
-  else
-    warn "aresta-settings failed to build; continuing without it"
-    show_log_tail "$INSTALL_LOG" 15
-    if [[ $VERBOSE == false ]]; then
-      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
-    else
-      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
-    fi
-  fi
-elif [[ $HAS_MISE == true ]]; then
-  if run_step "Building" "aresta-settings (via mise · rust stable)" \
-    bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec -- cargo build --release --locked --manifest-path "$1/app/Cargo.toml"' \
-    _ "$REPO"; then
-    INSTALL_SETTINGS=true
-  else
-    warn "aresta-settings failed to build via mise; continuing without it"
-    show_log_tail "$INSTALL_LOG" 15
-    if [[ $VERBOSE == false ]]; then
-      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
-    else
-      err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
-    fi
-  fi
 else
-  skip "aresta-settings (cargo and mise not found on PATH)"
-  hint "all 6 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
+  if [[ $BUILD_FROM_SOURCE == false && $(uname -m) == x86_64 ]]; then
+    APP_VERSION="$(jq -r '.version // empty' "$REPO/package.json" 2>/dev/null || true)"
+    if [[ -z $APP_VERSION ]]; then
+      warn "could not read version from package.json; falling back to source build"
+    else
+      SETTINGS_TMP="$(mktemp -d)"
+      APP_PKG="aresta-settings-v${APP_VERSION}-linux-x86_64"
+      if run_step "Downloading" "aresta-settings v$APP_VERSION" \
+        bash -c '
+          set -euo pipefail
+          version=$1 dest=$2
+          pkg="aresta-settings-v${version}-linux-x86_64"
+          archive="${pkg}.tar.gz"
+          base="https://github.com/momoi-labs/omarchy-aresta/releases/download/v${version}"
+          curl -fsSL --proto "=https" --connect-timeout 15 -o "$dest/SHA256SUMS" "$base/SHA256SUMS"
+          re="^[0-9a-fA-F]{64} [ *](.+)$"
+          checksum_line=""
+          while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line =~ $re && ${BASH_REMATCH[1]} == "$archive" ]]; then
+              checksum_line="$line"
+              break
+            fi
+          done <"$dest/SHA256SUMS"
+          if [[ -z $checksum_line ]]; then
+            printf "checksum for %s not found in SHA256SUMS\n" "$archive" >&2
+            exit 1
+          fi
+          curl -fsSL --proto "=https" --connect-timeout 15 -o "$dest/$archive" "$base/$archive"
+          (cd "$dest" && sha256sum -c - <<<"$checksum_line")
+          tar -xzf "$dest/$archive" -C "$dest"
+          bin="$dest/$pkg/aresta-settings"
+          if [[ ! -f $bin || -L $bin || ! -x $bin ]]; then
+            printf "expected executable %s not found in archive\n" "$pkg/aresta-settings" >&2
+            exit 1
+          fi
+          if ! ldd_out="$(LC_ALL=C ldd "$bin" 2>&1)"; then
+            printf "%s\n" "$ldd_out" >&2
+            exit 1
+          fi
+          if grep -q "not found" <<<"$ldd_out"; then
+            printf "%s\n" "$ldd_out" >&2
+            exit 1
+          fi
+        ' _ "$APP_VERSION" "$SETTINGS_TMP"; then
+        SETTINGS_BIN="$SETTINGS_TMP/$APP_PKG/aresta-settings"
+        INSTALL_SETTINGS=true
+      else
+        warn "aresta-settings v$APP_VERSION download failed; falling back to source build"
+      fi
+    fi
+  fi
+
+  if [[ $INSTALL_SETTINGS == false ]]; then
+    CARGO_PATH="$(command -v cargo || true)"
+    HAS_MISE=false
+    command -v mise >/dev/null && HAS_MISE=true
+    if [[ -n $CARGO_PATH && ( $CARGO_PATH != */mise/shims/* || $HAS_MISE == false ) ]]; then
+      if run_step "Building" "aresta-settings" \
+        cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"; then
+        SETTINGS_BIN="$REPO/app/target/release/aresta-settings"
+        INSTALL_SETTINGS=true
+      else
+        warn "aresta-settings failed to build; continuing without it"
+        show_log_tail "$INSTALL_LOG" 15
+        if [[ $VERBOSE == false ]]; then
+          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+        else
+          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+        fi
+      fi
+    elif [[ $HAS_MISE == true ]]; then
+      if run_step "Building" "aresta-settings (via mise · rust stable)" \
+        bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec -- cargo build --release --locked --manifest-path "$1/app/Cargo.toml"' \
+        _ "$REPO"; then
+        SETTINGS_BIN="$REPO/app/target/release/aresta-settings"
+        INSTALL_SETTINGS=true
+      else
+        warn "aresta-settings failed to build via mise; continuing without it"
+        show_log_tail "$INSTALL_LOG" 15
+        if [[ $VERBOSE == false ]]; then
+          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+        else
+          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+        fi
+      fi
+    else
+      skip "aresta-settings (cargo and mise not found on PATH)"
+      hint "all 6 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
+    fi
+  fi
 fi
 
 if [[ $WINDOWS_BUILT == true ]]; then
@@ -344,7 +419,7 @@ if [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl
 fi
 
 if [[ $INSTALL_SETTINGS == true ]]; then
-  install -Dm755 "$REPO/app/target/release/aresta-settings" "$APP_BIN"
+  install -Dm755 "$SETTINGS_BIN" "$APP_BIN"
   install -Dm644 "$REPO/assets/brand/icon.svg" "$APP_ICON"
   if command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t -f "$ICON_THEME" || true

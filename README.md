@@ -247,9 +247,13 @@ cd omarchy-aresta
 ./install.sh
 ```
 
-Pass `--without-settings` to skip building and installing Aresta Settings (and
-its desktop entry, icon and Auto appearance timer). If `cargo` is not on
-`PATH`, `./install.sh` skips Aresta Settings automatically; all six plugins,
+On x86_64, `./install.sh` downloads the prebuilt Aresta Settings binary from the
+GitHub release and verifies its `SHA256SUMS` checksum, falling back to building
+from source (with `cargo` or `mise`) if the download fails or on other
+architectures. Pass `--build-from-source` to skip the download and compile from
+source, or `--without-settings` to skip Aresta Settings (and its desktop entry,
+icon and Auto appearance timer). If neither the download nor `cargo`/`mise` is
+available, `./install.sh` skips Aresta Settings automatically; all six plugins,
 Hyprland rules, themes and `~/.config/aresta/settings.toml` defaults work
 without it.
 
@@ -283,8 +287,10 @@ What `./install.sh` does:
   and Aresta keeps working, with round corners under the title bar and an even
   shadow. Run `./install.sh` again after a Hyprland update, because the plugin
   only loads in the Hyprland version it was built for.
-- Unless `--without-settings` is passed or `cargo` is missing, builds Aresta
-  Settings with `cargo` and installs `~/.local/bin/aresta-settings`, its
+- Unless `--without-settings` is passed, downloads the prebuilt Aresta Settings
+  binary on x86_64 (or builds it from source with `cargo` or `mise` when
+  `--build-from-source` is passed, on other architectures, or if the download
+  fails) and installs `~/.local/bin/aresta-settings`, its
   launcher entry in `~/.local/share/applications`, its icon in
   `~/.local/share/icons/hicolor/scalable/apps`, and the `aresta-auto` systemd
   user timer (`aresta-settings --auto` every minute for Auto appearance). Auto

@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   chmodSync,
   cpSync,
@@ -8,6 +9,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -20,6 +22,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const sourceRepo = fileURLToPath(new URL("..", import.meta.url))
+const packageVersion = JSON.parse(readFileSync(join(sourceRepo, "package.json"), "utf8")).version
 
 const pluginMap = [
   ["dev.momoi-labs.aresta", "bar", ""],
@@ -40,16 +43,21 @@ const systemTools = [
   "dirname",
   "env",
   "grep",
+  "gzip",
   "install",
   "jq",
   "ln",
   "mkdir",
+  "mktemp",
   "mv",
   "readlink",
   "rm",
   "rmdir",
   "sed",
+  "sha256sum",
+  "tar",
   "tr",
+  "uname",
 ]
 
 function writeExecutable(path, content) {
@@ -63,11 +71,20 @@ function resolveTool(name) {
   return result.stdout.trim()
 }
 
-function createFixture({ withCargo = true, withMise = false, withQsb = true, withGum = false, cargoFails = false } = {}) {
+function createFixture({
+  withCargo = true,
+  withMise = false,
+  withQsb = true,
+  withGum = false,
+  cargoFails = false,
+  withRelease = false,
+  arch = null,
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), "aresta-install-"))
   const repo = join(root, "repo")
   const home = join(root, "home")
   const backup = join(root, "backup")
+  const tmp = join(root, "tmp")
   const bin = join(root, "bin")
   const sysbin = join(root, "sysbin")
   const log = join(root, "calls.log")
@@ -77,6 +94,7 @@ function createFixture({ withCargo = true, withMise = false, withQsb = true, wit
   mkdirSync(join(home, ".config/hypr"), { recursive: true })
   mkdirSync(join(home, ".config/omarchy"), { recursive: true })
   mkdirSync(backup, { recursive: true })
+  mkdirSync(tmp, { recursive: true })
   mkdirSync(bin, { recursive: true })
   mkdirSync(sysbin, { recursive: true })
   writeFileSync(enabledFile, "")
@@ -84,6 +102,7 @@ function createFixture({ withCargo = true, withMise = false, withQsb = true, wit
   for (const rel of [
     "install.sh",
     "uninstall.sh",
+    "package.json",
     "mise.toml",
     "scripts/build-shaders.sh",
     "hypr/aresta.lua",
@@ -270,10 +289,97 @@ echo "gtk-update-icon-cache $*" >>"${log}"
 `,
   )
 
+  if (arch) {
+    writeExecutable(
+      join(bin, "uname"),
+      `#!/bin/bash
+if [[ \${1:-} == -m ]]; then
+  echo "${arch}"
+  exit 0
+fi
+exec "${resolveTool("uname")}" "$@"
+`,
+    )
+  }
+
+  let releaseBinary = null
+  if (withRelease) {
+    const releaseOpts = typeof withRelease === "object" ? withRelease : {}
+    const releaseDir = join(root, "release")
+    const stageDir = join(root, "stage")
+    const pkg = `aresta-settings-v${packageVersion}-linux-x86_64`
+    const archive = `${pkg}.tar.gz`
+    const pkgDir = join(stageDir, pkg)
+    mkdirSync(releaseDir, { recursive: true })
+    mkdirSync(pkgDir, { recursive: true })
+    releaseBinary = releaseOpts.binaryContent ?? "#!/bin/bash\necho prebuilt-aresta-settings\n"
+    writeExecutable(join(pkgDir, "aresta-settings"), releaseBinary)
+    writeFileSync(join(pkgDir, "LICENSE"), "MIT\n")
+    const tarRun = spawnSync("tar", ["-C", stageDir, "-czf", join(releaseDir, archive), pkg], { encoding: "utf8" })
+    if (tarRun.status !== 0) throw new Error(`tar failed: ${tarRun.stderr}`)
+    const archiveHash = releaseOpts.badChecksum
+      ? "0".repeat(64)
+      : createHash("sha256").update(readFileSync(join(releaseDir, archive))).digest("hex")
+    writeFileSync(join(releaseDir, "SHA256SUMS"), `${archiveHash}  ${archive}\n`)
+    const expectedBase = `https://github.com/momoi-labs/omarchy-aresta/releases/download/v${packageVersion}/`
+
+    writeExecutable(
+      join(bin, "curl"),
+      `#!/bin/bash
+echo "curl $*" >>"${log}"
+out=""
+url=""
+while (( $# > 0 )); do
+  case "$1" in
+    -o)
+      out="$2"
+      shift 2
+      ;;
+    --proto | --connect-timeout | --max-time)
+      shift 2
+      ;;
+    -*)
+      shift
+      ;;
+    *)
+      url="$1"
+      shift
+      ;;
+  esac
+done
+prefix="${expectedBase}"
+if [[ $url != "$prefix"* ]]; then
+  echo "unexpected url: $url" >&2
+  exit 22
+fi
+asset="\${url#"$prefix"}"
+src="${releaseDir}/$asset"
+if [[ ! -f $src ]]; then
+  echo "missing asset: $asset" >&2
+  exit 22
+fi
+cp "$src" "$out"
+`,
+    )
+
+    writeExecutable(
+      join(bin, "ldd"),
+      `#!/bin/bash
+echo "ldd $*" >>"${log}"
+if [[ ${releaseOpts.lddMissing ? "true" : "false"} == true ]]; then
+  echo "	libQt6Core.so.6 => not found"
+  exit 0
+fi
+echo "	libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x00007f0000000000)"
+`,
+    )
+  }
+
   const env = {
     HOME: home,
     PATH: `${bin}:${sysbin}`,
     ARESTA_BACKUP_DIR: backup,
+    TMPDIR: tmp,
     TERM: "dumb",
   }
 
@@ -287,7 +393,21 @@ echo "gtk-update-icon-cache $*" >>"${log}"
   const clearCalls = () => writeFileSync(log, "")
   const cleanup = () => rmSync(root, { recursive: true, force: true })
 
-  return { root, repo: realpathSync(repo), home, backup, env, enabledFile, initialHypr, initialShell, calls, clearCalls, cleanup }
+  return {
+    root,
+    repo: realpathSync(repo),
+    home,
+    backup,
+    tmp,
+    env,
+    enabledFile,
+    initialHypr,
+    initialShell,
+    releaseBinary,
+    calls,
+    clearCalls,
+    cleanup,
+  }
 }
 
 test("install.sh --help prints options and exits 0 without hyprland.lua", () => {
@@ -297,6 +417,7 @@ test("install.sh --help prints options and exits 0 without hyprland.lua", () => 
   })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /--without-settings/)
+  assert.match(result.stdout, /--build-from-source/)
   assert.match(result.stdout, /--help/)
 })
 
@@ -350,7 +471,7 @@ test("fresh full install links all 6 plugins under plugins/ and installs aresta-
 })
 
 test("fresh install with --without-settings skips aresta-settings even when cargo is present", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -367,6 +488,7 @@ test("fresh install with --without-settings skips aresta-settings even when carg
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), false)
 
     const log = fx.calls()
+    assert.equal(log.some(line => line.startsWith("curl ")), false)
     assert.equal(log.some(line => line.startsWith("cargo ")), false)
     assert.equal(log.some(line => line.startsWith("systemctl ")), false)
     assert.ok(log.includes("omarchy-restart-shell"))
@@ -648,6 +770,114 @@ test("install.sh produces ANSI-free output and skips gum when NO_COLOR is set or
     assert.equal(/\x1b\[/.test(run.stdout), false)
     assert.equal(/\x1b\[/.test(run.stderr), false)
     assert.equal(fx.calls().some(line => line.startsWith("gum ")), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("fresh install downloads and verifies prebuilt aresta-settings on x86_64 without running cargo", () => {
+  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.stderr, "")
+
+    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    assert.equal(existsSync(installedBin), true)
+    assert.equal(readFileSync(installedBin, "utf8"), fx.releaseBinary)
+    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), true)
+    assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), true)
+    assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), true)
+    assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), true)
+
+    const log = fx.calls()
+    assert.ok(log.some(line => line.startsWith("curl ") && line.includes("SHA256SUMS")))
+    assert.ok(log.some(line => line.startsWith("curl ") && line.includes(`aresta-settings-v${packageVersion}-linux-x86_64.tar.gz`)))
+    assert.ok(log.some(line => line.startsWith("ldd ")))
+    assert.equal(log.some(line => line.startsWith("cargo ")), false)
+    assert.equal(log.some(line => line.startsWith("mise ")), false)
+    assert.match(run.stdout, new RegExp(`Downloading  aresta-settings v${packageVersion.replace(/\./g, "\\.")}`))
+    assert.deepEqual(readdirSync(fx.tmp), [])
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("checksum mismatch warns and falls back to cargo source build", () => {
+  const fx = createFixture({ withCargo: true, withRelease: { badChecksum: true }, arch: "x86_64" })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+
+    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    assert.equal(existsSync(installedBin), true)
+    assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
+
+    const log = fx.calls()
+    assert.ok(log.some(line => line.startsWith("curl ")))
+    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.match(run.stderr, new RegExp(`Warning  aresta-settings v${packageVersion.replace(/\./g, "\\.")} download failed; falling back to source build`))
+    assert.deepEqual(readdirSync(fx.tmp), [])
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("missing shared library from ldd warns and falls back to cargo source build", () => {
+  const fx = createFixture({ withCargo: true, withRelease: { lddMissing: true }, arch: "x86_64" })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+
+    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    assert.equal(existsSync(installedBin), true)
+    assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
+
+    const log = fx.calls()
+    assert.ok(log.some(line => line.startsWith("ldd ")))
+    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.match(run.stderr, new RegExp(`Warning  aresta-settings v${packageVersion.replace(/\./g, "\\.")} download failed; falling back to source build`))
+    assert.deepEqual(readdirSync(fx.tmp), [])
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("--build-from-source skips download and compiles with cargo", () => {
+  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--build-from-source"], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.stderr, "")
+
+    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    assert.equal(existsSync(installedBin), true)
+    assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
+
+    const log = fx.calls()
+    assert.equal(log.some(line => line.startsWith("curl ")), false)
+    assert.equal(log.some(line => line.startsWith("ldd ")), false)
+    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("non-x86_64 architecture skips download and builds from source", () => {
+  const fx = createFixture({ withCargo: true, withRelease: true, arch: "aarch64" })
+  try {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.stderr, "")
+
+    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    assert.equal(existsSync(installedBin), true)
+    assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
+
+    const log = fx.calls()
+    assert.equal(log.some(line => line.startsWith("curl ")), false)
+    assert.equal(log.some(line => line.startsWith("ldd ")), false)
+    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
   } finally {
     fx.cleanup()
   }
