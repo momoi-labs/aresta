@@ -22,6 +22,7 @@ Window {
   property var forward: []
   property string query: ""
   property string target: ""
+  property string reportSheet: ""
 
   readonly property var titleAlignOptions: [
     { value: "left", label: qsTr("Left") },
@@ -332,7 +333,7 @@ Window {
         { type: "shortcut", key: "shortcut_quake_move", label: qsTr("Move window to Quake console") }
       ] }
     ] },
-    { id: "check", name: qsTr("Check"), block: 3, groups: [] }
+    { id: "doctor", name: qsTr("Doctor"), block: 3, groups: [] }
   ]
 
   readonly property var currentSection: {
@@ -358,6 +359,13 @@ Window {
       }
     }
     return hits
+  }
+
+  function showReport(text) {
+    clipboardHelper.text = text
+    clipboardHelper.selectAll()
+    clipboardHelper.copy()
+    reportSheet = text
   }
 
   function open(id) {
@@ -542,7 +550,7 @@ Window {
           radius: 10
           color: entry.selected ? look.accent : area.containsMouse ? look.hover : "transparent"
 
-          readonly property bool hasBadge: !entry.searching && entry.sectionId === "check" && store.divergenceCount > 0
+          readonly property bool hasBadge: !entry.searching && entry.sectionId === "doctor" && !store.checking && store.issueCount > 0
 
           SectionIcon {
             x: 8
@@ -587,7 +595,7 @@ Window {
             Text {
               id: countBadgeText
               anchors.centerIn: parent
-              text: store.divergenceCount
+              text: store.issueCount
               color: entry.selected ? look.accent : look.warningBadgeText
               font.family: look.fontFamily
               font.pixelSize: 11
@@ -738,13 +746,13 @@ Window {
         Item {
           id: toggleBanner
           readonly property string pageMessage: store.checkRevision >= 0 ? store.pageWarning(window.currentSection.id) : ""
-          readonly property bool openAlert: window.currentSection.id === "appearance" && pageMessage === "" && store.divergenceCount > 0
+          readonly property bool openAlert: window.currentSection.id === "appearance" && pageMessage === "" && !store.checking && store.issueCount > 0
           readonly property string message: pageMessage !== ""
             ? pageMessage
             : openAlert
-              ? (store.divergenceCount === 1
-                ? qsTr("1 setting differs from Aresta.")
-                : qsTr("%1 settings differ from Aresta.").arg(store.divergenceCount))
+              ? (store.issueCount === 1
+                ? qsTr("1 issue found.")
+                : qsTr("%1 issues found.").arg(store.issueCount))
               : ""
           visible: message !== ""
           width: page.width
@@ -811,9 +819,9 @@ Window {
               font.pixelSize: 11
               font.underline: bannerLinkArea.containsMouse || activeFocus
               activeFocusOnTab: true
-              Keys.onReturnPressed: window.open("check")
-              Keys.onEnterPressed: window.open("check")
-              Keys.onSpacePressed: window.open("check")
+              Keys.onReturnPressed: window.open("doctor")
+              Keys.onEnterPressed: window.open("doctor")
+              Keys.onSpacePressed: window.open("doctor")
 
               MouseArea {
                 id: bannerLinkArea
@@ -821,17 +829,17 @@ Window {
                 anchors.margins: -4
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: window.open("check")
+                onClicked: window.open("doctor")
               }
             }
           }
         }
 
         Loader {
-          active: window.currentSection.id === "check"
+          active: window.currentSection.id === "doctor"
           visible: active
           width: page.width
-          sourceComponent: checkPageView
+          sourceComponent: doctorPageView
         }
 
         Repeater {
@@ -941,7 +949,7 @@ Window {
         }
 
         Item {
-          visible: window.currentSection.id !== "check"
+          visible: window.currentSection.id !== "doctor"
           width: page.width
           height: restoreButton.height
 
@@ -993,12 +1001,145 @@ Window {
     onAccepted: store.addFolder(window.localPath(selectedFolder))
   }
 
-  Component {
-    id: checkPageView
+  TextEdit {
+    id: clipboardHelper
+    visible: false
+  }
 
-    CheckPage {
+  Shortcut {
+    enabled: window.reportSheet !== ""
+    sequence: "Escape"
+    onActivated: window.reportSheet = ""
+  }
+
+  Rectangle {
+    visible: window.reportSheet !== ""
+    anchors.fill: parent
+    z: 30
+    color: Qt.rgba(0, 0, 0, 0.35)
+
+    MouseArea {
+      anchors.fill: parent
+      onClicked: window.reportSheet = ""
+    }
+
+    Rectangle {
+      id: reportCard
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: 48
+      width: Math.min(540, parent.width - 48)
+      height: reportCol.implicitHeight + 36
+      radius: 12
+      color: look.window
+      border.width: 1
+      border.color: look.separator
+
+      MouseArea {
+        anchors.fill: parent
+      }
+
+      Column {
+        id: reportCol
+        x: 18
+        y: 18
+        width: parent.width - 36
+        spacing: 12
+
+        Column {
+          width: parent.width
+          spacing: 3
+
+          Text {
+            width: parent.width
+            text: qsTr("Report copied")
+            color: look.text
+            font.family: look.fontFamily
+            font.pixelSize: 14
+            font.weight: Font.Bold
+          }
+
+          Text {
+            width: parent.width
+            text: qsTr("Paste it in an issue or a chat. It has no personal paths beyond ~.")
+            color: look.textSecondary
+            font.family: look.fontFamily
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
+          }
+        }
+
+        Rectangle {
+          width: parent.width
+          height: Math.min(340, Math.max(96, reportContent.implicitHeight + 24))
+          radius: 8
+          color: look.box
+          clip: true
+
+          Flickable {
+            anchors.fill: parent
+            anchors.margins: 12
+            contentWidth: width
+            contentHeight: reportContent.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            TextEdit {
+              id: reportContent
+              width: parent.width
+              readOnly: true
+              selectByMouse: true
+              wrapMode: TextEdit.Wrap
+              text: window.reportSheet
+              color: look.text
+              selectionColor: look.accent
+              selectedTextColor: look.accentText
+              font.family: "monospace"
+              font.pixelSize: 11
+            }
+          }
+        }
+
+        Item {
+          width: parent.width
+          height: doneButton.height
+
+          Rectangle {
+            id: doneButton
+            anchors.right: parent.right
+            width: doneLabel.implicitWidth + 28
+            height: 28
+            radius: 7
+            color: doneArea.pressed ? Qt.darker(look.accent, 1.1) : look.accent
+
+            Text {
+              id: doneLabel
+              anchors.centerIn: parent
+              text: qsTr("Done")
+              color: look.accentText
+              font.family: look.fontFamily
+              font.pixelSize: 12
+              font.weight: Font.Medium
+            }
+
+            MouseArea {
+              id: doneArea
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: window.reportSheet = ""
+            }
+          }
+        }
+      }
+    }
+  }
+
+  Component {
+    id: doctorPageView
+
+    DoctorPage {
       ui: look
       backend: store
+      onCopyReportRequested: text => window.showReport(text)
     }
   }
 

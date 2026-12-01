@@ -27,7 +27,9 @@ pub mod qobject {
         #[qproperty(i32, wallpapers)]
         #[qproperty(i32, thumbnails)]
         #[qproperty(i32, check_revision, cxx_name = "checkRevision")]
-        #[qproperty(i32, divergence_count, cxx_name = "divergenceCount")]
+        #[qproperty(i32, issue_count, cxx_name = "issueCount")]
+        #[qproperty(bool, checking)]
+        #[qproperty(QString, checked_at, cxx_name = "checkedAt")]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -181,12 +183,24 @@ pub mod qobject {
         fn refresh_check(self: Pin<&mut Self>);
 
         #[qinvokable]
+        #[cxx_name = "checkAgain"]
+        fn check_again(self: Pin<&mut Self>);
+
+        #[qinvokable]
         #[cxx_name = "pageWarning"]
         fn page_warning(&self, page: &QString) -> QString;
 
         #[qinvokable]
-        #[cxx_name = "checkItems"]
-        fn check_items(&self) -> QString;
+        #[cxx_name = "doctorIssues"]
+        fn doctor_issues(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "passedChecks"]
+        fn passed_checks(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "doctorReport"]
+        fn doctor_report(&self) -> QString;
 
         #[qinvokable]
         #[cxx_name = "revertedToggles"]
@@ -229,6 +243,7 @@ use crate::theme;
 use crate::thumbnail;
 use crate::toggles::{self, RevertedToggle};
 use crate::wallpaper;
+use chrono::Local;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
@@ -241,6 +256,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant, SystemTime};
 
 const RELOAD_DELAY: Duration = Duration::from_millis(250);
+const CHECK_SPIN_MIN: Duration = Duration::from_millis(320);
 const FREEZE_LIMIT: Duration = Duration::from_millis(200);
 const FREEZE_PAINT: Duration = Duration::from_millis(34);
 static HOLDS: AtomicU64 = AtomicU64::new(0);
@@ -265,14 +281,18 @@ pub struct BackendRust {
     wallpapers: i32,
     thumbnails: i32,
     check_revision: i32,
-    divergence_count: i32,
+    issue_count: i32,
+    checking: bool,
+    checked_at: QString,
     thumbnail_queue: thumbnail::Queue,
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
+    check_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
     scan: ScanResult,
+    checked_stamp: String,
     reverted: Vec<RevertedToggle>,
     settings: Settings,
     settings_stamp: Option<SystemTime>,
@@ -301,14 +321,18 @@ impl Default for BackendRust {
             wallpapers: 0,
             thumbnails: 0,
             check_revision: 0,
-            divergence_count: 0,
+            issue_count: 0,
+            checking: false,
+            checked_at: QString::default(),
             thumbnail_queue: thumbnail::Queue::default(),
             modes: Vec::new(),
             theme_requests: Arc::default(),
+            check_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
             scan: ScanResult::default(),
+            checked_stamp: String::new(),
             reverted: Vec::new(),
             settings: Settings::load(),
             settings_stamp: modified(&Settings::path()),
@@ -1123,6 +1147,25 @@ impl qobject::Backend {
         self.as_mut().set_check_revision(next);
     }
 
+    fn apply_scan(mut self: Pin<&mut Self>, result: ScanResult, force_bump: bool) {
+        let now = Local::now();
+        let time_label = QString::from(&now.format("%H:%M").to_string());
+        let stamp = now.format("%Y-%m-%d %H:%M").to_string();
+        let count = result.issue_count() as i32;
+        let changed = self.scan != result || *self.issue_count() != count;
+        self.as_mut().rust_mut().checked_stamp = stamp;
+        if *self.checked_at() != time_label {
+            self.as_mut().set_checked_at(time_label);
+        }
+        if changed {
+            self.as_mut().rust_mut().scan = result;
+            self.as_mut().set_issue_count(count);
+        }
+        if changed || force_bump {
+            self.bump_check();
+        }
+    }
+
     pub fn refresh_check(mut self: Pin<&mut Self>) {
         if self.reload_at.is_some() {
             self.as_mut().rust_mut().reload_at = None;
@@ -1133,22 +1176,70 @@ impl qobject::Backend {
                 .stderr(Stdio::null())
                 .status();
         }
-        let result = check::scan(&self.settings);
-        let count = result.divergence_count() as i32;
-        if self.scan == result && *self.divergence_count() == count {
-            return;
+        let _ = theme::newest(&self.check_requests);
+        if *self.checking() {
+            self.as_mut().set_checking(false);
         }
-        self.as_mut().rust_mut().scan = result;
-        self.as_mut().set_divergence_count(count);
-        self.bump_check();
+        let result = check::scan(&self.settings);
+        self.apply_scan(result, false);
+    }
+
+    pub fn check_again(mut self: Pin<&mut Self>) {
+        if self.reload_at.is_some() {
+            self.as_mut().rust_mut().reload_at = None;
+            let _ = Command::new("hyprctl")
+                .arg("reload")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let settings = self.settings.clone();
+        let newest = theme::newest(&self.check_requests);
+        let thread = self.qt_thread();
+        self.as_mut().set_checking(true);
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let result = check::scan(&settings);
+            if let Some(remaining) = CHECK_SPIN_MIN.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+            let _ = thread.queue(move |mut backend| {
+                if !newest() {
+                    return;
+                }
+                backend.as_mut().set_checking(false);
+                backend.apply_scan(result, true);
+            });
+        });
     }
 
     pub fn page_warning(&self, page: &QString) -> QString {
         QString::from(&self.scan.page_warning(&page.to_string()))
     }
 
-    pub fn check_items(&self) -> QString {
-        QString::from(&self.scan.items_json())
+    pub fn doctor_issues(&self) -> QString {
+        QString::from(&self.scan.issues_json())
+    }
+
+    pub fn passed_checks(&self) -> QString {
+        QString::from(&self.scan.passed_json())
+    }
+
+    pub fn doctor_report(&self) -> QString {
+        let checked_at = if self.checked_stamp.is_empty() {
+            Local::now().format("%Y-%m-%d %H:%M").to_string()
+        } else {
+            self.checked_stamp.clone()
+        };
+        let hypr_version = check::hyprland_version();
+        let report = self.scan.report(
+            env!("CARGO_PKG_VERSION"),
+            &hypr_version,
+            &checked_at,
+            &theme::home(),
+        );
+        QString::from(&report)
     }
 
     pub fn reverted_toggles(&self) -> QString {

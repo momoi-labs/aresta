@@ -106,6 +106,17 @@ impl CheckItem {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub kind: &'static str,
+    pub toggle: &'static str,
+    pub title: String,
+    pub subtitle: String,
+    pub action: String,
+    pub command: String,
+    pub affects: Vec<CheckItem>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScanResult {
     pub items: Vec<CheckItem>,
@@ -840,16 +851,119 @@ pub fn scan(settings: &Settings) -> ScanResult {
     scan_with(settings, &env, query_getoption)
 }
 
-fn page_name(page: &str) -> &'static str {
-    match page {
-        "windows" => "Windows",
-        "animations" => "Animations",
-        "titlebars" => "Title Bars",
-        _ => "",
+pub fn hyprland_version() -> String {
+    let Ok(output) = Command::new("hyprctl")
+        .args(["version", "-j"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return "unknown".to_string();
+    };
+    if !output.status.success() {
+        return "unknown".to_string();
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return "unknown".to_string();
+    };
+    value
+        .get("version")
+        .and_then(|entry| entry.as_str())
+        .filter(|text| !text.is_empty())
+        .or_else(|| {
+            value
+                .get("tag")
+                .and_then(|entry| entry.as_str())
+                .map(|tag| tag.trim_start_matches('v'))
+                .filter(|text| !text.is_empty())
+        })
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+fn toggle_command_text(toggle: &str) -> String {
+    let Some((program, args)) = toggles::revert_command(toggle) else {
+        return String::new();
+    };
+    if args.is_empty() {
+        program.to_string()
+    } else {
+        format!("{program} {}", args.join(" "))
     }
 }
 
+fn toggle_subtitle(count: usize) -> String {
+    if count == 1 {
+        "It overrides 1 Aresta setting.".to_string()
+    } else {
+        format!("It overrides {count} Aresta settings.")
+    }
+}
+
+fn sanitize_home(text: &str, home: &Path) -> String {
+    let home_str = home.to_string_lossy();
+    let trimmed = home_str.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return text.to_string();
+    }
+    text.replace(&format!("{trimmed}/"), "~/")
+}
+
 impl ScanResult {
+    pub fn issues(&self) -> Vec<Issue> {
+        let mut grouped: Vec<Issue> = Vec::new();
+        for item in self.items.iter().filter(|item| item.diverged()) {
+            match &item.source {
+                Some(Source::Toggle(toggle)) => {
+                    if let Some(existing) = grouped
+                        .iter_mut()
+                        .find(|issue| issue.kind == "toggle" && issue.toggle == *toggle)
+                    {
+                        existing.affects.push(item.clone());
+                        existing.subtitle = toggle_subtitle(existing.affects.len());
+                    } else {
+                        let label = toggles::label(toggle);
+                        grouped.push(Issue {
+                            kind: "toggle",
+                            toggle,
+                            title: format!("Omarchy \"{label}\" is on"),
+                            subtitle: toggle_subtitle(1),
+                            action: format!("Turn Off {label}"),
+                            command: toggle_command_text(toggle),
+                            affects: vec![item.clone()],
+                        });
+                    }
+                }
+                Some(Source::Outside { location }) => {
+                    let subtitle = match location {
+                        Some(loc) => format!("Set outside Aresta · {loc}"),
+                        None => "Set outside Aresta".to_string(),
+                    };
+                    grouped.push(Issue {
+                        kind: "outside",
+                        toggle: "",
+                        title: format!("{} is set outside Aresta", item.label),
+                        subtitle,
+                        action: String::new(),
+                        command: String::new(),
+                        affects: vec![item.clone()],
+                    });
+                }
+                None => {}
+            }
+        }
+        grouped
+    }
+
+    pub fn issue_count(&self) -> usize {
+        self.issues().len()
+    }
+
+    pub fn passed(&self) -> Vec<&CheckItem> {
+        self.items.iter().filter(|item| !item.diverged()).collect()
+    }
+
+    #[cfg(test)]
     pub fn divergence_count(&self) -> usize {
         self.items.iter().filter(|item| item.diverged()).count()
     }
@@ -1097,42 +1211,101 @@ impl ScanResult {
         }
     }
 
-    pub fn items_json(&self) -> String {
+    pub fn issues_json(&self) -> String {
         let rows: Vec<serde_json::Value> = self
-            .items
-            .iter()
-            .map(|item| {
-                let (source_kind, source_label, toggle, location) = match &item.source {
-                    None => ("ok", String::new(), "", ""),
-                    Some(Source::Toggle(name)) => (
-                        "toggle",
-                        format!("Omarchy toggle: {}", toggles::label(name)),
-                        *name,
-                        "",
-                    ),
-                    Some(Source::Outside { location }) => (
-                        "outside",
-                        "Set outside Aresta".to_string(),
-                        "",
-                        location.as_deref().unwrap_or(""),
-                    ),
-                };
+            .issues()
+            .into_iter()
+            .map(|issue| {
+                let affects: Vec<serde_json::Value> = issue
+                    .affects
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "label": item.label,
+                            "option": item.option,
+                            "expected": item.expected.display(),
+                            "actual": item.actual.display(),
+                        })
+                    })
+                    .collect();
                 json!({
-                    "option": item.option,
-                    "label": item.label,
-                    "page": item.page,
-                    "pageName": page_name(item.page),
-                    "expected": item.expected.display(),
-                    "actual": item.actual.display(),
-                    "diverged": item.diverged(),
-                    "sourceKind": source_kind,
-                    "sourceLabel": source_label,
-                    "toggle": toggle,
-                    "location": location,
+                    "kind": issue.kind,
+                    "toggle": issue.toggle,
+                    "title": issue.title,
+                    "subtitle": issue.subtitle,
+                    "action": issue.action,
+                    "command": issue.command,
+                    "affects": affects,
                 })
             })
             .collect();
         serde_json::Value::Array(rows).to_string()
+    }
+
+    pub fn passed_json(&self) -> String {
+        let rows: Vec<serde_json::Value> = self
+            .passed()
+            .into_iter()
+            .map(|item| {
+                json!({
+                    "label": item.label,
+                    "option": item.option,
+                    "actual": item.actual.display(),
+                })
+            })
+            .collect();
+        serde_json::Value::Array(rows).to_string()
+    }
+
+    pub fn report(
+        &self,
+        app_version: &str,
+        hypr_version: &str,
+        checked_at: &str,
+        home: &Path,
+    ) -> String {
+        let mut lines = vec![
+            "Aresta Doctor report".to_string(),
+            format!("Aresta Settings {app_version} · Hyprland {hypr_version}"),
+            format!("Checked {checked_at}"),
+            String::new(),
+        ];
+        let issues = self.issues();
+        let passed = self.passed();
+        if issues.is_empty() {
+            if passed.is_empty() {
+                lines.push("Could not read Hyprland options.".to_string());
+            } else {
+                lines.push(format!(
+                    "Your system is ready. All {} checks passed.",
+                    passed.len()
+                ));
+            }
+        } else {
+            for issue in &issues {
+                lines.push(format!("Warning: {}", issue.title));
+                lines.push(format!("  {}", issue.subtitle));
+                for item in &issue.affects {
+                    lines.push(format!(
+                        "  {:<28}Aresta {}, effective {}",
+                        item.option,
+                        item.expected.display(),
+                        item.actual.display()
+                    ));
+                }
+                if !issue.command.is_empty() {
+                    lines.push(format!("  Fix: {}", issue.command));
+                }
+                lines.push(String::new());
+            }
+            let suffix = if passed.len() == 1 {
+                "1 other check passed.".to_string()
+            } else {
+                format!("{} other checks passed.", passed.len())
+            };
+            lines.push(suffix);
+        }
+        sanitize_home(&lines.join("\n"), home)
     }
 }
 
@@ -1511,6 +1684,150 @@ mod tests {
             result.page_warning("windows"),
             "Some settings on this page are set outside Aresta."
         );
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn groups_toggle_divergences_by_cause_and_keeps_outside_per_setting() {
+        let base = scratch("grouping");
+        let toggles_dir = base.join("state/omarchy/toggles/hypr");
+        let hypr_dir = base.join("home/.config/hypr");
+        let home = base.join("home");
+        fs::create_dir_all(&toggles_dir).unwrap();
+        fs::create_dir_all(&hypr_dir).unwrap();
+        fs::write(toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        fs::write(toggles_dir.join("no-animations.lua"), "").unwrap();
+        fs::write(
+            hypr_dir.join("looknfeel.lua"),
+            "hl.config({ decoration = { shadow = { range = 12 } } })\n",
+        )
+        .unwrap();
+
+        let settings = default_settings();
+        let mut responses = matching_responses(true, true);
+        responses.insert(
+            "decoration:rounding",
+            r#"{"option":"decoration:rounding","int":0,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "general:border_size",
+            r#"{"option":"general:border_size","int":0,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "decoration:shadow:enabled",
+            r#"{"option":"decoration:shadow:enabled","bool":false,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "animations:enabled",
+            r#"{"option":"animations:enabled","bool":false,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "decoration:shadow:range",
+            r#"{"option":"decoration:shadow:range","int":12,"set":true}"#.to_string(),
+        );
+
+        let env = ScanEnv {
+            dark: true,
+            blurred_shadow: true,
+            hyprbars_loaded: false,
+            toggles_dir: &toggles_dir,
+            hypr_dir: &hypr_dir,
+            home: &home,
+        };
+        let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
+        let issues = result.issues();
+
+        assert_eq!(result.issue_count(), 3);
+        assert_eq!(result.passed().len(), 7);
+
+        assert_eq!(issues[0].kind, "toggle");
+        assert_eq!(issues[0].toggle, "window-no-gaps");
+        assert_eq!(issues[0].title, "Omarchy \"No gaps\" is on");
+        assert_eq!(issues[0].subtitle, "It overrides 2 Aresta settings.");
+        assert_eq!(issues[0].action, "Turn Off No gaps");
+        assert_eq!(
+            issues[0].command,
+            "omarchy-hyprland-toggle window-no-gaps off"
+        );
+        assert_eq!(issues[0].affects.len(), 2);
+
+        assert_eq!(issues[1].kind, "toggle");
+        assert_eq!(issues[1].toggle, "no-animations");
+        assert_eq!(issues[1].title, "Omarchy \"No animations\" is on");
+        assert_eq!(issues[1].subtitle, "It overrides 2 Aresta settings.");
+        assert_eq!(issues[1].action, "Turn Off No animations");
+        assert_eq!(issues[1].command, "omarchy-toggle-animations on");
+        assert_eq!(issues[1].affects.len(), 2);
+
+        assert_eq!(issues[2].kind, "outside");
+        assert_eq!(issues[2].title, "Shadow size is set outside Aresta");
+        assert_eq!(
+            issues[2].subtitle,
+            "Set outside Aresta · ~/.config/hypr/looknfeel.lua:1"
+        );
+        assert!(issues[2].action.is_empty());
+        assert_eq!(issues[2].affects.len(), 1);
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn builds_plain_text_doctor_report_with_tilde_paths() {
+        let base = scratch("report");
+        let toggles_dir = base.join("state/omarchy/toggles/hypr");
+        let hypr_dir = base.join("home/.config/hypr");
+        let home = base.join("home");
+        fs::create_dir_all(&toggles_dir).unwrap();
+        fs::create_dir_all(&hypr_dir).unwrap();
+        fs::write(toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        fs::write(
+            hypr_dir.join("looknfeel.lua"),
+            "hl.config({ decoration = { shadow = { range = 12 } } })\n",
+        )
+        .unwrap();
+
+        let settings = default_settings();
+        let mut responses = matching_responses(true, true);
+        let ok_env = ScanEnv {
+            dark: true,
+            blurred_shadow: true,
+            hyprbars_loaded: false,
+            toggles_dir: &toggles_dir,
+            hypr_dir: &hypr_dir,
+            home: &home,
+        };
+        let all_ok = scan_with(&settings, &ok_env, |opt| responses.get(opt).cloned());
+        let ok_report = all_ok.report("0.1.0", "0.56.2", "2026-12-01 17:15", &home);
+        assert!(ok_report.contains("Aresta Doctor report\n"));
+        assert!(ok_report.contains("Aresta Settings 0.1.0 · Hyprland 0.56.2\n"));
+        assert!(ok_report.contains("Checked 2026-12-01 17:15\n"));
+        assert!(ok_report.contains("Your system is ready. All 12 checks passed."));
+
+        responses.insert(
+            "decoration:rounding",
+            r#"{"option":"decoration:rounding","int":0,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "general:border_size",
+            r#"{"option":"general:border_size","int":0,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "decoration:shadow:range",
+            r#"{"option":"decoration:shadow:range","int":12,"set":true}"#.to_string(),
+        );
+        let with_issues = scan_with(&settings, &ok_env, |opt| responses.get(opt).cloned());
+        let text = with_issues.report("0.1.0", "0.56.2", "2026-12-01 17:15", &home);
+
+        assert!(text.contains("Warning: Omarchy \"No gaps\" is on\n"));
+        assert!(text.contains("  It overrides 2 Aresta settings.\n"));
+        assert!(text.contains("  decoration:rounding         Aresta 15, effective 0\n"));
+        assert!(text.contains("  general:border_size         Aresta 1, effective 0\n"));
+        assert!(text.contains("  Fix: omarchy-hyprland-toggle window-no-gaps off\n"));
+        assert!(text.contains("Warning: Shadow size is set outside Aresta\n"));
+        assert!(text.contains("  Set outside Aresta · ~/.config/hypr/looknfeel.lua:1\n"));
+        assert!(text.contains("9 other checks passed."));
+        assert!(!text.contains(&home.to_string_lossy().to_string()));
 
         fs::remove_dir_all(&base).unwrap();
     }
