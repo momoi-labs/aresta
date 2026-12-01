@@ -1,5 +1,15 @@
 # omarchy-aresta
 
+## 0.2.0
+
+### Minor Changes
+
+- d4bbb25: Add a Doctor page to Aresta Settings that scans effective Hyprland options against Aresta's expected values, groups Omarchy toggle overrides by cause with one-click turn off, backup, and undo, collapses passed checks, copies a brew-doctor-style plain text report, and links open and per-page warnings to Doctor via Details….
+
+### Patch Changes
+
+- 219a484: Download the prebuilt `aresta-settings` binary from the GitHub release on x86_64 (verifying `SHA256SUMS` and shared libraries via `ldd`), falling back to building from source or when `--build-from-source` is passed.
+
 ## 0.1.0
 
 ### Minor Changes
