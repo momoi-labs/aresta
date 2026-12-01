@@ -145,6 +145,15 @@ pub fn undo_command(name: &str) -> Option<(&'static str, &'static [&'static str]
     }
 }
 
+fn affected_by_revert(toggle: &'static str) -> &'static [&'static str] {
+    match toggle {
+        "corners-sharp" | "corners-rounded" => &["corners-sharp", "corners-rounded"],
+        "no-animations" => &["no-animations"],
+        "window-no-gaps" => &["window-no-gaps"],
+        _ => &[],
+    }
+}
+
 fn find_on_path(program: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
     let path_env = path_env?;
     for dir in std::env::split_paths(path_env) {
@@ -157,22 +166,6 @@ fn find_on_path(program: &str, path_env: Option<&OsStr>) -> Option<PathBuf> {
         }
     }
     None
-}
-
-pub fn command_for(
-    program: &str,
-    toggles_dir: &Path,
-    home: &Path,
-    path_env: Option<&OsStr>,
-) -> Option<PathBuf> {
-    let binary = find_on_path(program, path_env)?;
-    let default_dir = home.join(".local/state/omarchy/toggles/hypr");
-    let custom_state = toggles_dir != default_dir;
-    let ignores_xdg = program != "omarchy-hyprland-corners";
-    if custom_state && ignores_xdg && binary.starts_with("/usr") {
-        return None;
-    }
-    Some(binary)
 }
 
 fn unique_backup_dir(backup_root: &Path, stamp: &str) -> PathBuf {
@@ -189,19 +182,16 @@ fn unique_backup_dir(backup_root: &Path, stamp: &str) -> PathBuf {
     primary
 }
 
-pub fn backup_file(
+fn backup_into_dir(
     toggles_dir: &Path,
-    backup_root: &Path,
-    name: &str,
-    stamp: &str,
+    dir: &Path,
+    toggle: &'static str,
 ) -> Result<PathBuf, String> {
-    let toggle = watched_name(name).ok_or_else(|| format!("Unknown toggle: {name}"))?;
     let source = toggles_dir.join(format!("{toggle}.lua"));
     if !source.is_file() {
         return Err(format!("Toggle file not found: {}", source.display()));
     }
-    let dir = unique_backup_dir(backup_root, stamp);
-    fs::create_dir_all(&dir).map_err(|error| {
+    fs::create_dir_all(dir).map_err(|error| {
         format!(
             "Could not create backup directory {}: {error}",
             dir.display()
@@ -211,6 +201,18 @@ pub fn backup_file(
     fs::copy(&source, &dest)
         .map_err(|error| format!("Could not back up {}: {error}", source.display()))?;
     Ok(dest)
+}
+
+#[cfg(test)]
+pub fn backup_file(
+    toggles_dir: &Path,
+    backup_root: &Path,
+    name: &str,
+    stamp: &str,
+) -> Result<PathBuf, String> {
+    let toggle = watched_name(name).ok_or_else(|| format!("Unknown toggle: {name}"))?;
+    let dir = unique_backup_dir(backup_root, stamp);
+    backup_into_dir(toggles_dir, &dir, toggle)
 }
 
 pub fn restore_file(backup_path: &Path, toggles_dir: &Path, name: &str) -> Result<PathBuf, String> {
@@ -249,8 +251,11 @@ fn run_command(binary: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn hyprctl_reload() -> Result<(), String> {
-    let output = Command::new("hyprctl")
+fn hyprctl_reload(path_env: Option<&OsStr>) -> Result<(), String> {
+    let Some(program) = find_on_path("hyprctl", path_env) else {
+        return Err("hyprctl reload: hyprctl not found".to_string());
+    };
+    let output = Command::new(&program)
         .arg("reload")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -268,53 +273,88 @@ fn hyprctl_reload() -> Result<(), String> {
     }
 }
 
-pub fn revert_toggle(name: &str) -> Result<RevertedToggle, String> {
+fn revert_toggle_in(
+    name: &str,
+    toggles_dir: &Path,
+    backup_root: &Path,
+    stamp: &str,
+    path_env: Option<&OsStr>,
+) -> Result<Vec<RevertedToggle>, String> {
     let toggle = watched_name(name).ok_or_else(|| format!("Unknown toggle: {name}"))?;
-    let toggles_dir = directory();
-    let root = backup_root();
-    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let backup_path = backup_file(&toggles_dir, &root, toggle, &stamp)?;
-    let home = theme::home();
-    let path_env = std::env::var_os("PATH");
+    let affected: Vec<&'static str> = affected_by_revert(toggle)
+        .iter()
+        .copied()
+        .filter(|candidate| toggles_dir.join(format!("{candidate}.lua")).is_file())
+        .collect();
+    if affected.is_empty() {
+        return Err(format!(
+            "Toggle file not found: {}",
+            toggles_dir.join(format!("{toggle}.lua")).display()
+        ));
+    }
+    let dir = unique_backup_dir(backup_root, stamp);
+    let mut reverted = Vec::with_capacity(affected.len());
+    for candidate in &affected {
+        let backup_path = backup_into_dir(toggles_dir, &dir, candidate)?;
+        reverted.push(RevertedToggle {
+            toggle: candidate,
+            backup_path,
+        });
+    }
+    let mut ran_command = false;
     if let Some((program, args)) = revert_command(toggle)
-        && let Some(binary) = command_for(program, &toggles_dir, &home, path_env.as_deref())
+        && let Some(binary) = find_on_path(program, path_env)
     {
         run_command(&binary, args)?;
-    } else {
-        let target = toggles_dir.join(format!("{toggle}.lua"));
+        ran_command = true;
+    }
+    let mut removed_locally = false;
+    for entry in &reverted {
+        let target = toggles_dir.join(format!("{}.lua", entry.toggle));
         if target.exists() {
             fs::remove_file(&target)
                 .map_err(|error| format!("Could not remove {}: {error}", target.display()))?;
+            removed_locally = true;
         }
-        hyprctl_reload()?;
     }
-    Ok(RevertedToggle {
-        toggle,
-        backup_path,
-    })
+    if !ran_command || removed_locally {
+        hyprctl_reload(path_env)?;
+    }
+    Ok(reverted)
+}
+
+pub fn revert_toggle(name: &str) -> Result<Vec<RevertedToggle>, String> {
+    let toggles_dir = directory();
+    let root = backup_root();
+    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let path_env = std::env::var_os("PATH");
+    revert_toggle_in(name, &toggles_dir, &root, &stamp, path_env.as_deref())
+}
+
+fn undo_toggle_in(
+    name: &str,
+    backup_path: &Path,
+    toggles_dir: &Path,
+    path_env: Option<&OsStr>,
+) -> Result<(), String> {
+    let toggle = watched_name(name).ok_or_else(|| format!("Unknown toggle: {name}"))?;
+    let backup_bytes = fs::read(backup_path)
+        .map_err(|error| format!("Could not read {}: {error}", backup_path.display()))?;
+    let command_ok = undo_command(toggle)
+        .and_then(|(program, args)| Some((find_on_path(program, path_env)?, args)))
+        .is_some_and(|(binary, args)| run_command(&binary, args).is_ok());
+    let target = toggles_dir.join(format!("{toggle}.lua"));
+    if !command_ok || fs::read(&target).ok().as_deref() != Some(backup_bytes.as_slice()) {
+        restore_file(backup_path, toggles_dir, toggle)?;
+        hyprctl_reload(path_env)?;
+    }
+    Ok(())
 }
 
 pub fn undo_toggle(name: &str, backup_path: &Path) -> Result<(), String> {
-    let toggle = watched_name(name).ok_or_else(|| format!("Unknown toggle: {name}"))?;
     let toggles_dir = directory();
-    let home = theme::home();
     let path_env = std::env::var_os("PATH");
-    if let Some((program, args)) = undo_command(toggle)
-        && let Some(binary) = command_for(program, &toggles_dir, &home, path_env.as_deref())
-    {
-        run_command(&binary, args)?;
-        let target = toggles_dir.join(format!("{toggle}.lua"));
-        let backup_bytes = fs::read(backup_path)
-            .map_err(|error| format!("Could not read {}: {error}", backup_path.display()))?;
-        if fs::read(&target).ok().as_deref() != Some(backup_bytes.as_slice()) {
-            restore_file(backup_path, &toggles_dir, toggle)?;
-            hyprctl_reload()?;
-        }
-    } else {
-        restore_file(backup_path, &toggles_dir, toggle)?;
-        hyprctl_reload()?;
-    }
-    Ok(())
+    undo_toggle_in(name, backup_path, &toggles_dir, path_env.as_deref())
 }
 
 #[cfg(test)]
@@ -498,45 +538,144 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
+    fn write_script(path: &Path, body: &str) {
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     #[test]
-    fn resolves_toggle_commands_safely_for_custom_state_home() {
-        let base = scratch("cmd");
-        let home = base.join("home");
-        let default_dir = home.join(".local/state/omarchy/toggles/hypr");
-        let custom_dir = base.join("custom-state/omarchy/toggles/hypr");
+    fn reverts_both_corner_toggles_with_backups_for_each() {
+        let base = scratch("corners-both");
+        let toggles_dir = base.join("omarchy/toggles/hypr");
+        let backups = base.join("aresta/backups/toggles");
         let shim_dir = base.join("shims");
+        let cmd_log = base.join("corners.log");
+        let reload_log = base.join("hyprctl.log");
+        fs::create_dir_all(&toggles_dir).unwrap();
         fs::create_dir_all(&shim_dir).unwrap();
-        let shim = shim_dir.join("omarchy-hyprland-toggle");
-        fs::write(&shim, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let sharp = "hl.config({ decoration = { rounding = 0 } })\n";
+        let rounded = "hl.config({ decoration = { rounding = 6 } })\n";
+        fs::write(toggles_dir.join("corners-sharp.lua"), sharp).unwrap();
+        fs::write(toggles_dir.join("corners-rounded.lua"), rounded).unwrap();
+
+        write_script(
+            &shim_dir.join("omarchy-hyprland-corners"),
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\nrm -f '{}/corners-sharp.lua' '{}/corners-rounded.lua'\n",
+                cmd_log.display(),
+                toggles_dir.display(),
+                toggles_dir.display(),
+            ),
+        );
+        write_script(
+            &shim_dir.join("hyprctl"),
+            &format!("#!/bin/sh\necho \"$*\" >> '{}'\n", reload_log.display()),
+        );
+
+        let reverted = revert_toggle_in(
+            "corners-sharp",
+            &toggles_dir,
+            &backups,
+            "20261201-010203",
+            Some(shim_dir.as_os_str()),
+        )
+        .unwrap();
+
+        assert_eq!(reverted.len(), 2);
+        assert_eq!(reverted[0].toggle, "corners-sharp");
+        assert_eq!(reverted[1].toggle, "corners-rounded");
+        assert_eq!(fs::read_to_string(&reverted[0].backup_path).unwrap(), sharp);
+        assert_eq!(
+            fs::read_to_string(&reverted[1].backup_path).unwrap(),
+            rounded
+        );
+        assert!(!toggles_dir.join("corners-sharp.lua").exists());
+        assert!(!toggles_dir.join("corners-rounded.lua").exists());
+        assert_eq!(fs::read_to_string(&cmd_log).unwrap().trim(), "theme");
+        assert!(!reload_log.exists());
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn revert_removes_leftover_file_and_reloads() {
+        let base = scratch("revert-leftover");
+        let toggles_dir = base.join("omarchy/toggles/hypr");
+        let backups = base.join("aresta/backups/toggles");
+        let shim_dir = base.join("shims");
+        let reload_log = base.join("hyprctl.log");
+        fs::create_dir_all(&toggles_dir).unwrap();
+        fs::create_dir_all(&shim_dir).unwrap();
+
+        let content = "hl.config({ general = { border_size = 0 } })\n";
+        fs::write(toggles_dir.join("window-no-gaps.lua"), content).unwrap();
+        write_script(
+            &shim_dir.join("omarchy-hyprland-toggle"),
+            "#!/bin/sh\nexit 0\n",
+        );
+        write_script(
+            &shim_dir.join("hyprctl"),
+            &format!("#!/bin/sh\necho \"$*\" >> '{}'\n", reload_log.display()),
+        );
+
+        let reverted = revert_toggle_in(
+            "window-no-gaps",
+            &toggles_dir,
+            &backups,
+            "20261201-010203",
+            Some(shim_dir.as_os_str()),
+        )
+        .unwrap();
+
+        assert_eq!(reverted.len(), 1);
+        assert_eq!(reverted[0].toggle, "window-no-gaps");
+        assert_eq!(
+            fs::read_to_string(&reverted[0].backup_path).unwrap(),
+            content
+        );
+        assert!(!toggles_dir.join("window-no-gaps.lua").exists());
+        assert_eq!(fs::read_to_string(&reload_log).unwrap().trim(), "reload");
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn undo_falls_back_to_backup_when_command_fails() {
+        let base = scratch("undo-fallback");
+        let toggles_dir = base.join("omarchy/toggles/hypr");
+        let backup_dir = base.join("aresta/backups/toggles/20261201-010203");
+        let shim_dir = base.join("shims");
+        let reload_log = base.join("hyprctl.log");
+        fs::create_dir_all(&toggles_dir).unwrap();
+        fs::create_dir_all(&backup_dir).unwrap();
+        fs::create_dir_all(&shim_dir).unwrap();
+
+        let content = "hl.config({ animations = { enabled = false } })\n";
+        let backup_path = backup_dir.join("no-animations.lua");
+        fs::write(&backup_path, content).unwrap();
+        write_script(
+            &shim_dir.join("omarchy-toggle-animations"),
+            "#!/bin/sh\nexit 1\n",
+        );
+        write_script(
+            &shim_dir.join("hyprctl"),
+            &format!("#!/bin/sh\necho \"$*\" >> '{}'\n", reload_log.display()),
+        );
+
+        undo_toggle_in(
+            "no-animations",
+            &backup_path,
+            &toggles_dir,
+            Some(shim_dir.as_os_str()),
+        )
+        .unwrap();
 
         assert_eq!(
-            command_for(
-                "omarchy-hyprland-toggle",
-                &custom_dir,
-                &home,
-                Some(shim_dir.as_os_str()),
-            ),
-            Some(shim)
+            fs::read_to_string(toggles_dir.join("no-animations.lua")).unwrap(),
+            content
         );
-        assert_eq!(
-            command_for(
-                "omarchy-hyprland-toggle",
-                &custom_dir,
-                &home,
-                Some(OsStr::new("/usr/bin")),
-            ),
-            None
-        );
-        assert!(
-            command_for(
-                "omarchy-hyprland-toggle",
-                &default_dir,
-                &home,
-                Some(OsStr::new("")),
-            )
-            .is_none()
-        );
+        assert_eq!(fs::read_to_string(&reload_log).unwrap().trim(), "reload");
 
         fs::remove_dir_all(&base).unwrap();
     }

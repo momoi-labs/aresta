@@ -1166,9 +1166,42 @@ impl qobject::Backend {
         }
     }
 
-    pub fn refresh_check(mut self: Pin<&mut Self>) {
-        if self.reload_at.is_some() {
-            self.as_mut().rust_mut().reload_at = None;
+    fn start_scan(mut self: Pin<&mut Self>, show_spinner: bool, force_bump: bool) {
+        let needs_reload = self.as_mut().rust_mut().reload_at.take().is_some();
+        let settings = self.settings.clone();
+        let newest = theme::newest(&self.check_requests);
+        let thread = self.qt_thread();
+        if show_spinner {
+            self.as_mut().set_checking(true);
+        }
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            if needs_reload {
+                let _ = Command::new("hyprctl")
+                    .arg("reload")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            let result = check::scan(&settings);
+            if show_spinner && let Some(remaining) = CHECK_SPIN_MIN.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+            let _ = thread.queue(move |mut backend| {
+                if !newest() {
+                    return;
+                }
+                if *backend.checking() {
+                    backend.as_mut().set_checking(false);
+                }
+                backend.apply_scan(result, force_bump);
+            });
+        });
+    }
+
+    fn refresh_check_sync(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().reload_at.take().is_some() {
             let _ = Command::new("hyprctl")
                 .arg("reload")
                 .stdin(Stdio::null())
@@ -1181,37 +1214,15 @@ impl qobject::Backend {
             self.as_mut().set_checking(false);
         }
         let result = check::scan(&self.settings);
-        self.apply_scan(result, false);
+        self.apply_scan(result, true);
     }
 
-    pub fn check_again(mut self: Pin<&mut Self>) {
-        if self.reload_at.is_some() {
-            self.as_mut().rust_mut().reload_at = None;
-            let _ = Command::new("hyprctl")
-                .arg("reload")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-        let settings = self.settings.clone();
-        let newest = theme::newest(&self.check_requests);
-        let thread = self.qt_thread();
-        self.as_mut().set_checking(true);
-        std::thread::spawn(move || {
-            let started = Instant::now();
-            let result = check::scan(&settings);
-            if let Some(remaining) = CHECK_SPIN_MIN.checked_sub(started.elapsed()) {
-                std::thread::sleep(remaining);
-            }
-            let _ = thread.queue(move |mut backend| {
-                if !newest() {
-                    return;
-                }
-                backend.as_mut().set_checking(false);
-                backend.apply_scan(result, true);
-            });
-        });
+    pub fn refresh_check(self: Pin<&mut Self>) {
+        self.start_scan(false, false);
+    }
+
+    pub fn check_again(self: Pin<&mut Self>) {
+        self.start_scan(true, true);
     }
 
     pub fn page_warning(&self, page: &QString) -> QString {
@@ -1261,18 +1272,19 @@ impl qobject::Backend {
     pub fn revert_toggle(mut self: Pin<&mut Self>, name: &QString) {
         let toggle = name.to_string();
         match toggles::revert_toggle(&toggle) {
-            Ok(entry) => {
+            Ok(entries) => {
                 let reverted = &mut self.as_mut().rust_mut().reverted;
-                reverted.retain(|existing| existing.toggle != entry.toggle);
-                reverted.push(entry);
+                for entry in entries {
+                    reverted.retain(|existing| existing.toggle != entry.toggle);
+                    reverted.push(entry);
+                }
                 self.as_mut().report(Ok(()));
             }
             Err(message) => {
                 self.as_mut().report(Err(message));
             }
         }
-        self.as_mut().refresh_check();
-        self.bump_check();
+        self.as_mut().refresh_check_sync();
     }
 
     pub fn undo_revert(mut self: Pin<&mut Self>, name: &QString) {
@@ -1297,8 +1309,7 @@ impl qobject::Backend {
                 self.as_mut().report(Err(message));
             }
         }
-        self.as_mut().refresh_check();
-        self.bump_check();
+        self.as_mut().refresh_check_sync();
     }
 
     pub fn row_disabled(&self, key: &QString) -> bool {
