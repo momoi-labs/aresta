@@ -676,10 +676,23 @@ impl qobject::Backend {
 
         if self.reload_at.is_some_and(|at| Instant::now() >= at) {
             self.as_mut().rust_mut().reload_at = None;
-            let result = spawn("hyprctl", &["reload"]);
-            if result.is_err() {
-                self.report(result);
-            }
+            let thread = self.qt_thread();
+            std::thread::spawn(move || {
+                let result = Command::new("hyprctl")
+                    .arg("reload")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|_| ())
+                    .map_err(|error| format!("hyprctl: {error}"));
+                let _ = thread.queue(move |mut backend| {
+                    if result.is_err() {
+                        backend.as_mut().report(result);
+                    }
+                    backend.refresh_check();
+                });
+            });
         }
     }
 

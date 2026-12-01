@@ -444,7 +444,13 @@ pub fn parse_getoption(kind: ValueKind, json_text: &str) -> Option<OptionValue> 
         ValueKind::Text => value
             .get("str")
             .and_then(|entry| entry.as_str())
-            .map(|text| OptionValue::Text(text.to_string())),
+            .map(|text| {
+                OptionValue::Text(if text == "[[EMPTY]]" {
+                    String::new()
+                } else {
+                    text.to_string()
+                })
+            }),
     }
 }
 
@@ -1304,6 +1310,20 @@ mod tests {
                 r#"{"option":"plugin:hyprbars:inactive_button_color","int":2576256659,"set":true}"#
             ),
             Some(OptionValue::Color(0x998e_8e93))
+        );
+        assert_eq!(
+            parse_getoption(
+                ValueKind::Text,
+                r#"{"option":"plugin:hyprbars:workspace_tag","str":"[[EMPTY]]","set":true}"#
+            ),
+            Some(OptionValue::Text(String::new()))
+        );
+        assert_eq!(
+            parse_getoption(
+                ValueKind::Text,
+                r#"{"option":"plugin:hyprbars:bar_text_align","str":"center","set":true}"#
+            ),
+            Some(OptionValue::Text("center".to_string()))
         );
     }
 
