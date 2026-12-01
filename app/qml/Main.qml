@@ -746,7 +746,6 @@ Window {
                 ? qsTr("1 setting differs from Aresta.")
                 : qsTr("%1 settings differ from Aresta.").arg(store.divergenceCount))
               : ""
-          readonly property string buttonLabel: pageMessage !== "" ? qsTr("Details") : qsTr("Open Check")
           visible: message !== ""
           width: page.width
           height: bannerRow.height
@@ -759,15 +758,15 @@ Window {
 
           Item {
             id: bannerRow
-            readonly property real maxTextWidth: Math.max(0, toggleBanner.width - 20 - warnIcon.width - 6 - 10 - bannerButton.width)
-            width: warnIcon.width + 6 + bannerText.width + 10 + bannerButton.width
-            height: Math.max(warnIcon.height, bannerText.implicitHeight, bannerButton.height)
+            readonly property real maxTextWidth: Math.max(0, toggleBanner.width - 20 - warnIcon.width - 6 - 6 - bannerLink.implicitWidth)
+            width: warnIcon.width + 6 + bannerText.width + 6 + bannerLink.implicitWidth
+            height: Math.max(warnIcon.height, bannerText.implicitHeight, bannerLink.implicitHeight)
             anchors.horizontalCenter: parent.horizontalCenter
 
             Shape {
               id: warnIcon
               x: 0
-              y: Math.max(0, Math.round((bannerRow.height - height) / 2))
+              y: 0
               width: 14
               height: 14
               preferredRendererType: Shape.CurveRenderer
@@ -791,7 +790,7 @@ Window {
             Text {
               id: bannerText
               x: warnIcon.width + 6
-              y: Math.max(0, Math.round((bannerRow.height - implicitHeight) / 2))
+              y: Math.max(0, Math.round((warnIcon.height - implicitHeight) / 2))
               width: Math.min(Math.ceil(bannerMetrics.advanceWidth), bannerRow.maxTextWidth)
               text: toggleBanner.message
               color: look.textSecondary
@@ -801,29 +800,26 @@ Window {
               wrapMode: Text.Wrap
             }
 
-            Rectangle {
-              id: bannerButton
-              x: warnIcon.width + 6 + bannerText.width + 10
-              y: Math.max(0, Math.round((bannerRow.height - height) / 2))
-              width: bannerButtonLabel.implicitWidth + 16
-              height: 22
-              radius: 6
-              color: bannerButtonArea.pressed ? look.control : look.controlSoft
-              border.width: 1
-              border.color: look.controlBorder
-
-              Text {
-                id: bannerButtonLabel
-                anchors.centerIn: parent
-                text: toggleBanner.buttonLabel
-                color: look.text
-                font.family: look.fontFamily
-                font.pixelSize: 11
-              }
+            Text {
+              id: bannerLink
+              x: warnIcon.width + 6 + bannerText.width + 6
+              anchors.baseline: bannerText.baseline
+              text: qsTr("Details…")
+              color: look.accent
+              opacity: bannerLinkArea.pressed ? 0.7 : 1
+              font.family: look.fontFamily
+              font.pixelSize: 11
+              font.underline: bannerLinkArea.containsMouse || activeFocus
+              activeFocusOnTab: true
+              Keys.onReturnPressed: window.open("check")
+              Keys.onEnterPressed: window.open("check")
+              Keys.onSpacePressed: window.open("check")
 
               MouseArea {
-                id: bannerButtonArea
+                id: bannerLinkArea
                 anchors.fill: parent
+                anchors.margins: -4
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: window.open("check")
               }
