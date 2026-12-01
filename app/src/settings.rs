@@ -271,6 +271,11 @@ pub const PAGES: &[Page] = &[
         ],
         plugin: None,
     },
+    Page {
+        id: "check",
+        keys: &[],
+        plugin: None,
+    },
 ];
 
 pub fn page(id: &str) -> Option<&'static Page> {

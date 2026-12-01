@@ -26,7 +26,8 @@ pub mod qobject {
         #[qproperty(QString, auto_error, cxx_name = "autoError")]
         #[qproperty(i32, wallpapers)]
         #[qproperty(i32, thumbnails)]
-        #[qproperty(QStringList, active_toggles, cxx_name = "activeToggles")]
+        #[qproperty(i32, check_revision, cxx_name = "checkRevision")]
+        #[qproperty(i32, divergence_count, cxx_name = "divergenceCount")]
         type Backend = super::BackendRust;
 
         #[qinvokable]
@@ -176,8 +177,28 @@ pub mod qobject {
         fn restore_defaults(self: Pin<&mut Self>, page: &QString);
 
         #[qinvokable]
-        #[cxx_name = "refreshToggles"]
-        fn refresh_toggles(self: Pin<&mut Self>);
+        #[cxx_name = "refreshCheck"]
+        fn refresh_check(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "pageWarning"]
+        fn page_warning(&self, page: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "checkItems"]
+        fn check_items(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "revertedToggles"]
+        fn reverted_toggles(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "revertToggle"]
+        fn revert_toggle(self: Pin<&mut Self>, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "undoRevert"]
+        fn undo_revert(self: Pin<&mut Self>, name: &QString);
 
         #[qinvokable]
         #[cxx_name = "rowDisabled"]
@@ -190,6 +211,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "effectiveNumber"]
         fn effective_number(&self, key: &QString) -> f64;
+
+        #[qinvokable]
+        #[cxx_name = "effectiveText"]
+        fn effective_text(&self, key: &QString) -> QString;
     }
 
     impl cxx_qt::Initialize for Backend {}
@@ -197,15 +222,17 @@ pub mod qobject {
 }
 
 use crate::auto;
+use crate::check::{self, ScanResult};
 use crate::keys;
 use crate::settings::{self, Page, Settings, Value};
 use crate::theme;
 use crate::thumbnail;
-use crate::toggles;
+use crate::toggles::{self, RevertedToggle};
 use crate::wallpaper;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -237,14 +264,16 @@ pub struct BackendRust {
     auto_error: QString,
     wallpapers: i32,
     thumbnails: i32,
-    active_toggles: QStringList,
+    check_revision: i32,
+    divergence_count: i32,
     thumbnail_queue: thumbnail::Queue,
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
-    toggles: Vec<&'static str>,
+    scan: ScanResult,
+    reverted: Vec<RevertedToggle>,
     settings: Settings,
     settings_stamp: Option<SystemTime>,
     colors_stamp: Option<SystemTime>,
@@ -271,14 +300,16 @@ impl Default for BackendRust {
             auto_error: QString::default(),
             wallpapers: 0,
             thumbnails: 0,
-            active_toggles: QStringList::default(),
+            check_revision: 0,
+            divergence_count: 0,
             thumbnail_queue: thumbnail::Queue::default(),
             modes: Vec::new(),
             theme_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
-            toggles: Vec::new(),
+            scan: ScanResult::default(),
+            reverted: Vec::new(),
             settings: Settings::load(),
             settings_stamp: modified(&Settings::path()),
             colors_stamp: None,
@@ -427,7 +458,7 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().refresh_wallpaper();
         self.as_mut().refresh_auto();
         self.as_mut().refresh_plugins();
-        self.as_mut().refresh_toggles();
+        self.as_mut().refresh_check();
     }
 }
 
@@ -1074,23 +1105,105 @@ impl qobject::Backend {
         }
     }
 
-    pub fn refresh_toggles(mut self: Pin<&mut Self>) {
-        let found = toggles::active();
-        if self.toggles == found {
+    fn bump_check(mut self: Pin<&mut Self>) {
+        let next = self.check_revision().wrapping_add(1);
+        self.as_mut().set_check_revision(next);
+    }
+
+    pub fn refresh_check(mut self: Pin<&mut Self>) {
+        if self.reload_at.is_some() {
+            self.as_mut().rust_mut().reload_at = None;
+            let _ = Command::new("hyprctl")
+                .arg("reload")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let result = check::scan(&self.settings);
+        let count = result.divergence_count() as i32;
+        if self.scan == result && *self.divergence_count() == count {
             return;
         }
-        let active: QStringList = found.iter().copied().map(QString::from).collect();
-        self.as_mut().rust_mut().toggles = found;
-        self.as_mut().set_active_toggles(active);
+        self.as_mut().rust_mut().scan = result;
+        self.as_mut().set_divergence_count(count);
+        self.bump_check();
+    }
+
+    pub fn page_warning(&self, page: &QString) -> QString {
+        QString::from(&self.scan.page_warning(&page.to_string()))
+    }
+
+    pub fn check_items(&self) -> QString {
+        QString::from(&self.scan.items_json())
+    }
+
+    pub fn reverted_toggles(&self) -> QString {
+        let home = theme::home();
+        let rows: Vec<serde_json::Value> = self
+            .reverted
+            .iter()
+            .map(|entry| {
+                json!({
+                    "toggle": entry.toggle,
+                    "label": toggles::label(entry.toggle),
+                    "backupPath": check::short_path(&entry.backup_path, &home),
+                })
+            })
+            .collect();
+        QString::from(&serde_json::Value::Array(rows).to_string())
+    }
+
+    pub fn revert_toggle(mut self: Pin<&mut Self>, name: &QString) {
+        let toggle = name.to_string();
+        match toggles::revert_toggle(&toggle) {
+            Ok(entry) => {
+                let reverted = &mut self.as_mut().rust_mut().reverted;
+                reverted.retain(|existing| existing.toggle != entry.toggle);
+                reverted.push(entry);
+                self.as_mut().report(Ok(()));
+            }
+            Err(message) => {
+                self.as_mut().report(Err(message));
+            }
+        }
+        self.as_mut().refresh_check();
+        self.bump_check();
+    }
+
+    pub fn undo_revert(mut self: Pin<&mut Self>, name: &QString) {
+        let toggle = name.to_string();
+        let backup = self
+            .reverted
+            .iter()
+            .find(|entry| entry.toggle == toggle)
+            .map(|entry| entry.backup_path.clone());
+        let Some(backup_path) = backup else {
+            return;
+        };
+        match toggles::undo_toggle(&toggle, &backup_path) {
+            Ok(()) => {
+                self.as_mut()
+                    .rust_mut()
+                    .reverted
+                    .retain(|entry| entry.toggle != toggle);
+                self.as_mut().report(Ok(()));
+            }
+            Err(message) => {
+                self.as_mut().report(Err(message));
+            }
+        }
+        self.as_mut().refresh_check();
+        self.bump_check();
     }
 
     pub fn row_disabled(&self, key: &QString) -> bool {
-        toggles::row_disabled(&self.toggles, &key.to_string())
+        self.scan.row_disabled(&key.to_string())
     }
 
     pub fn effective_flag(&self, key: &QString) -> bool {
         let key = key.to_string();
-        if let Some(value) = toggles::effective_flag(&self.toggles, &key) {
+        if let Some(value) = self.scan.effective_flag(&key) {
             return value;
         }
         matches!(self.settings.get(&key), Some(Value::Flag(true)))
@@ -1098,12 +1211,23 @@ impl qobject::Backend {
 
     pub fn effective_number(&self, key: &QString) -> f64 {
         let key = key.to_string();
-        if let Some(value) = toggles::effective_number(&self.toggles, &key) {
+        if let Some(value) = self.scan.effective_number(&key, &self.settings) {
             return value;
         }
         match self.settings.get(&key) {
             Some(Value::Number(number)) => *number,
             _ => 0.0,
+        }
+    }
+
+    pub fn effective_text(&self, key: &QString) -> QString {
+        let key = key.to_string();
+        if let Some(value) = self.scan.effective_text(&key) {
+            return QString::from(&value);
+        }
+        match self.settings.get(&key) {
+            Some(Value::Text(text)) => QString::from(text),
+            _ => QString::default(),
         }
     }
 }

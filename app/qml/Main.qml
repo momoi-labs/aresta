@@ -149,30 +149,6 @@ Window {
     }
   }
 
-  readonly property var toggleLabels: ({
-    windows: {
-      "window-no-gaps": qsTr("No gaps (corners and border)"),
-      "corners-sharp": qsTr("Sharp corners (corners)"),
-      "corners-rounded": qsTr("Rounded corners (corners)"),
-      "no-animations": qsTr("No animations (shadows)")
-    },
-    animations: {
-      "no-animations": qsTr("No animations (transitions)")
-    }
-  })
-
-  function pageToggleWarning(pageId) {
-    var map = toggleLabels[pageId]
-    if (!map) return ""
-    var active = Array.from(store.activeToggles)
-    var items = []
-    for (var i = 0; i < active.length; i++) {
-      if (map[active[i]]) items.push(map[active[i]])
-    }
-    if (items.length === 0) return ""
-    return qsTr("Some settings on this page are set by Omarchy: %1.").arg(items.join(", "))
-  }
-
   readonly property string themeTitle: store.revision >= 0 ? store.themeTitle(store.themeName) : ""
 
   function fileUrl(path) {
@@ -355,7 +331,8 @@ Window {
         { type: "shortcut", key: "shortcut_quake_toggle", label: qsTr("Toggle Quake console") },
         { type: "shortcut", key: "shortcut_quake_move", label: qsTr("Move window to Quake console") }
       ] }
-    ] }
+    ] },
+    { id: "check", name: qsTr("Check"), block: 3, groups: [] }
   ]
 
   readonly property var currentSection: {
@@ -441,11 +418,11 @@ Window {
     onTriggered: store.tick()
   }
 
-  onPanelChanged: store.refreshToggles()
+  onPanelChanged: store.refreshCheck()
   onActiveChanged: {
     if (active) {
       store.refreshThemes()
-      store.refreshToggles()
+      store.refreshCheck()
     } else {
       store.stopRecording()
     }
@@ -565,6 +542,8 @@ Window {
           radius: 10
           color: entry.selected ? look.accent : area.containsMouse ? look.hover : "transparent"
 
+          readonly property bool hasBadge: !entry.searching && entry.sectionId === "check" && store.divergenceCount > 0
+
           SectionIcon {
             x: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -573,7 +552,7 @@ Window {
 
           Column {
             x: 39
-            width: parent.width - 47
+            width: parent.width - 47 - (item.hasBadge ? countBadge.width + 8 : 0)
             anchors.verticalCenter: parent.verticalCenter
 
             Text {
@@ -591,6 +570,29 @@ Window {
               color: look.textSecondary
               font.family: look.fontFamily
               font.pixelSize: 11
+            }
+          }
+
+          Rectangle {
+            id: countBadge
+            visible: item.hasBadge
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(18, countBadgeText.implicitWidth + 10)
+            height: 18
+            radius: 9
+            color: entry.selected ? look.accentText : look.warningBadge
+
+            Text {
+              id: countBadgeText
+              anchors.centerIn: parent
+              text: store.divergenceCount
+              color: entry.selected ? look.accent : look.warningBadgeText
+              font.family: look.fontFamily
+              font.pixelSize: 11
+              font.weight: Font.Bold
+              font.features: { "tnum": 1 }
             }
           }
 
@@ -735,7 +737,16 @@ Window {
 
         Item {
           id: toggleBanner
-          readonly property string message: window.pageToggleWarning(window.currentSection.id)
+          readonly property string pageMessage: store.checkRevision >= 0 ? store.pageWarning(window.currentSection.id) : ""
+          readonly property bool openAlert: window.currentSection.id === "appearance" && pageMessage === "" && store.divergenceCount > 0
+          readonly property string message: pageMessage !== ""
+            ? pageMessage
+            : openAlert
+              ? (store.divergenceCount === 1
+                ? qsTr("1 setting differs from Aresta.")
+                : qsTr("%1 settings differ from Aresta.").arg(store.divergenceCount))
+              : ""
+          readonly property string buttonLabel: pageMessage !== "" ? qsTr("Details") : qsTr("Open Check")
           visible: message !== ""
           width: page.width
           height: bannerRow.height
@@ -748,15 +759,15 @@ Window {
 
           Item {
             id: bannerRow
-            readonly property real maxTextWidth: Math.max(0, toggleBanner.width - 20 - warnIcon.width - 6)
-            width: warnIcon.width + 6 + bannerText.width
-            height: Math.max(warnIcon.height, bannerText.implicitHeight)
+            readonly property real maxTextWidth: Math.max(0, toggleBanner.width - 20 - warnIcon.width - 6 - 10 - bannerButton.width)
+            width: warnIcon.width + 6 + bannerText.width + 10 + bannerButton.width
+            height: Math.max(warnIcon.height, bannerText.implicitHeight, bannerButton.height)
             anchors.horizontalCenter: parent.horizontalCenter
 
             Shape {
               id: warnIcon
               x: 0
-              y: 0
+              y: Math.max(0, Math.round((bannerRow.height - height) / 2))
               width: 14
               height: 14
               preferredRendererType: Shape.CurveRenderer
@@ -780,7 +791,7 @@ Window {
             Text {
               id: bannerText
               x: warnIcon.width + 6
-              y: Math.max(0, Math.round((warnIcon.height - implicitHeight) / 2))
+              y: Math.max(0, Math.round((bannerRow.height - implicitHeight) / 2))
               width: Math.min(Math.ceil(bannerMetrics.advanceWidth), bannerRow.maxTextWidth)
               text: toggleBanner.message
               color: look.textSecondary
@@ -789,7 +800,42 @@ Window {
               horizontalAlignment: Text.AlignHCenter
               wrapMode: Text.Wrap
             }
+
+            Rectangle {
+              id: bannerButton
+              x: warnIcon.width + 6 + bannerText.width + 10
+              y: Math.max(0, Math.round((bannerRow.height - height) / 2))
+              width: bannerButtonLabel.implicitWidth + 16
+              height: 22
+              radius: 6
+              color: bannerButtonArea.pressed ? look.control : look.controlSoft
+              border.width: 1
+              border.color: look.controlBorder
+
+              Text {
+                id: bannerButtonLabel
+                anchors.centerIn: parent
+                text: toggleBanner.buttonLabel
+                color: look.text
+                font.family: look.fontFamily
+                font.pixelSize: 11
+              }
+
+              MouseArea {
+                id: bannerButtonArea
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: window.open("check")
+              }
+            }
           }
+        }
+
+        Loader {
+          active: window.currentSection.id === "check"
+          visible: active
+          width: page.width
+          sourceComponent: checkPageView
         }
 
         Repeater {
@@ -899,6 +945,7 @@ Window {
         }
 
         Item {
+          visible: window.currentSection.id !== "check"
           width: page.width
           height: restoreButton.height
 
@@ -948,6 +995,15 @@ Window {
     id: folderDialog
     title: qsTr("Add Folder")
     onAccepted: store.addFolder(window.localPath(selectedFolder))
+  }
+
+  Component {
+    id: checkPageView
+
+    CheckPage {
+      ui: look
+      backend: store
+    }
   }
 
   Component {

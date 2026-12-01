@@ -62,6 +62,7 @@ fn main() {
         "qml/AppearancePreview.qml",
         "qml/AnimationPreview.qml",
         "qml/WindowFrame.qml",
+        "qml/CheckPage.qml",
     ]))
     .qt_module("Quick")
     .qrc(&qrc_path)
