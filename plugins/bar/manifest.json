@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dev.momoi-labs.aresta",
   "name": "Aresta",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Sebastian Webber",
   "description": "A crafted desktop, with rounded edges: a slim top bar, traffic-light title bars on floating workspaces, rounded corners and soft shadows on every window",
   "kinds": [

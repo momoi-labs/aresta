@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dev.momoi-labs.aresta.dock",
   "name": "Aresta Dock",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Sebastian Webber",
   "description": "A dock with pinned, recent and minimized items",
   "kinds": [

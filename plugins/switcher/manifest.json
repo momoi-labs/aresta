@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dev.momoi-labs.aresta.switcher",
   "name": "Aresta App Switcher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Sebastian Webber",
   "description": "A Cmd+Tab style app switcher",
   "kinds": [

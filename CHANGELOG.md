@@ -1,5 +1,15 @@
 # aresta
 
+## 0.3.0
+
+### Minor Changes
+
+- 5a718be: Extend the Aresta Settings Doctor page with system, plugin, service, and file health checks (`settings.toml` validation, `hyprbars` and `aresta-windows` Hyprland plugins, `aresta-auto.timer`, `aresta.lua` wiring, and shell plugin, theme, and wallpaper hook symlinks), error-severity status badges, and copyable fix commands with clipboard confirmation.
+
+### Patch Changes
+
+- 60a332c: Rename the package and repository references to `aresta` (`momoi-labs/aresta`) and update `install.sh` to download prebuilt `aresta-settings` releases from `momoi-labs/aresta`.
+
 ## 0.2.0
 
 ### Minor Changes
