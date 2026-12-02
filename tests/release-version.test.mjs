@@ -24,7 +24,7 @@ function writeFixtureFile(cwd, relPath, contents) {
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "aresta-version-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFixtureFile(cwd, "package.json", JSON.stringify({ name: "omarchy-aresta", version: "0.2.0", private: true }));
+  writeFixtureFile(cwd, "package.json", JSON.stringify({ name: "aresta", version: "0.2.0", private: true }));
   writeFixtureFile(
     cwd,
     "app/Cargo.toml",
@@ -82,10 +82,10 @@ test("notes extracts only the current release entry and rejects missing entries"
   writeFixtureFile(
     cwd,
     "CHANGELOG.md",
-    "# omarchy-aresta\n\n## 0.2.0\n\n### Minor Changes\n\n- Release binaries.\n\n## 0.1.0\n\n- Initial.\n",
+    "# aresta\n\n## 0.2.0\n\n### Minor Changes\n\n- Release binaries.\n\n## 0.1.0\n\n- Initial.\n",
   );
   assert.equal(run(cwd, "notes").stdout, "### Minor Changes\n\n- Release binaries.\n");
-  writeFixtureFile(cwd, "CHANGELOG.md", "# omarchy-aresta\n");
+  writeFixtureFile(cwd, "CHANGELOG.md", "# aresta\n");
   assert.notEqual(run(cwd, "notes").status, 0);
 });
 
@@ -126,7 +126,7 @@ test("the version workflow skips untagged initial state and tags a merged versio
   assert.equal(readFileSync(output, "utf8"), "");
   assert.equal(exec("git", ["tag", "-l"]), "");
 
-  writeFixtureFile(cwd, ".changeset/test.md", '---\n"omarchy-aresta": minor\n---\n\nPublish Arch binary.\n');
+  writeFixtureFile(cwd, ".changeset/test.md", '---\n"aresta": minor\n---\n\nPublish Arch binary.\n');
   exec("npm", ["run", "version:packages"]);
   const version = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).version;
   assert.equal(version, "0.2.0");

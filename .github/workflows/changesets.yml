@@ -37,8 +37,8 @@ jobs:
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d
         with:
           version: npm run version:packages
-          title: "chore: release omarchy-aresta"
-          commit: "chore: release omarchy-aresta"
+          title: "chore: release aresta"
+          commit: "chore: release aresta"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

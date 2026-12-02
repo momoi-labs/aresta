@@ -309,7 +309,7 @@ else
           version=$1 dest=$2
           pkg="aresta-settings-v${version}-linux-x86_64"
           archive="${pkg}.tar.gz"
-          base="https://github.com/momoi-labs/omarchy-aresta/releases/download/v${version}"
+          base="https://github.com/momoi-labs/aresta/releases/download/v${version}"
           curl -fsSL --proto "=https" --connect-timeout 15 -o "$dest/SHA256SUMS" "$base/SHA256SUMS"
           re="^[0-9a-fA-F]{64} [ *](.+)$"
           checksum_line=""

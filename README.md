@@ -242,8 +242,8 @@ cargo build --release --manifest-path app/Cargo.toml
 ## Install
 
 ```sh
-git clone https://github.com/momoi-labs/omarchy-aresta
-cd omarchy-aresta
+git clone https://github.com/momoi-labs/aresta
+cd aresta
 ./install.sh
 ```
 
