@@ -378,7 +378,8 @@ fn parse_gradient(raw: &str) -> OptionValue {
         .filter(|part| !part.ends_with("deg"))
         .collect();
     if let [single] = stops.as_slice()
-        && single.len() == 8
+        && !single.is_empty()
+        && single.len() <= 8
         && single.chars().all(|ch| ch.is_ascii_hexdigit())
         && let Ok(argb) = u32::from_str_radix(single, 16)
     {
@@ -1447,9 +1448,30 @@ mod tests {
         assert_eq!(
             parse_getoption(
                 ValueKind::Color,
+                r#"{"option":"general:col.active_border","gradient":"d000000 0deg","set":true}"#
+            ),
+            Some(OptionValue::Color(0x0d00_0000))
+        );
+        assert_eq!(
+            parse_getoption(
+                ValueKind::Color,
+                r#"{"option":"general:col.active_border","gradient":"0 0deg","set":true}"#
+            ),
+            Some(OptionValue::Color(0x0000_0000))
+        );
+        assert_eq!(
+            parse_getoption(
+                ValueKind::Color,
                 r#"{"option":"general:col.active_border","gradient":"ff33ccff ff00ff99 45deg","set":true}"#
             ),
             Some(OptionValue::Text("ff33ccff ff00ff99 45deg".to_string()))
+        );
+        assert_eq!(
+            parse_getoption(
+                ValueKind::Color,
+                r#"{"option":"general:col.active_border","gradient":"123456789 0deg","set":true}"#
+            ),
+            Some(OptionValue::Text("123456789 0deg".to_string()))
         );
         assert_eq!(
             parse_getoption(
@@ -1511,6 +1533,33 @@ mod tests {
         assert_eq!(result.page_warning("windows"), "");
         assert_eq!(result.page_warning("animations"), "");
         assert!(!result.row_disabled("window_rounding"));
+
+        host.cleanup();
+    }
+
+    #[test]
+    fn scan_accepts_unpadded_light_border_gradient() {
+        let host = TestHost::healthy("light-unpadded-border");
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
+        settings.set("border_light_opacity", Value::Number(5.0));
+        let mut responses = matching_responses(false, true);
+        responses.insert(
+            "general:col.active_border",
+            r#"{"option":"general:col.active_border","gradient":"d000000 0deg","set":true}"#
+                .to_string(),
+        );
+        responses.insert(
+            "general:col.inactive_border",
+            r#"{"option":"general:col.inactive_border","gradient":"d000000 0deg","set":true}"#
+                .to_string(),
+        );
+        let mut env = scan_env(&host, true, false, true);
+        env.dark = false;
+        let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
+
+        assert_eq!(result.divergence_count(), 0);
+        assert_eq!(result.issue_count(), 0);
 
         host.cleanup();
     }
