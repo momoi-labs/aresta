@@ -321,7 +321,7 @@ exec "${resolveTool("uname")}" "$@"
       ? "0".repeat(64)
       : createHash("sha256").update(readFileSync(join(releaseDir, archive))).digest("hex")
     writeFileSync(join(releaseDir, "SHA256SUMS"), `${archiveHash}  ${archive}\n`)
-    const expectedBase = `https://github.com/momoi-labs/omarchy-aresta/releases/download/v${packageVersion}/`
+    const expectedBase = `https://github.com/momoi-labs/aresta/releases/download/v${packageVersion}/`
 
     writeExecutable(
       join(bin, "curl"),

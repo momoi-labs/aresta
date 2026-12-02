@@ -1,4 +1,4 @@
-# omarchy-aresta
+# aresta
 
 ## 0.2.0
 

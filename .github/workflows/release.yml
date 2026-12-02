@@ -170,7 +170,7 @@ jobs:
           archive="aresta-settings-v${version}-linux-x86_64.tar.gz"
           if changes="$(node scripts/release-version.mjs notes 2>/dev/null)"; then
             notes="$(cat <<EOF
-          ## omarchy-aresta ${tag}
+          ## aresta ${tag}
 
           ${changes}
 
