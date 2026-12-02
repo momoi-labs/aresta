@@ -32,6 +32,7 @@ QtObject {
   readonly property color ok: dark ? "#30d158" : "#248a3d"
   readonly property color warningBadge: dark ? "#e08600" : "#c97400"
   readonly property color warningBadgeText: "#ffffff"
+  readonly property color errorBadge: dark ? "#ff453a" : "#d70015"
 
   readonly property FontMetrics fontProbe: FontMetrics {}
 

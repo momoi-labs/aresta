@@ -1,8 +1,38 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::keys;
+use crate::theme;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidationError {
+    pub line: usize,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsCheck {
+    Missing,
+    Valid,
+    Invalid(Vec<ValidationError>),
+    Unreadable(String),
+}
+
+pub fn config_home_from(xdg_config_home: Option<&OsStr>, home: &Path) -> PathBuf {
+    xdg_config_home
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+}
+
+pub fn config_home() -> PathBuf {
+    config_home_from(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        &theme::home(),
+    )
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -291,8 +321,7 @@ pub struct Settings {
 
 impl Settings {
     pub fn path() -> PathBuf {
-        let home = std::env::var_os("HOME").unwrap_or_default();
-        PathBuf::from(home).join(".config/aresta/settings.toml")
+        config_home().join("aresta/settings.toml")
     }
 
     pub fn load() -> Self {
@@ -444,6 +473,156 @@ fn parse(default: &Value, raw: &str) -> Option<Value> {
                         .collect(),
                 )
             }),
+    }
+}
+
+fn valid_key_syntax(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+fn validate_quoted(key: &str, raw: &str) -> Result<(), String> {
+    if !raw.starts_with('"') {
+        return Err(format!("expected a quoted string for {key}, found {raw}"));
+    }
+    if raw.len() < 2 || !raw.ends_with('"') {
+        return Err(format!("unclosed string for {key}"));
+    }
+    if raw[1..raw.len() - 1].contains('"') {
+        return Err(format!("invalid string for {key}"));
+    }
+    Ok(())
+}
+
+fn validate_list(key: &str, raw: &str) -> Result<(), String> {
+    if !raw.starts_with('[') {
+        return Err(format!("expected a list for {key}, found {raw}"));
+    }
+    if !raw.ends_with(']') {
+        return Err(format!("unclosed list for {key}"));
+    }
+    let inner = raw[1..raw.len() - 1].trim();
+    if inner.is_empty() {
+        return Ok(());
+    }
+    let bytes = inner.as_bytes();
+    let mut index = 0;
+    let mut expect_item = true;
+    while index < bytes.len() {
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() {
+            break;
+        }
+        if expect_item {
+            if bytes[index] != b'"' {
+                return Err(format!("expected a quoted string in list for {key}"));
+            }
+            index += 1;
+            let mut closed = false;
+            while index < bytes.len() {
+                if bytes[index] == b'"' {
+                    closed = true;
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            if !closed {
+                return Err(format!("unclosed string in list for {key}"));
+            }
+            expect_item = false;
+        } else if bytes[index] == b',' {
+            index += 1;
+            expect_item = true;
+        } else {
+            return Err(format!("expected \",\" in list for {key}"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_value(key: &str, expected: &Value, raw: &str) -> Result<(), String> {
+    if raw.is_empty() {
+        return Err(format!("missing value for {key}"));
+    }
+    match expected {
+        Value::Number(_) => match raw.parse::<f64>() {
+            Ok(number) if number.is_finite() => Ok(()),
+            _ => Err(format!("expected a number for {key}, found {raw}")),
+        },
+        Value::Flag(_) => match raw {
+            "true" | "false" => Ok(()),
+            _ => Err(format!("expected true or false for {key}, found {raw}")),
+        },
+        Value::Text(_) => validate_quoted(key, raw),
+        Value::List(_) => validate_list(key, raw),
+    }
+}
+
+pub fn validate_text(text: &str) -> Vec<ValidationError> {
+    let entries = defaults();
+    let mut errors = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line_number = index + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, raw)) = trimmed.split_once('=') else {
+            errors.push(ValidationError {
+                line: line_number,
+                message: "expected \"key = value\"".to_string(),
+            });
+            continue;
+        };
+        let (key, raw) = (key.trim(), raw.trim());
+        if key.is_empty() {
+            errors.push(ValidationError {
+                line: line_number,
+                message: "missing key before \"=\"".to_string(),
+            });
+            continue;
+        }
+        if !valid_key_syntax(key) {
+            errors.push(ValidationError {
+                line: line_number,
+                message: format!("invalid key \"{key}\""),
+            });
+            continue;
+        }
+        let Some(entry) = entries.iter().find(|entry| entry.key == key) else {
+            errors.push(ValidationError {
+                line: line_number,
+                message: format!("unknown key \"{key}\""),
+            });
+            continue;
+        };
+        if let Err(message) = validate_value(key, &entry.value, raw) {
+            errors.push(ValidationError {
+                line: line_number,
+                message,
+            });
+        }
+    }
+    errors
+}
+
+pub fn validate_file(path: &Path) -> SettingsCheck {
+    match fs::read_to_string(path) {
+        Ok(text) => {
+            let errors = validate_text(&text);
+            if errors.is_empty() {
+                SettingsCheck::Valid
+            } else {
+                SettingsCheck::Invalid(errors)
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => SettingsCheck::Missing,
+        Err(error) => SettingsCheck::Unreadable(error.to_string()),
     }
 }
 
@@ -673,5 +852,136 @@ mod tests {
         let (changes, held) = settings.restorable(keyboard);
         assert_eq!(changes.len(), 2);
         assert!(held.is_empty());
+    }
+
+    #[test]
+    fn config_home_uses_absolute_xdg_override_or_home_dot_config() {
+        let home = Path::new("/home/tester");
+        assert_eq!(
+            config_home_from(Some(OsStr::new("/tmp/xdg-cfg")), home),
+            PathBuf::from("/tmp/xdg-cfg")
+        );
+        assert_eq!(
+            config_home_from(Some(OsStr::new("relative/cfg")), home),
+            PathBuf::from("/home/tester/.config")
+        );
+        assert_eq!(
+            config_home_from(None, home),
+            PathBuf::from("/home/tester/.config")
+        );
+    }
+
+    #[test]
+    fn validates_saved_defaults_and_comments_as_ok() {
+        let base = std::env::temp_dir().join(format!("aresta-settings-val-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let path = base.join("aresta/settings.toml");
+        assert_eq!(validate_file(&path), SettingsCheck::Missing);
+
+        let mut settings = fresh();
+        settings.path = path.clone();
+        settings.set(
+            "wallpaper_folders",
+            Value::List(vec!["/home/a".into(), "/home/b".into()]),
+        );
+        settings.save().unwrap();
+        assert_eq!(validate_file(&path), SettingsCheck::Valid);
+
+        assert!(validate_text("").is_empty());
+        assert!(validate_text("# comment\n\n  # indented\nbar_height = 30\n").is_empty());
+        assert!(validate_text("wallpaper_folders = [\"/a\", \"/b\",]\n").is_empty());
+        assert!(validate_text("clock_format = \"foo\\\"\n").is_empty());
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn validation_reports_syntax_type_and_unknown_key_errors_with_lines() {
+        let broken = [
+            "bar_height = 29",
+            "not a key value line",
+            "= 10",
+            "bad key = 1",
+            "dock.size = 58",
+            "dock_size = \"large\"",
+            "dock_size = NaN",
+            "dock_autohide = yes",
+            "clock_format = \"HH:mm",
+            "clock_format = HH:mm",
+            "clock_format = \"a\" \"b\"",
+            "wallpaper_folders = [\"/a\"",
+            "wallpaper_folders = \"/a\"",
+            "wallpaper_folders = [\"/a\" \"/b\"]",
+            "wallpaper_folders = [123]",
+            "wallpaper_folders = [\"/a]",
+        ]
+        .join("\n");
+
+        let errors = validate_text(&broken);
+        let lines: Vec<usize> = errors.iter().map(|error| error.line).collect();
+        assert_eq!(
+            lines,
+            vec![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        );
+        assert!(errors[0].message.contains("key = value"));
+        assert!(errors[1].message.contains("missing key"));
+        assert!(errors[2].message.contains("invalid key"));
+        assert!(errors[3].message.contains("unknown key \"dock.size\""));
+        assert!(
+            errors[4]
+                .message
+                .contains("expected a number for dock_size")
+        );
+        assert!(
+            errors[5]
+                .message
+                .contains("expected a number for dock_size")
+        );
+        assert!(
+            errors[6]
+                .message
+                .contains("expected true or false for dock_autohide")
+        );
+        assert!(
+            errors[7]
+                .message
+                .contains("unclosed string for clock_format")
+        );
+        assert!(
+            errors[8]
+                .message
+                .contains("expected a quoted string for clock_format")
+        );
+        assert!(
+            errors[9]
+                .message
+                .contains("invalid string for clock_format")
+        );
+        assert!(
+            errors[10]
+                .message
+                .contains("unclosed list for wallpaper_folders")
+        );
+        assert!(
+            errors[11]
+                .message
+                .contains("expected a list for wallpaper_folders")
+        );
+        assert!(errors[12].message.contains("expected \",\" in list"));
+        assert!(
+            errors[13]
+                .message
+                .contains("expected a quoted string in list")
+        );
+        assert!(errors[14].message.contains("unclosed string in list"));
+    }
+
+    #[test]
+    fn validation_reports_unreadable_directory_as_error() {
+        let base = std::env::temp_dir().join(format!("aresta-settings-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        assert!(matches!(validate_file(&base), SettingsCheck::Unreadable(_)));
+        fs::remove_dir_all(&base).unwrap();
     }
 }

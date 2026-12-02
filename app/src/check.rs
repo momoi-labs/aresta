@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::json;
 
+use crate::health::{self, HealthEnv, LuaToken as Token, tokenize_lua};
+pub use crate::health::{PassedCheck, short_path};
 use crate::settings::{Settings, Value};
 use crate::theme;
 use crate::toggles::{self, ToggleValue};
@@ -120,6 +122,8 @@ pub struct Issue {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScanResult {
     pub items: Vec<CheckItem>,
+    pub health_issues: Vec<Issue>,
+    pub health_passed: Vec<PassedCheck>,
     pub dark: bool,
     pub blurred_shadow: bool,
 }
@@ -465,85 +469,6 @@ pub fn parse_getoption(kind: ValueKind, json_text: &str) -> Option<OptionValue> 
     }
 }
 
-#[derive(Debug)]
-enum Token {
-    Ident(String, usize),
-    Str(String, usize),
-    Symbol(char),
-}
-
-fn tokenize_lua(source: &str) -> Vec<Token> {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut index = 0;
-    let mut line = 1;
-    let mut tokens = Vec::new();
-
-    while index < len {
-        let ch = bytes[index];
-        if ch == b'\n' {
-            line += 1;
-            index += 1;
-            continue;
-        }
-        if ch.is_ascii_whitespace() {
-            index += 1;
-            continue;
-        }
-        if ch == b'-' && index + 1 < len && bytes[index + 1] == b'-' {
-            index += 2;
-            if index + 1 < len && bytes[index] == b'[' && bytes[index + 1] == b'[' {
-                index += 2;
-                while index + 1 < len && !(bytes[index] == b']' && bytes[index + 1] == b']') {
-                    if bytes[index] == b'\n' {
-                        line += 1;
-                    }
-                    index += 1;
-                }
-                index = (index + 2).min(len);
-            } else {
-                while index < len && bytes[index] != b'\n' {
-                    index += 1;
-                }
-            }
-            continue;
-        }
-        if ch == b'"' || ch == b'\'' {
-            let quote = ch;
-            let start_line = line;
-            index += 1;
-            let mut text = String::new();
-            while index < len && bytes[index] != quote {
-                if bytes[index] == b'\\' && index + 1 < len {
-                    index += 1;
-                }
-                if bytes[index] == b'\n' {
-                    line += 1;
-                }
-                text.push(bytes[index] as char);
-                index += 1;
-            }
-            if index < len {
-                index += 1;
-            }
-            tokens.push(Token::Str(text, start_line));
-            continue;
-        }
-        if ch.is_ascii_alphabetic() || ch == b'_' {
-            let start = index;
-            while index < len && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
-                index += 1;
-            }
-            tokens.push(Token::Ident(source[start..index].to_string(), line));
-            continue;
-        }
-        tokens.push(Token::Symbol(ch as char));
-        index += 1;
-    }
-
-    tokens
-}
-
 fn normalized_option(option: &str) -> String {
     option.replace(':', ".")
 }
@@ -681,12 +606,6 @@ fn collect_lua_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-pub fn short_path(path: &Path, home: &Path) -> String {
-    path.strip_prefix(home)
-        .map(|rest| format!("~/{}", rest.display()))
-        .unwrap_or_else(|_| path.display().to_string())
-}
-
 pub fn find_in_hypr_config(hypr_dir: &Path, home: &Path, option: &str) -> Option<String> {
     let mut files = Vec::new();
     collect_lua_files(hypr_dir, hypr_dir, &mut files);
@@ -739,8 +658,13 @@ pub struct ScanEnv<'a> {
     pub dark: bool,
     pub blurred_shadow: bool,
     pub hyprbars_loaded: bool,
+    pub auto_timer_active: bool,
     pub toggles_dir: &'a Path,
     pub hypr_dir: &'a Path,
+    pub omarchy_dir: &'a Path,
+    pub settings_path: &'a Path,
+    pub titlebars_path: &'a Path,
+    pub windows_plugin_path: &'a Path,
     pub home: &'a Path,
 }
 
@@ -788,8 +712,36 @@ pub fn scan_with(
     }
 
     diverged.extend(matching);
+
+    let health_env = HealthEnv {
+        blurred_shadow: env.blurred_shadow,
+        hyprbars_loaded: env.hyprbars_loaded,
+        auto_timer_active: env.auto_timer_active,
+        hypr_dir: env.hypr_dir,
+        omarchy_dir: env.omarchy_dir,
+        settings_path: env.settings_path,
+        titlebars_path: env.titlebars_path,
+        windows_plugin_path: env.windows_plugin_path,
+        home: env.home,
+    };
+    let (raw_health_issues, health_passed) = health::run(settings, &health_env);
+    let health_issues = raw_health_issues
+        .into_iter()
+        .map(|issue| Issue {
+            kind: issue.kind,
+            toggle: "",
+            title: issue.title,
+            subtitle: issue.subtitle,
+            action: String::new(),
+            command: issue.command,
+            affects: Vec::new(),
+        })
+        .collect();
+
     ScanResult {
         items: diverged,
+        health_issues,
+        health_passed,
         dark: env.dark,
         blurred_shadow: env.blurred_shadow,
     }
@@ -837,15 +789,24 @@ fn query_getoption(option: &str) -> Option<String> {
 pub fn scan(settings: &Settings) -> ScanResult {
     let dark = theme::is_dark(&theme::current_directory()).unwrap_or(true);
     let (blurred_shadow, hyprbars_loaded) = loaded_plugins();
+    let timer_active = health::auto_timer_active();
     let toggles_dir = toggles::directory();
     let home = theme::home();
     let hypr_dir = home.join(".config/hypr");
+    let omarchy_dir = home.join(".config/omarchy");
+    let settings_path = Settings::path();
+    let windows_plugin_path = home.join(".local/lib/aresta/aresta-windows.so");
     let env = ScanEnv {
         dark,
         blurred_shadow,
         hyprbars_loaded,
+        auto_timer_active: timer_active,
         toggles_dir: &toggles_dir,
         hypr_dir: &hypr_dir,
+        omarchy_dir: &omarchy_dir,
+        settings_path: &settings_path,
+        titlebars_path: Path::new(health::TITLEBARS_PLUGIN_PATH),
+        windows_plugin_path: &windows_plugin_path,
         home: &home,
     };
     scan_with(settings, &env, query_getoption)
@@ -911,19 +872,26 @@ fn sanitize_home(text: &str, home: &Path) -> String {
 
 impl ScanResult {
     pub fn issues(&self) -> Vec<Issue> {
-        let mut grouped: Vec<Issue> = Vec::new();
+        let mut errors: Vec<Issue> = self
+            .health_issues
+            .iter()
+            .filter(|issue| issue.kind == "err")
+            .cloned()
+            .collect();
+        let mut toggle_issues: Vec<Issue> = Vec::new();
+        let mut outside_issues: Vec<Issue> = Vec::new();
         for item in self.items.iter().filter(|item| item.diverged()) {
             match &item.source {
                 Some(Source::Toggle(toggle)) => {
-                    if let Some(existing) = grouped
+                    if let Some(existing) = toggle_issues
                         .iter_mut()
-                        .find(|issue| issue.kind == "toggle" && issue.toggle == *toggle)
+                        .find(|issue| issue.toggle == *toggle)
                     {
                         existing.affects.push(item.clone());
                         existing.subtitle = toggle_subtitle(existing.affects.len());
                     } else {
                         let label = toggles::label(toggle);
-                        grouped.push(Issue {
+                        toggle_issues.push(Issue {
                             kind: "toggle",
                             toggle,
                             title: format!("Omarchy \"{label}\" is on"),
@@ -939,7 +907,7 @@ impl ScanResult {
                         Some(loc) => format!("Set outside Aresta · {loc}"),
                         None => "Set outside Aresta".to_string(),
                     };
-                    grouped.push(Issue {
+                    outside_issues.push(Issue {
                         kind: "outside",
                         toggle: "",
                         title: format!("{} is set outside Aresta", item.label),
@@ -952,15 +920,32 @@ impl ScanResult {
                 None => {}
             }
         }
-        grouped
+        errors.extend(toggle_issues);
+        errors.extend(outside_issues);
+        errors.extend(
+            self.health_issues
+                .iter()
+                .filter(|issue| issue.kind != "err")
+                .cloned(),
+        );
+        errors
     }
 
     pub fn issue_count(&self) -> usize {
         self.issues().len()
     }
 
-    pub fn passed(&self) -> Vec<&CheckItem> {
-        self.items.iter().filter(|item| !item.diverged()).collect()
+    pub fn passed(&self) -> Vec<PassedCheck> {
+        self.items
+            .iter()
+            .filter(|item| !item.diverged())
+            .map(|item| PassedCheck {
+                label: item.label.to_string(),
+                detail: item.option.to_string(),
+                status: item.actual.display(),
+            })
+            .chain(self.health_passed.iter().cloned())
+            .collect()
     }
 
     #[cfg(test)]
@@ -1249,8 +1234,8 @@ impl ScanResult {
             .map(|item| {
                 json!({
                     "label": item.label,
-                    "option": item.option,
-                    "actual": item.actual.display(),
+                    "option": item.detail,
+                    "actual": item.status,
                 })
             })
             .collect();
@@ -1283,7 +1268,12 @@ impl ScanResult {
             }
         } else {
             for issue in &issues {
-                lines.push(format!("Warning: {}", issue.title));
+                let prefix = if issue.kind == "err" {
+                    "Error"
+                } else {
+                    "Warning"
+                };
+                lines.push(format!("{prefix}: {}", issue.title));
                 lines.push(format!("  {}", issue.subtitle));
                 for item in &issue.affects {
                     lines.push(format!(
@@ -1322,24 +1312,8 @@ fn black_opacity(item: &CheckItem) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::health::test_support::{TestHost, default_settings};
     use std::collections::HashMap;
-
-    fn scratch(name: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("aresta-check-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).unwrap();
-        base
-    }
-
-    fn default_settings() -> Settings {
-        let mut settings = Settings::load();
-        for page in crate::settings::PAGES {
-            for (key, value) in settings.restores(page) {
-                settings.set(key, value);
-            }
-        }
-        settings
-    }
 
     fn matching_responses(dark: bool, blurred: bool) -> HashMap<&'static str, String> {
         let border = if dark {
@@ -1500,49 +1474,55 @@ mod tests {
         );
     }
 
+    fn scan_env(
+        host: &TestHost,
+        blurred_shadow: bool,
+        hyprbars_loaded: bool,
+        auto_timer_active: bool,
+    ) -> ScanEnv<'_> {
+        ScanEnv {
+            dark: true,
+            blurred_shadow,
+            hyprbars_loaded,
+            auto_timer_active,
+            toggles_dir: &host.toggles_dir,
+            hypr_dir: &host.hypr_dir,
+            omarchy_dir: &host.omarchy_dir,
+            settings_path: &host.settings_path,
+            titlebars_path: &host.titlebars_path,
+            windows_plugin_path: &host.windows_plugin_path,
+            home: &host.home,
+        }
+    }
+
     #[test]
     fn scan_reports_all_ok_when_values_match() {
-        let base = scratch("all-ok");
-        let toggles_dir = base.join("state/omarchy/toggles/hypr");
-        let hypr_dir = base.join("home/.config/hypr");
-        let home = base.join("home");
-        fs::create_dir_all(&toggles_dir).unwrap();
-        fs::create_dir_all(&hypr_dir).unwrap();
-
-        let settings = default_settings();
+        let host = TestHost::healthy("all-ok");
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
         let responses = matching_responses(true, true);
-        let env = ScanEnv {
-            dark: true,
-            blurred_shadow: true,
-            hyprbars_loaded: false,
-            toggles_dir: &toggles_dir,
-            hypr_dir: &hypr_dir,
-            home: &home,
-        };
+        let env = scan_env(&host, true, false, true);
         let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
 
         assert_eq!(result.divergence_count(), 0);
+        assert_eq!(result.issue_count(), 0);
         assert_eq!(result.items.len(), 12);
         assert!(result.items.iter().all(|item| !item.diverged()));
         assert_eq!(result.page_warning("windows"), "");
         assert_eq!(result.page_warning("animations"), "");
         assert!(!result.row_disabled("window_rounding"));
 
-        fs::remove_dir_all(&base).unwrap();
+        host.cleanup();
     }
 
     #[test]
     fn scan_detects_toggle_divergences_and_disables_rows() {
-        let base = scratch("toggles");
-        let toggles_dir = base.join("state/omarchy/toggles/hypr");
-        let hypr_dir = base.join("home/.config/hypr");
-        let home = base.join("home");
-        fs::create_dir_all(&toggles_dir).unwrap();
-        fs::create_dir_all(&hypr_dir).unwrap();
-        fs::write(toggles_dir.join("window-no-gaps.lua"), "").unwrap();
-        fs::write(toggles_dir.join("no-animations.lua"), "").unwrap();
+        let host = TestHost::healthy("toggles");
+        fs::write(host.toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        fs::write(host.toggles_dir.join("no-animations.lua"), "").unwrap();
 
-        let settings = default_settings();
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
         let mut responses = matching_responses(true, true);
         responses.insert(
             "decoration:rounding",
@@ -1561,14 +1541,7 @@ mod tests {
             r#"{"option":"animations:enabled","bool":false,"set":true}"#.to_string(),
         );
 
-        let env = ScanEnv {
-            dark: true,
-            blurred_shadow: true,
-            hyprbars_loaded: false,
-            toggles_dir: &toggles_dir,
-            hypr_dir: &hypr_dir,
-            home: &home,
-        };
+        let env = scan_env(&host, true, false, false);
         let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
 
         assert_eq!(result.divergence_count(), 4);
@@ -1621,29 +1594,25 @@ mod tests {
             "Some settings on this page are overridden by Omarchy: No animations."
         );
 
-        fs::remove_dir_all(&base).unwrap();
+        host.cleanup();
     }
 
     #[test]
     fn scan_names_config_file_and_line_for_outside_divergences() {
-        let base = scratch("outside");
-        let toggles_dir = base.join("state/omarchy/toggles/hypr");
-        let hypr_dir = base.join("home/.config/hypr");
-        let home = base.join("home");
-        fs::create_dir_all(&toggles_dir).unwrap();
-        fs::create_dir_all(&hypr_dir).unwrap();
+        let host = TestHost::healthy("outside");
         fs::write(
-            hypr_dir.join("aresta.lua"),
+            host.hypr_dir.join("aresta.lua"),
             "hl.config({ decoration = { rounding = 15 } })\n",
         )
         .unwrap();
         fs::write(
-            hypr_dir.join("looknfeel.lua"),
+            host.hypr_dir.join("looknfeel.lua"),
             "-- hl.config({ decoration = { rounding = 2 } })\nhl.config({\n  decoration = {\n    blur = { enabled = false },\n    rounding = 8,\n  },\n})\no.window({ class = \"x\" }, { border_size = 0 })\n",
         )
         .unwrap();
 
-        let settings = default_settings();
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
         let mut responses = matching_responses(true, true);
         responses.insert(
             "decoration:rounding",
@@ -1654,14 +1623,7 @@ mod tests {
             r#"{"option":"general:border_size","int":3,"set":true}"#.to_string(),
         );
 
-        let env = ScanEnv {
-            dark: true,
-            blurred_shadow: true,
-            hyprbars_loaded: false,
-            toggles_dir: &toggles_dir,
-            hypr_dir: &hypr_dir,
-            home: &home,
-        };
+        let env = scan_env(&host, true, false, false);
         let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
 
         assert_eq!(result.divergence_count(), 2);
@@ -1685,26 +1647,22 @@ mod tests {
             "Some settings on this page are set outside Aresta."
         );
 
-        fs::remove_dir_all(&base).unwrap();
+        host.cleanup();
     }
 
     #[test]
     fn groups_toggle_divergences_by_cause_and_keeps_outside_per_setting() {
-        let base = scratch("grouping");
-        let toggles_dir = base.join("state/omarchy/toggles/hypr");
-        let hypr_dir = base.join("home/.config/hypr");
-        let home = base.join("home");
-        fs::create_dir_all(&toggles_dir).unwrap();
-        fs::create_dir_all(&hypr_dir).unwrap();
-        fs::write(toggles_dir.join("window-no-gaps.lua"), "").unwrap();
-        fs::write(toggles_dir.join("no-animations.lua"), "").unwrap();
+        let host = TestHost::healthy("grouping");
+        fs::write(host.toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        fs::write(host.toggles_dir.join("no-animations.lua"), "").unwrap();
         fs::write(
-            hypr_dir.join("looknfeel.lua"),
+            host.hypr_dir.join("looknfeel.lua"),
             "hl.config({ decoration = { shadow = { range = 12 } } })\n",
         )
         .unwrap();
 
-        let settings = default_settings();
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
         let mut responses = matching_responses(true, true);
         responses.insert(
             "decoration:rounding",
@@ -1727,19 +1685,12 @@ mod tests {
             r#"{"option":"decoration:shadow:range","int":12,"set":true}"#.to_string(),
         );
 
-        let env = ScanEnv {
-            dark: true,
-            blurred_shadow: true,
-            hyprbars_loaded: false,
-            toggles_dir: &toggles_dir,
-            hypr_dir: &hypr_dir,
-            home: &home,
-        };
+        let env = scan_env(&host, true, false, false);
         let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
         let issues = result.issues();
 
         assert_eq!(result.issue_count(), 3);
-        assert_eq!(result.passed().len(), 7);
+        assert_eq!(result.passed().len(), 12);
 
         assert_eq!(issues[0].kind, "toggle");
         assert_eq!(issues[0].toggle, "window-no-gaps");
@@ -1769,41 +1720,31 @@ mod tests {
         assert!(issues[2].action.is_empty());
         assert_eq!(issues[2].affects.len(), 1);
 
-        fs::remove_dir_all(&base).unwrap();
+        host.cleanup();
     }
 
     #[test]
     fn builds_plain_text_doctor_report_with_tilde_paths() {
-        let base = scratch("report");
-        let toggles_dir = base.join("state/omarchy/toggles/hypr");
-        let hypr_dir = base.join("home/.config/hypr");
-        let home = base.join("home");
-        fs::create_dir_all(&toggles_dir).unwrap();
-        fs::create_dir_all(&hypr_dir).unwrap();
-        fs::write(toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        let host = TestHost::healthy("report");
+        fs::write(host.toggles_dir.join("window-no-gaps.lua"), "").unwrap();
         fs::write(
-            hypr_dir.join("looknfeel.lua"),
+            host.hypr_dir.join("looknfeel.lua"),
             "hl.config({ decoration = { shadow = { range = 12 } } })\n",
         )
         .unwrap();
 
-        let settings = default_settings();
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
         let mut responses = matching_responses(true, true);
-        let ok_env = ScanEnv {
-            dark: true,
-            blurred_shadow: true,
-            hyprbars_loaded: false,
-            toggles_dir: &toggles_dir,
-            hypr_dir: &hypr_dir,
-            home: &home,
-        };
+        let ok_env = scan_env(&host, true, false, true);
         let all_ok = scan_with(&settings, &ok_env, |opt| responses.get(opt).cloned());
-        let ok_report = all_ok.report("0.1.0", "0.56.2", "2026-12-01 17:15", &home);
+        let ok_report = all_ok.report("0.2.0", "0.56.2", "2026-12-01 17:15", &host.home);
         assert!(ok_report.contains("Aresta Doctor report\n"));
-        assert!(ok_report.contains("Aresta Settings 0.1.0 · Hyprland 0.56.2\n"));
+        assert!(ok_report.contains("Aresta Settings 0.2.0 · Hyprland 0.56.2\n"));
         assert!(ok_report.contains("Checked 2026-12-01 17:15\n"));
-        assert!(ok_report.contains("Your system is ready. All 12 checks passed."));
+        assert!(ok_report.contains("Your system is ready. All 18 checks passed."));
 
+        fs::write(&host.settings_path, "dock_size = \"large\"\n").unwrap();
         responses.insert(
             "decoration:rounding",
             r#"{"option":"decoration:rounding","int":0,"set":true}"#.to_string(),
@@ -1817,8 +1758,10 @@ mod tests {
             r#"{"option":"decoration:shadow:range","int":12,"set":true}"#.to_string(),
         );
         let with_issues = scan_with(&settings, &ok_env, |opt| responses.get(opt).cloned());
-        let text = with_issues.report("0.1.0", "0.56.2", "2026-12-01 17:15", &home);
+        let text = with_issues.report("0.2.0", "0.56.2", "2026-12-01 17:15", &host.home);
 
+        assert!(text.contains("Error: settings.toml has an error\n"));
+        assert!(text.contains("  Fix: $EDITOR ~/.config/aresta/settings.toml\n"));
         assert!(text.contains("Warning: Omarchy \"No gaps\" is on\n"));
         assert!(text.contains("  It overrides 2 Aresta settings.\n"));
         assert!(text.contains("  decoration:rounding         Aresta 15, effective 0\n"));
@@ -1826,9 +1769,41 @@ mod tests {
         assert!(text.contains("  Fix: omarchy-hyprland-toggle window-no-gaps off\n"));
         assert!(text.contains("Warning: Shadow size is set outside Aresta\n"));
         assert!(text.contains("  Set outside Aresta · ~/.config/hypr/looknfeel.lua:1\n"));
-        assert!(text.contains("9 other checks passed."));
-        assert!(!text.contains(&home.to_string_lossy().to_string()));
+        assert!(text.contains("14 other checks passed."));
+        assert!(!text.contains(&host.home.to_string_lossy().to_string()));
 
-        fs::remove_dir_all(&base).unwrap();
+        host.cleanup();
+    }
+
+    #[test]
+    fn issues_are_ordered_errors_then_toggles_then_outside_then_system_warnings() {
+        let host = TestHost::healthy("ordering");
+        fs::write(&host.settings_path, "bad_key = 1\n").unwrap();
+        fs::write(host.toggles_dir.join("window-no-gaps.lua"), "").unwrap();
+        fs::write(
+            host.hypr_dir.join("looknfeel.lua"),
+            "hl.config({ decoration = { shadow = { range = 12 } } })\n",
+        )
+        .unwrap();
+
+        let mut settings = default_settings();
+        settings.set("appearance_auto", Value::Flag(true));
+        let mut responses = matching_responses(true, true);
+        responses.insert(
+            "decoration:rounding",
+            r#"{"option":"decoration:rounding","int":0,"set":true}"#.to_string(),
+        );
+        responses.insert(
+            "decoration:shadow:range",
+            r#"{"option":"decoration:shadow:range","int":12,"set":true}"#.to_string(),
+        );
+
+        let result = scan_with(&settings, &scan_env(&host, true, false, false), |opt| {
+            responses.get(opt).cloned()
+        });
+        let kinds: Vec<&str> = result.issues().into_iter().map(|i| i.kind).collect();
+        assert_eq!(kinds, vec!["err", "toggle", "outside", "warn", "warn"]);
+
+        host.cleanup();
     }
 }

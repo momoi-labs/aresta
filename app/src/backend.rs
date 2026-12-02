@@ -696,6 +696,7 @@ impl qobject::Backend {
                 self.as_mut().bump_wallpapers();
             }
             self.as_mut().bump();
+            self.as_mut().refresh_check();
         }
 
         if self.reload_at.is_some_and(|at| Instant::now() >= at) {
