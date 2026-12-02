@@ -1,5 +1,11 @@
 # aresta
 
+## 0.3.1
+
+### Patch Changes
+
+- 5763d12: Fix a false positive in Doctor where unpadded hex Hyprland gradient colors (such as low-alpha light theme borders) were reported as set outside Aresta.
+
 ## 0.3.0
 
 ### Minor Changes
