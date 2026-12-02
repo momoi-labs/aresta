@@ -413,6 +413,7 @@ echo "	libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x00007f0000000000)"
     home,
     backup,
     tmp,
+    bin,
     env,
     enabledFile,
     initialHypr,
@@ -432,6 +433,7 @@ test("install.sh --help prints options and exits 0 without hyprland.lua", () => 
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /--without-settings/)
   assert.match(result.stdout, /--build-from-source/)
+  assert.match(result.stdout, /-y, --yes/)
   assert.match(result.stdout, /--help/)
 })
 
@@ -1126,6 +1128,430 @@ test("direct ./install.sh inside a checkout installs from that repo without clon
     for (const [id, folder] of pluginMap) {
       assert.equal(realpathSync(join(fx.home, ".config/omarchy/plugins", id)), join(fx.repo, "plugins", folder), id)
     }
+  } finally {
+    fx.cleanup()
+  }
+})
+
+function assertAllTenLinks(home, repoRoot) {
+  const resolvedRoot = realpathSync(repoRoot)
+  assert.equal(lstatSync(join(home, ".config/hypr/aresta.lua")).isSymbolicLink(), true)
+  assert.equal(realpathSync(join(home, ".config/hypr/aresta.lua")), join(resolvedRoot, "hypr/aresta.lua"))
+  for (const [id, folder] of pluginMap) {
+    const link = join(home, ".config/omarchy/plugins", id)
+    assert.equal(lstatSync(link).isSymbolicLink(), true, id)
+    assert.equal(realpathSync(link), join(resolvedRoot, "plugins", folder), id)
+  }
+  assert.equal(lstatSync(join(home, ".config/omarchy/themes/aresta-light")).isSymbolicLink(), true)
+  assert.equal(realpathSync(join(home, ".config/omarchy/themes/aresta-light")), join(resolvedRoot, "themes/aresta-light"))
+  assert.equal(lstatSync(join(home, ".config/omarchy/themes/aresta-dark")).isSymbolicLink(), true)
+  assert.equal(realpathSync(join(home, ".config/omarchy/themes/aresta-dark")), join(resolvedRoot, "themes/aresta-dark"))
+  assert.equal(lstatSync(join(home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")).isSymbolicLink(), true)
+  assert.equal(
+    realpathSync(join(home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")),
+    join(resolvedRoot, "hooks/aresta-wallpaper"),
+  )
+}
+
+function writeFakeGum(fx, { confirmExitCode, recordFile }) {
+  writeExecutable(
+    join(fx.bin, "gum"),
+    `#!/bin/bash
+tty_state="notty"
+if [[ -t 0 && -t 1 && -t 2 ]]; then
+  tty_state="tty"
+fi
+printf '%s|%s\\n' "$tty_state" "$*" >>"${recordFile}"
+if [[ \${1:-} == confirm ]]; then
+  exit ${confirmExitCode}
+fi
+exit 0
+`,
+  )
+}
+
+function readRecords(recordFile) {
+  if (!existsSync(recordFile)) return []
+  return readFileSync(recordFile, "utf8")
+    .split("\n")
+    .map(line => line.trim())
+    .filter(Boolean)
+}
+
+const scriptBin = resolveTool("script")
+
+function shellQuote(arg) {
+  return `'${String(arg).replace(/'/g, `'\\''`)}'`
+}
+
+function runInPty(cmd, args, { env, input = null } = {}) {
+  let tmpDir = null
+  try {
+    const cmdLine = [cmd, ...args].map(shellQuote).join(" ")
+    let shellCmd = cmdLine
+    if (input !== null) {
+      tmpDir = mkdtempSync(join(tmpdir(), "aresta-pty-"))
+      const inputFile = join(tmpDir, "input")
+      writeFileSync(inputFile, input)
+      shellCmd = `cat ${shellQuote(inputFile)} 2>/dev/null | ${cmdLine}`
+    }
+    const res = spawnSync(scriptBin, ["-qefc", shellCmd, "/dev/null"], {
+      env,
+      input: "",
+      encoding: "utf8",
+    })
+    if (res.error) throw res.error
+    return { status: res.status, output: res.stdout ?? "", stderr: res.stderr ?? "" }
+  } finally {
+    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+test("piped install with --yes migrates all 10 symlinks from another checkout and preserves config", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit } = createBareRemote(fx)
+    const oldCheckout = join(fx.root, "old-checkout")
+    runGit(["clone", remoteDir, oldCheckout], fx.root)
+
+    const initial = spawnSync("bash", [join(oldCheckout, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(initial.status, 0, initial.stderr)
+    assertAllTenLinks(fx.home, oldCheckout)
+
+    const settingsDir = join(fx.home, ".config/aresta")
+    mkdirSync(settingsDir, { recursive: true })
+    const settingsFile = join(settingsDir, "settings.toml")
+    const settingsContent = "dock_autohide = true\nbar_height = 28\n"
+    writeFileSync(settingsFile, settingsContent)
+    const hyprBefore = readFileSync(join(fx.home, ".config/hypr/hyprland.lua"), "utf8")
+
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    fx.clearCalls()
+
+    const migrate = spawnSync("bash", ["-s", "--", "--yes", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.equal(migrate.status, 0, migrate.stderr)
+    assert.match(migrate.stdout, /Cloning/)
+    assert.match(migrate.stdout, /Migrating/)
+    assertAllTenLinks(fx.home, expectedDir)
+    assert.equal(readFileSync(settingsFile, "utf8"), settingsContent)
+    assert.equal(readFileSync(join(fx.home, ".config/hypr/hyprland.lua"), "utf8"), hyprBefore)
+    assert.ok(fx.calls().includes("omarchy-shell shell rescanPlugins"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped migration in a PTY prompts once with gum confirm and migrates on Yes", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit } = createBareRemote(fx)
+    const oldCheckout = join(fx.root, "old-checkout")
+    runGit(["clone", remoteDir, oldCheckout], fx.root)
+
+    const initial = spawnSync("bash", [join(oldCheckout, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(initial.status, 0, initial.stderr)
+
+    const gumLog = join(fx.root, "gum-calls.log")
+    writeFakeGum(fx, { confirmExitCode: 0, recordFile: gumLog })
+
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const res = runInPty("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+    })
+    assert.equal(res.status, 0, res.output + res.stderr)
+    assertAllTenLinks(fx.home, expectedDir)
+
+    const records = readRecords(gumLog)
+    assert.equal(records.length, 1)
+    assert.ok(records[0].startsWith("tty|confirm "))
+    assert.ok(records[0].includes(realpathSync(oldCheckout)))
+    assert.ok(records[0].includes(expectedDir))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped migration in a PTY exits 0 without cloning or mutating when gum confirm returns No", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit } = createBareRemote(fx)
+    const oldCheckout = join(fx.root, "old-checkout")
+    runGit(["clone", remoteDir, oldCheckout], fx.root)
+
+    const initial = spawnSync("bash", [join(oldCheckout, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(initial.status, 0, initial.stderr)
+
+    const gumLog = join(fx.root, "gum-calls.log")
+    writeFakeGum(fx, { confirmExitCode: 1, recordFile: gumLog })
+
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    fx.clearCalls()
+
+    const res = runInPty("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+    })
+    assert.equal(res.status, 0, res.output + res.stderr)
+    assert.match(res.output, /Skipping\s+update cancelled/)
+    assert.equal(existsSync(expectedDir), false)
+    assertAllTenLinks(fx.home, oldCheckout)
+    assert.deepEqual(fx.calls(), [])
+
+    const records = readRecords(gumLog)
+    assert.equal(records.length, 1)
+    assert.ok(records[0].startsWith("tty|confirm "))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("already-installed same checkout in a PTY asks once with gum confirm on Yes and skips pull on No", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit, pushCommit } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const env = {
+      ...fx.env,
+      XDG_DATA_HOME: xdgDataHome,
+      ARESTA_REPO_URL: remoteDir,
+    }
+
+    const first = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.equal(first.status, 0, first.stderr)
+    const headBefore = runGit(["rev-parse", "HEAD"], expectedDir)
+    const newHead = pushCommit("PTY_UPDATE_MARKER", "v2\n", "v2")
+
+    const gumNoLog = join(fx.root, "gum-no.log")
+    writeFakeGum(fx, { confirmExitCode: 1, recordFile: gumNoLog })
+    fx.clearCalls()
+
+    const declined = runInPty("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+    })
+    assert.equal(declined.status, 0, declined.output + declined.stderr)
+    assert.match(declined.output, /Skipping\s+update cancelled/)
+    assert.equal(runGit(["rev-parse", "HEAD"], expectedDir), headBefore)
+    assert.deepEqual(fx.calls(), [])
+    const noRecords = readRecords(gumNoLog)
+    assert.equal(noRecords.length, 1)
+    assert.ok(noRecords[0].startsWith("tty|confirm "))
+    assert.ok(noRecords[0].includes("already installed"))
+
+    const gumYesLog = join(fx.root, "gum-yes.log")
+    writeFakeGum(fx, { confirmExitCode: 0, recordFile: gumYesLog })
+    fx.clearCalls()
+
+    const accepted = runInPty("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+    })
+    assert.equal(accepted.status, 0, accepted.output + accepted.stderr)
+    assert.equal(runGit(["rev-parse", "HEAD"], expectedDir), newHead)
+    assert.ok(fx.calls().includes("omarchy-restart-shell"))
+    const yesRecords = readRecords(gumYesLog)
+    assert.equal(yesRecords.length, 1)
+    assert.ok(yesRecords[0].startsWith("tty|confirm "))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("direct ./install.sh on already-installed same checkout in a PTY prompts with gum confirm", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const first = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(first.status, 0, first.stderr)
+
+    const gumNoLog = join(fx.root, "gum-direct-no.log")
+    writeFakeGum(fx, { confirmExitCode: 1, recordFile: gumNoLog })
+    fx.clearCalls()
+
+    const declined = runInPty("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+    })
+    assert.equal(declined.status, 0, declined.output + declined.stderr)
+    assert.match(declined.output, /Skipping\s+update cancelled/)
+    assert.deepEqual(fx.calls(), [])
+    assert.equal(readRecords(gumNoLog).length, 1)
+
+    const gumYesLog = join(fx.root, "gum-direct-yes.log")
+    writeFakeGum(fx, { confirmExitCode: 0, recordFile: gumYesLog })
+    fx.clearCalls()
+
+    const accepted = runInPty("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+    })
+    assert.equal(accepted.status, 0, accepted.output + accepted.stderr)
+    assert.ok(fx.calls().includes("omarchy-restart-shell"))
+    assert.equal(readRecords(gumYesLog).length, 1)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("non-interactive piped migration without --yes refuses with --yes hint and does not clone", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit } = createBareRemote(fx)
+    const oldCheckout = join(fx.root, "old-checkout")
+    runGit(["clone", remoteDir, oldCheckout], fx.root)
+
+    const initial = spawnSync("bash", [join(oldCheckout, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(initial.status, 0, initial.stderr)
+
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    fx.clearCalls()
+
+    const run = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.notEqual(run.status, 0)
+    assert.match(run.stderr, /currently installed from/)
+    assert.match(run.stderr, /--yes/)
+    assert.equal(existsSync(expectedDir), false)
+    assertAllTenLinks(fx.home, oldCheckout)
+    assert.deepEqual(fx.calls(), [])
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("broken dangling Aresta symlinks from a deleted checkout migrate cleanly with -y", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit } = createBareRemote(fx)
+    const oldCheckout = join(fx.root, "deleted-checkout")
+    runGit(["clone", remoteDir, oldCheckout], fx.root)
+
+    const initial = spawnSync("bash", [join(oldCheckout, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(initial.status, 0, initial.stderr)
+    rmSync(oldCheckout, { recursive: true, force: true })
+    assert.equal(lstatSync(join(fx.home, ".config/hypr/aresta.lua")).isSymbolicLink(), true)
+    assert.equal(existsSync(join(fx.home, ".config/hypr/aresta.lua")), false)
+
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const migrate = spawnSync("bash", ["-s", "--", "-y", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.equal(migrate.status, 0, migrate.stderr)
+    assertAllTenLinks(fx.home, expectedDir)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped install refuses foreign symlink or regular file before cloning ARESTA_DIR even with --yes", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const foreign = join(fx.root, "foreign-plugin")
+    mkdirSync(foreign, { recursive: true })
+    const pluginsRoot = join(fx.home, ".config/omarchy/plugins")
+    mkdirSync(pluginsRoot, { recursive: true })
+    const foreignLink = join(pluginsRoot, "dev.momoi-labs.aresta.dock")
+    symlinkSync(foreign, foreignLink)
+
+    const symRun = spawnSync("bash", ["-s", "--", "--yes", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.notEqual(symRun.status, 0)
+    assert.match(symRun.stderr, /already exists and is not a link/)
+    assert.equal(existsSync(expectedDir), false)
+    assert.equal(readlinkSync(foreignLink), foreign)
+
+    rmSync(foreignLink)
+    const regularTarget = join(fx.home, ".config/hypr/aresta.lua")
+    writeFileSync(regularTarget, "-- custom user file\n")
+
+    const fileRun = spawnSync("bash", ["-s", "--", "--yes", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.notEqual(fileRun.status, 0)
+    assert.match(fileRun.stderr, /already exists and is not a link/)
+    assert.equal(existsSync(expectedDir), false)
+    assert.equal(readFileSync(regularTarget, "utf8"), "-- custom user file\n")
   } finally {
     fx.cleanup()
   }

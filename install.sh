@@ -85,6 +85,8 @@ Options:
                        icon, and Auto appearance timer.
   --build-from-source  Build Aresta Settings from source instead of downloading
                        the prebuilt release binary.
+  -y, --yes            Auto-confirm upgrading or migrating an existing
+                       installation without prompting.
   -v, --verbose        Stream full build and shell output instead of logging it.
   -h, --help           Show this help message and exit.
 
@@ -127,12 +129,227 @@ is_empty_dir() {
   )
 }
 
+join_by() {
+  local sep=$1
+  shift
+  local out="" item
+  for item in "$@"; do
+    if [[ -n $out ]]; then
+      out+="${sep}${item}"
+    else
+      out="$item"
+    fi
+  done
+  printf '%s' "$out"
+}
+
+is_interactive() {
+  [[ -t 1 || -t 2 ]] && [[ -r /dev/tty && -w /dev/tty ]] && { : </dev/tty >/dev/tty; } 2>/dev/null
+}
+
+confirm_action() {
+  local prompt=$1
+  if [[ $ASSUME_YES == true || ${ARESTA_CONFIRMED:-0} == 1 ]]; then
+    return 0
+  fi
+  if command -v gum >/dev/null; then
+    gum confirm "$prompt" </dev/tty >/dev/tty 2>/dev/tty
+    return $?
+  fi
+  local reply=""
+  printf '%s [y/N] ' "$prompt" >/dev/tty
+  read -r reply </dev/tty || return 1
+  [[ $reply =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+read_manifest_id() {
+  local manifest=$1
+  [[ -f $manifest ]] || return 1
+  if command -v jq >/dev/null; then
+    jq -r '.id // empty' "$manifest" 2>/dev/null
+    return 0
+  fi
+  sed -n '/"id"[[:space:]]*:/{ s/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p; q; }' "$manifest"
+}
+
+record_other_root() {
+  local root=$1 existing
+  [[ -n $root ]] || return 0
+  if (( ${#OTHER_ROOTS[@]} > 0 )); then
+    for existing in "${OTHER_ROOTS[@]}"; do
+      [[ $existing == "$root" ]] && return 0
+    done
+  fi
+  OTHER_ROOTS+=("$root")
+}
+
+classify_target() {
+  local link=$1 target_root=$2 rel_path=$3 legacy_rel=${4:-} manifest_id=${5:-}
+  local expected="$target_root/$rel_path"
+  local legacy=""
+  if [[ $legacy_rel == "." ]]; then
+    legacy="$target_root"
+  elif [[ -n $legacy_rel ]]; then
+    legacy="$target_root/$legacy_rel"
+  fi
+
+  if [[ ! -e $link && ! -L $link ]]; then
+    return 0
+  fi
+
+  if [[ ! -L $link ]]; then
+    fail "$link already exists and is not a link to $expected"
+  fi
+
+  local resolved
+  resolved="$(readlink -m "$link")"
+
+  if [[ $resolved == "$expected" || ( -n $legacy && $resolved == "$legacy" ) ]]; then
+    INSTALLED_SAME=true
+    return 0
+  fi
+
+  local detected_root=""
+  if [[ -n $manifest_id && -f "$resolved/manifest.json" ]]; then
+    local actual_id
+    actual_id="$(read_manifest_id "$resolved/manifest.json" || true)"
+    if [[ -n $actual_id && $actual_id != "$manifest_id" ]]; then
+      fail "$link already exists and is not a link to $expected"
+    fi
+    if [[ $actual_id == "$manifest_id" ]]; then
+      if [[ $resolved == */"$rel_path" ]]; then
+        detected_root="${resolved%/"$rel_path"}"
+      elif [[ -n $legacy_rel && $legacy_rel != "." && $resolved == */"$legacy_rel" ]]; then
+        detected_root="${resolved%/"$legacy_rel"}"
+      else
+        detected_root="$resolved"
+      fi
+    fi
+  fi
+
+  if [[ -z $detected_root ]]; then
+    if [[ $resolved == */"$rel_path" ]]; then
+      detected_root="${resolved%/"$rel_path"}"
+    elif [[ -n $legacy_rel && $legacy_rel != "." && $resolved == */"$legacy_rel" ]]; then
+      detected_root="${resolved%/"$legacy_rel"}"
+    elif [[ $legacy_rel == "." ]]; then
+      if [[ -f "$resolved/hypr/aresta.lua" && -f "$resolved/install.sh" ]]; then
+        detected_root="$resolved"
+      elif (( ${#OTHER_ROOTS[@]} > 0 )); then
+        local known
+        for known in "${OTHER_ROOTS[@]}"; do
+          if [[ $resolved == "$known" ]]; then
+            detected_root="$resolved"
+            break
+          fi
+        done
+      fi
+    fi
+  fi
+
+  if [[ -n $detected_root ]]; then
+    record_other_root "$detected_root"
+    return 0
+  fi
+
+  fail "$link already exists and is not a link to $expected"
+}
+
+inspect_install_targets() {
+  local target_root repo_dir=${2:-}
+  target_root="$(readlink -m "$1")"
+
+  INSTALLED_SAME=false
+  OTHER_ROOTS=()
+
+  local plugin_id="dev.momoi-labs.aresta"
+  local menu_id="dev.momoi-labs.aresta.menu"
+  local switcher_id="dev.momoi-labs.aresta.switcher"
+  local animations_id="dev.momoi-labs.aresta.animations"
+  local control_center_id="dev.momoi-labs.aresta.control-center"
+  local dock_id="dev.momoi-labs.aresta.dock"
+
+  if [[ -n $repo_dir ]]; then
+    plugin_id="$(read_manifest_id "$repo_dir/plugins/bar/manifest.json")"
+    menu_id="$(read_manifest_id "$repo_dir/plugins/menu/manifest.json")"
+    switcher_id="$(read_manifest_id "$repo_dir/plugins/switcher/manifest.json")"
+    animations_id="$(read_manifest_id "$repo_dir/plugins/animations/manifest.json")"
+    control_center_id="$(read_manifest_id "$repo_dir/plugins/control-center/manifest.json")"
+    dock_id="$(read_manifest_id "$repo_dir/plugins/dock/manifest.json")"
+  fi
+
+  local plugins_dir="$HOME/.config/omarchy/plugins"
+  local themes_dir="$HOME/.config/omarchy/themes"
+
+  classify_target "$HOME/.config/hypr/aresta.lua" "$target_root" "hypr/aresta.lua"
+  classify_target "$plugins_dir/$menu_id" "$target_root" "plugins/menu" "menu" "$menu_id"
+  classify_target "$plugins_dir/$switcher_id" "$target_root" "plugins/switcher" "switcher" "$switcher_id"
+  classify_target "$plugins_dir/$animations_id" "$target_root" "plugins/animations" "animations" "$animations_id"
+  classify_target "$plugins_dir/$control_center_id" "$target_root" "plugins/control-center" "control-center" "$control_center_id"
+  classify_target "$plugins_dir/$dock_id" "$target_root" "plugins/dock" "dock" "$dock_id"
+  if [[ -n $repo_dir ]]; then
+    local theme theme_name
+    for theme in "$repo_dir"/themes/*/; do
+      theme="${theme%/}"
+      theme_name="$(basename "$theme")"
+      classify_target "$themes_dir/$theme_name" "$target_root" "themes/$theme_name"
+    done
+  else
+    classify_target "$themes_dir/aresta-light" "$target_root" "themes/aresta-light"
+    classify_target "$themes_dir/aresta-dark" "$target_root" "themes/aresta-dark"
+  fi
+  classify_target "$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper" "$target_root" "hooks/aresta-wallpaper"
+  classify_target "$plugins_dir/$plugin_id" "$target_root" "plugins/bar" "." "$plugin_id"
+}
+
+confirm_existing_install() {
+  local target_root=$1 is_bootstrap=$2
+  local prompt=""
+
+  if (( ${#OTHER_ROOTS[@]} > 0 )); then
+    local old_roots
+    old_roots="$(join_by ", " "${OTHER_ROOTS[@]}")"
+    if [[ $ASSUME_YES == true || ${ARESTA_CONFIRMED:-0} == 1 ]]; then
+      return 0
+    fi
+    if ! is_interactive; then
+      fail "Aresta is currently installed from $old_roots" \
+        "re-run with --yes to update and migrate links to $target_root"
+    fi
+    prompt="Aresta is currently installed from $old_roots. Update and migrate links to $target_root?"
+  elif [[ $INSTALLED_SAME == true ]]; then
+    if [[ $ASSUME_YES == true || ${ARESTA_CONFIRMED:-0} == 1 ]]; then
+      return 0
+    fi
+    if ! is_interactive; then
+      return 0
+    fi
+    if [[ $is_bootstrap == true ]]; then
+      prompt="Aresta is already installed in $target_root. Update?"
+    else
+      prompt="Aresta is already installed. Update?"
+    fi
+  else
+    return 0
+  fi
+
+  if ! confirm_action "$prompt"; then
+    skip "update cancelled"
+    exit 0
+  fi
+  ARESTA_CONFIRMED=1
+}
+
 bootstrap_and_exec() {
   command -v git >/dev/null || fail "git is required to install Aresta" "install git and re-run the installer"
 
   local aresta_dir="${ARESTA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/aresta}"
+  [[ $aresta_dir != / ]] && aresta_dir="${aresta_dir%/}"
   local repo_url="${ARESTA_REPO_URL:-https://github.com/momoi-labs/aresta.git}"
   local ref="${ARESTA_REF:-}"
+
+  inspect_install_targets "$aresta_dir"
+  confirm_existing_install "$aresta_dir" true
 
   if [[ ! -e $aresta_dir && ! -L $aresta_dir ]] || { [[ ! -e $aresta_dir/.git ]] && is_empty_dir "$aresta_dir"; }; then
     mkdir -p "$(dirname "$aresta_dir")"
@@ -162,6 +379,9 @@ bootstrap_and_exec() {
   fi
 
   [[ -f "$aresta_dir/install.sh" ]] || fail "install.sh not found in $aresta_dir"
+  if [[ ${ARESTA_CONFIRMED:-0} == 1 ]]; then
+    export ARESTA_CONFIRMED=1
+  fi
   if (( $# > 0 )); then
     exec bash "$aresta_dir/install.sh" "$@"
   else
@@ -173,7 +393,10 @@ main() {
 local original_args=("$@")
 WITHOUT_SETTINGS=false
 BUILD_FROM_SOURCE=false
+ASSUME_YES=false
 VERBOSE=false
+INSTALLED_SAME=false
+OTHER_ROOTS=()
 while (( $# > 0 )); do
   case "$1" in
     --without-settings)
@@ -181,6 +404,9 @@ while (( $# > 0 )); do
       ;;
     --build-from-source)
       BUILD_FROM_SOURCE=true
+      ;;
+    -y | --yes)
+      ASSUME_YES=true
       ;;
     -v | --verbose)
       VERBOSE=true
@@ -257,39 +483,19 @@ WINDOWS_DIR="$REPO/hypr/windows"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 
-check_link() {
-  local link=$1 expected=$2 legacy=${3:-} resolved
-  if [[ ! -e $link && ! -L $link ]]; then
-    return 0
-  fi
-  if [[ -L $link ]]; then
-    resolved="$(readlink -m "$link")"
-    if [[ $resolved == "$expected" || ( -n $legacy && $resolved == "$legacy" ) ]]; then
-      return 0
-    fi
-  fi
-  fail "$link already exists and is not a link to $expected"
-}
-
 [[ -f $CONFIG ]] || fail "$CONFIG not found"
 grep -qxF "$TOGGLES" "$CONFIG" || grep -qxF "$REQUIRE" "$CONFIG" ||
   fail "can't find $TOGGLES in $CONFIG; add $REQUIRE before it by hand"
 
-check_link "$TARGET" "$(readlink -m "$SOURCE")"
-check_link "$PLUGIN_LINK" "$REPO/plugins/bar" "$REPO"
-check_link "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
-check_link "$SWITCHER_LINK" "$REPO/plugins/switcher" "$REPO/switcher"
-check_link "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
-check_link "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
-check_link "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
-for theme in "$REPO"/themes/*/; do
-  theme="${theme%/}"
-  check_link "$THEMES_DIR/$(basename "$theme")" "$(readlink -m "$theme")"
-done
-check_link "$HOOK_LINK" "$(readlink -m "$HOOK_SOURCE")"
+inspect_install_targets "$REPO" "$REPO"
+confirm_existing_install "$REPO" false
 
 START_MS="$(now_ms)"
 header
+
+if (( ${#OTHER_ROOTS[@]} > 0 )); then
+  status "Migrating" "$(join_by ", " "${OTHER_ROOTS[@]}") -> $REPO"
+fi
 
 if [[ $VERBOSE == false ]]; then
   mkdir -p "$BACKUP_DIR"
@@ -481,8 +687,8 @@ if [[ $WINDOWS_BUILT == true ]]; then
   fi
 fi
 
-if [[ ! -L $TARGET ]]; then
-  ln -s "$SOURCE" "$TARGET"
+if [[ ! -L $TARGET || $(readlink -m "$TARGET") != "$(readlink -m "$SOURCE")" ]]; then
+  ln -sfn "$SOURCE" "$TARGET"
 fi
 
 if ! grep -qxF "$REQUIRE" "$CONFIG"; then
@@ -560,29 +766,28 @@ fi
 PLUGINS_CHANGED=false
 
 link_plugin() {
-  local link=$1 expected=$2 legacy=$3 resolved
+  local link=$1 expected resolved
+  expected="$(readlink -m "$2")"
   if [[ -L $link ]]; then
     resolved="$(readlink -m "$link")"
     if [[ $resolved == "$expected" ]]; then
       return 0
     fi
-    if [[ $resolved == "$legacy" ]]; then
-      ln -sfn "$expected" "$link"
-      PLUGINS_CHANGED=true
-      return 0
-    fi
+    ln -sfn "$expected" "$link"
+    PLUGINS_CHANGED=true
+    return 0
   fi
   mkdir -p "$(dirname "$link")"
-  ln -s "$expected" "$link"
+  ln -sfn "$expected" "$link"
   PLUGINS_CHANGED=true
 }
 
-link_plugin "$PLUGIN_LINK" "$REPO/plugins/bar" "$REPO"
-link_plugin "$MENU_LINK" "$REPO/plugins/menu" "$REPO/menu"
-link_plugin "$SWITCHER_LINK" "$REPO/plugins/switcher" "$REPO/switcher"
-link_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations" "$REPO/animations"
-link_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center" "$REPO/control-center"
-link_plugin "$DOCK_LINK" "$REPO/plugins/dock" "$REPO/dock"
+link_plugin "$PLUGIN_LINK" "$REPO/plugins/bar"
+link_plugin "$MENU_LINK" "$REPO/plugins/menu"
+link_plugin "$SWITCHER_LINK" "$REPO/plugins/switcher"
+link_plugin "$ANIMATIONS_LINK" "$REPO/plugins/animations"
+link_plugin "$CONTROL_CENTER_LINK" "$REPO/plugins/control-center"
+link_plugin "$DOCK_LINK" "$REPO/plugins/dock"
 
 if [[ $PLUGINS_CHANGED == true ]]; then
   omarchy-shell shell rescanPlugins >/dev/null
@@ -625,15 +830,15 @@ status "Enabling" "bar, dock, menu, switcher, control-center, animations"
 for theme in "$REPO"/themes/*/; do
   theme="${theme%/}"
   link="$THEMES_DIR/$(basename "$theme")"
-  if [[ ! -L $link ]]; then
+  if [[ ! -L $link || $(readlink -m "$link") != "$(readlink -m "$theme")" ]]; then
     mkdir -p "$THEMES_DIR"
-    ln -s "$theme" "$link"
+    ln -sfn "$theme" "$link"
   fi
 done
 
-if [[ ! -L $HOOK_LINK ]]; then
+if [[ ! -L $HOOK_LINK || $(readlink -m "$HOOK_LINK") != "$(readlink -m "$HOOK_SOURCE")" ]]; then
   mkdir -p "$(dirname "$HOOK_LINK")"
-  ln -s "$HOOK_SOURCE" "$HOOK_LINK"
+  ln -sfn "$HOOK_SOURCE" "$HOOK_LINK"
 fi
 
 if [[ ! -f $LAST_THEME_FILE && -f $HOME/.local/state/omarchy/current/theme.name ]]; then

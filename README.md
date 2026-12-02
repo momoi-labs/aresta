@@ -246,7 +246,11 @@ curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh |
 ```
 
 This clones Aresta into `~/.local/share/aresta` (or fast-forwards it when
-re-run) and runs `install.sh`. Pass options through `bash -s --`:
+re-run) and runs `install.sh`. If Aresta is already installed, from
+`~/.local/share/aresta` or another checkout, the installer asks for confirmation
+with `gum confirm` before updating or migrating symlinks, leaving everything
+untouched if you decline. Pass options such as `-y` / `--yes` (auto-confirm) or
+`--without-settings` through `bash -s --`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash -s -- --without-settings
@@ -272,8 +276,11 @@ without it.
 
 What `./install.sh` does:
 
-- Validates every target symlink before changing anything, and upgrades legacy
-  plugin symlinks when re-running on an existing install.
+- Validates every target symlink before cloning or changing anything, refusing
+  non-Aresta files or links, and asks with `gum confirm` before upgrading an
+  existing install or migrating symlinks (including legacy plugin layouts) from
+  another checkout. Pass `-y` / `--yes` to confirm automatically without
+  prompting; your `settings.toml` and `hyprland.lua` stay intact.
 - Compiles the transition shaders in `plugins/animations/shaders/` with
   `scripts/build-shaders.sh` (needs `qt6-shadertools` / `qsb`).
 - Links `hypr/aresta.lua` into `~/.config/hypr`, backs up
@@ -311,7 +318,8 @@ What `./install.sh` does:
   from `https://geo.omarchy.org/`, and computes sunrise and sunset on your
   computer. With a Custom schedule, Auto uses your local time and needs no
   location.
-- Restarts the Omarchy shell. Running the script again changes nothing.
+- Restarts the Omarchy shell. Re-running the script safely updates an existing
+  install while keeping your settings.
 
 ## Uninstall
 
