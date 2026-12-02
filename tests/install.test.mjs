@@ -1178,89 +1178,33 @@ function readRecords(recordFile) {
     .filter(Boolean)
 }
 
-const python3Bin = resolveTool("python3")
+const scriptBin = resolveTool("script")
+
+function shellQuote(arg) {
+  return `'${String(arg).replace(/'/g, `'\\''`)}'`
+}
 
 function runInPty(cmd, args, { env, input = null } = {}) {
-  const pyScript = `
-import errno, fcntl, os, pty, select, sys, termios
-
-has_input = sys.argv[1] == "1"
-cmd = sys.argv[2]
-args = sys.argv[2:]
-payload = sys.stdin.buffer.read() if has_input else b""
-
-master, slave = pty.openpty()
-in_r = in_w = None
-if has_input:
-    in_r, in_w = os.pipe()
-
-pid = os.fork()
-if pid == 0:
-    os.setsid()
-    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-    os.dup2(in_r if has_input else slave, 0)
-    os.dup2(slave, 1)
-    os.dup2(slave, 2)
-    os.close(master)
-    os.close(slave)
-    if has_input:
-        os.close(in_r)
-        os.close(in_w)
-    os.execvp(cmd, args)
-
-os.close(slave)
-if has_input:
-    os.close(in_r)
-    os.set_blocking(in_w, False)
-
-os.set_blocking(master, False)
-offset = 0
-chunks = []
-master_open = True
-
-while master_open or in_w is not None:
-    rlist = [master] if master_open else []
-    wlist = [in_w] if in_w is not None else []
-    rfds, wfds, _ = select.select(rlist, wlist, [], 1.0)
-    if in_w is not None and in_w in wfds:
-        if offset >= len(payload):
-            os.close(in_w)
-            in_w = None
-        else:
-            try:
-                written = os.write(in_w, payload[offset:offset + 4096])
-                offset += written
-            except BrokenPipeError:
-                os.close(in_w)
-                in_w = None
-    if master_open and master in rfds:
-        try:
-            data = os.read(master, 4096)
-            if not data:
-                master_open = False
-            else:
-                chunks.append(data)
-        except OSError as exc:
-            if exc.errno == errno.EIO:
-                master_open = False
-            else:
-                raise
-
-os.close(master)
-_, status = os.waitpid(pid, 0)
-sys.stdout.buffer.write(b"".join(chunks))
-sys.stdout.buffer.flush()
-if os.WIFEXITED(status):
-    sys.exit(os.WEXITSTATUS(status))
-sys.exit(128 + os.WTERMSIG(status))
-`
-  const res = spawnSync(python3Bin, ["-c", pyScript, input !== null ? "1" : "0", cmd, ...args], {
-    env,
-    input: input ?? undefined,
-    encoding: "utf8",
-  })
-  if (res.error) throw res.error
-  return { status: res.status, output: res.stdout ?? "", stderr: res.stderr ?? "" }
+  let tmpDir = null
+  try {
+    const cmdLine = [cmd, ...args].map(shellQuote).join(" ")
+    let shellCmd = cmdLine
+    if (input !== null) {
+      tmpDir = mkdtempSync(join(tmpdir(), "aresta-pty-"))
+      const inputFile = join(tmpDir, "input")
+      writeFileSync(inputFile, input)
+      shellCmd = `cat ${shellQuote(inputFile)} 2>/dev/null | ${cmdLine}`
+    }
+    const res = spawnSync(scriptBin, ["-qefc", shellCmd, "/dev/null"], {
+      env,
+      input: "",
+      encoding: "utf8",
+    })
+    if (res.error) throw res.error
+    return { status: res.status, output: res.stdout ?? "", stderr: res.stderr ?? "" }
+  } finally {
+    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
+  }
 }
 
 test("piped install with --yes migrates all 10 symlinks from another checkout and preserves config", () => {
