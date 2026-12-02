@@ -490,21 +490,8 @@ fn validate_quoted(key: &str, raw: &str) -> Result<(), String> {
     if raw.len() < 2 || !raw.ends_with('"') {
         return Err(format!("unclosed string for {key}"));
     }
-    let inner = &raw[1..raw.len() - 1];
-    let bytes = inner.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'\\' {
-            if index + 1 >= bytes.len() {
-                return Err(format!("unclosed string for {key}"));
-            }
-            index += 2;
-            continue;
-        }
-        if bytes[index] == b'"' {
-            return Err(format!("invalid string for {key}"));
-        }
-        index += 1;
+    if raw[1..raw.len() - 1].contains('"') {
+        return Err(format!("invalid string for {key}"));
     }
     Ok(())
 }
@@ -537,10 +524,6 @@ fn validate_list(key: &str, raw: &str) -> Result<(), String> {
             index += 1;
             let mut closed = false;
             while index < bytes.len() {
-                if bytes[index] == b'\\' {
-                    index += 2;
-                    continue;
-                }
                 if bytes[index] == b'"' {
                     closed = true;
                     index += 1;
@@ -907,6 +890,7 @@ mod tests {
         assert!(validate_text("").is_empty());
         assert!(validate_text("# comment\n\n  # indented\nbar_height = 30\n").is_empty());
         assert!(validate_text("wallpaper_folders = [\"/a\", \"/b\",]\n").is_empty());
+        assert!(validate_text("clock_format = \"foo\\\"\n").is_empty());
 
         fs::remove_dir_all(&base).unwrap();
     }
@@ -929,7 +913,7 @@ mod tests {
             "wallpaper_folders = \"/a\"",
             "wallpaper_folders = [\"/a\" \"/b\"]",
             "wallpaper_folders = [123]",
-            "wallpaper_folders = [\"/a\\]",
+            "wallpaper_folders = [\"/a]",
         ]
         .join("\n");
 

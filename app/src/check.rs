@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::health::{self, HealthEnv, LuaToken as Token, tokenize_lua};
 pub use crate::health::{PassedCheck, short_path};
-use crate::settings::{self, Settings, Value};
+use crate::settings::{Settings, Value};
 use crate::theme;
 use crate::toggles::{self, ToggleValue};
 
@@ -792,9 +792,8 @@ pub fn scan(settings: &Settings) -> ScanResult {
     let timer_active = health::auto_timer_active();
     let toggles_dir = toggles::directory();
     let home = theme::home();
-    let config_home = settings::config_home();
-    let hypr_dir = config_home.join("hypr");
-    let omarchy_dir = config_home.join("omarchy");
+    let hypr_dir = home.join(".config/hypr");
+    let omarchy_dir = home.join(".config/omarchy");
     let settings_path = Settings::path();
     let windows_plugin_path = home.join(".local/lib/aresta/aresta-windows.so");
     let env = ScanEnv {

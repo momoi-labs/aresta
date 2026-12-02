@@ -312,7 +312,7 @@ fn check_hyprland_plugins(
                 kind: "warn",
                 title: "aresta-windows is not installed".to_string(),
                 subtitle: format!(
-                    "{windows_display} is missing. Aresta falls back to round top corners and an even shadow."
+                    "{windows_display} is missing. Aresta falls back to round top corners and an even shadow. Re-run ./install.sh from your Aresta checkout."
                 ),
                 command: "./install.sh".to_string(),
             });
@@ -357,12 +357,16 @@ fn check_aresta_lua(
         let (title, subtitle) = if broken {
             (
                 "aresta.lua link is broken".to_string(),
-                format!("{aresta_display} points to a missing file."),
+                format!(
+                    "{aresta_display} points to a missing file. Re-run ./install.sh from your Aresta checkout."
+                ),
             )
         } else {
             (
                 "aresta.lua is missing".to_string(),
-                format!("{aresta_display} was not found. Hyprland rules will not apply."),
+                format!(
+                    "{aresta_display} was not found. Hyprland rules will not apply. Re-run ./install.sh from your Aresta checkout."
+                ),
             )
         };
         issues.push(HealthIssue {
@@ -378,7 +382,7 @@ fn check_aresta_lua(
         issues.push(HealthIssue {
             kind: "warn",
             title: "hyprland.lua is missing".to_string(),
-            subtitle: format!("{hyprland_display} was not found, so aresta.lua is not loaded."),
+            subtitle: format!("{hyprland_display} was not found, so aresta.lua is not loaded. Re-run ./install.sh from your Aresta checkout."),
             command: "./install.sh".to_string(),
         });
         return;
@@ -394,7 +398,9 @@ fn check_aresta_lua(
         issues.push(HealthIssue {
             kind: "warn",
             title: "aresta.lua is not loaded".to_string(),
-            subtitle: format!("{hyprland_display} does not require hypr.aresta."),
+            subtitle: format!(
+                "{hyprland_display} does not require hypr.aresta. Place it before require(\"default.hypr.toggles\") so Omarchy toggles keep priority."
+            ),
             command: format!("echo 'require(\"hypr.aresta\")' >> {hyprland_display}"),
         });
     }
@@ -437,7 +443,7 @@ fn check_shell_plugins(
             kind: "warn",
             title,
             subtitle: format!(
-                "Affected in {}: {}",
+                "Affected in {}: {}. Re-run ./install.sh from your Aresta checkout.",
                 short_path(&plugins_dir, env.home),
                 affected.join(", ")
             ),
@@ -492,7 +498,10 @@ fn check_themes_and_hook(
         issues.push(HealthIssue {
             kind: "warn",
             title: title.to_string(),
-            subtitle: format!("Affected: {}", affected.join(", ")),
+            subtitle: format!(
+                "Affected: {}. Re-run ./install.sh from your Aresta checkout.",
+                affected.join(", ")
+            ),
             command: "./install.sh".to_string(),
         });
     }
