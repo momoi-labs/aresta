@@ -10,6 +10,7 @@ Column {
   required property Theme ui
   required property App.Backend backend
   signal copyReportRequested(string report)
+  signal copyCommandRequested(string command)
 
   property bool passedOpen: false
 
@@ -21,6 +22,13 @@ Column {
     } catch (e) {
       return []
     }
+  }
+
+  readonly property bool hasError: {
+    for (var i = 0; i < issues.length; i++) {
+      if (issues[i].kind === "err") return true
+    }
+    return false
   }
 
   readonly property var passed: {
@@ -46,7 +54,7 @@ Column {
   readonly property int totalChecks: {
     var count = passed.length
     for (var i = 0; i < issues.length; i++) {
-      count += issues[i].affects ? issues[i].affects.length : 1
+      count += issues[i].affects && issues[i].affects.length > 0 ? issues[i].affects.length : 1
     }
     return count
   }
@@ -61,7 +69,7 @@ Column {
     width: diameter
     height: diameter
     radius: diameter / 2
-    color: kind === "warn" ? root.ui.warningBadge : root.ui.ok
+    color: kind === "err" ? root.ui.errorBadge : kind === "warn" ? root.ui.warningBadge : root.ui.ok
 
     Shape {
       anchors.centerIn: parent
@@ -76,9 +84,11 @@ Column {
         capStyle: ShapePath.RoundCap
         joinStyle: ShapePath.RoundJoin
         PathSvg {
-          path: circle.kind === "warn"
-            ? "M5 1.4 V5.8"
-            : "M1.6 5.4 L4.1 7.9 L8.6 2.6"
+          path: circle.kind === "err"
+            ? "M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6"
+            : circle.kind === "warn"
+              ? "M5 1.4 V5.8"
+              : "M1.6 5.4 L4.1 7.9 L8.6 2.6"
         }
       }
 
@@ -164,7 +174,7 @@ Column {
         x: 0
         anchors.verticalCenter: parent.verticalCenter
         diameter: 46
-        kind: root.issues.length > 0 ? "warn" : "ok"
+        kind: root.hasError ? "err" : root.issues.length > 0 ? "warn" : "ok"
       }
 
       Column {
@@ -195,7 +205,7 @@ Column {
         Text {
           width: parent.width
           text: root.backend.checking
-            ? qsTr("Reading Hyprland options and Omarchy toggles")
+            ? qsTr("Reading Hyprland, plugins, services and files")
             : root.totalChecks === 0
               ? qsTr("Make sure Hyprland is running and try again")
               : root.issues.length === 0
@@ -409,6 +419,8 @@ Column {
             required property int index
 
             readonly property bool hasAction: modelData.action !== ""
+            readonly property bool hasCommand: !hasAction && modelData.command !== ""
+            readonly property bool hasAffects: !!(modelData.affects && modelData.affects.length > 0)
 
             width: issueList.width
             implicitHeight: issueCol.implicitHeight + 24
@@ -436,7 +448,7 @@ Column {
                   x: 0
                   y: 1
                   diameter: 18
-                  kind: "warn"
+                  kind: issueBlock.modelData.kind === "err" ? "err" : "warn"
                 }
 
                 Column {
@@ -461,7 +473,7 @@ Column {
                     color: root.ui.textSecondary
                     font.family: root.ui.fontFamily
                     font.pixelSize: 12
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.Wrap
                   }
                 }
 
@@ -496,6 +508,7 @@ Column {
               }
 
               Column {
+                visible: issueBlock.hasAffects
                 x: 28
                 width: parent.width - 28
                 spacing: 4
@@ -545,6 +558,68 @@ Column {
                       font.pixelSize: 12
                       font.features: { "tnum": 1 }
                     }
+                  }
+                }
+              }
+
+              Rectangle {
+                visible: issueBlock.hasCommand
+                x: 28
+                width: parent.width - 28
+                height: Math.max(34, cmdText.implicitHeight + 12)
+                radius: 6
+                color: root.ui.controlSoft
+                border.width: 1
+                border.color: root.ui.separator
+
+                Flickable {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 10
+                  anchors.right: copyCmdButton.left
+                  anchors.rightMargin: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                  height: cmdText.implicitHeight
+                  contentWidth: cmdText.implicitWidth
+                  contentHeight: cmdText.implicitHeight
+                  clip: true
+                  flickableDirection: Flickable.HorizontalFlick
+                  boundsBehavior: Flickable.StopAtBounds
+
+                  Text {
+                    id: cmdText
+                    text: issueBlock.modelData.command
+                    color: root.ui.text
+                    font.family: "monospace"
+                    font.pixelSize: 12
+                  }
+                }
+
+                Rectangle {
+                  id: copyCmdButton
+                  anchors.right: parent.right
+                  anchors.rightMargin: 5
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: copyCmdLabel.implicitWidth + 18
+                  height: 24
+                  radius: 6
+                  color: copyCmdArea.pressed ? root.ui.key : root.ui.control
+                  border.width: 1
+                  border.color: root.ui.controlBorder
+
+                  Text {
+                    id: copyCmdLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Copy")
+                    color: root.ui.text
+                    font.family: root.ui.fontFamily
+                    font.pixelSize: 12
+                  }
+
+                  MouseArea {
+                    id: copyCmdArea
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.copyCommandRequested(issueBlock.modelData.command)
                   }
                 }
               }

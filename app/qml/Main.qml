@@ -23,6 +23,7 @@ Window {
   property string query: ""
   property string target: ""
   property string reportSheet: ""
+  property string toastMessage: ""
 
   readonly property var titleAlignOptions: [
     { value: "left", label: qsTr("Left") },
@@ -361,11 +362,21 @@ Window {
     return hits
   }
 
-  function showReport(text) {
+  function copyText(text) {
     clipboardHelper.text = text
     clipboardHelper.selectAll()
     clipboardHelper.copy()
+  }
+
+  function showReport(text) {
+    copyText(text)
     reportSheet = text
+  }
+
+  function copyCommand(command) {
+    copyText(command)
+    toastMessage = qsTr("Command copied")
+    toastTimer.restart()
   }
 
   function open(id) {
@@ -1006,6 +1017,34 @@ Window {
     visible: false
   }
 
+  Timer {
+    id: toastTimer
+    interval: 2600
+    onTriggered: window.toastMessage = ""
+  }
+
+  Rectangle {
+    id: toastPill
+    visible: window.toastMessage !== ""
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 18
+    z: 25
+    width: toastLabel.implicitWidth + 28
+    height: toastLabel.implicitHeight + 18
+    radius: 9
+    color: look.text
+
+    Text {
+      id: toastLabel
+      anchors.centerIn: parent
+      text: window.toastMessage
+      color: look.window
+      font.family: look.fontFamily
+      font.pixelSize: 12
+    }
+  }
+
   Shortcut {
     enabled: window.reportSheet !== ""
     sequence: "Escape"
@@ -1140,6 +1179,7 @@ Window {
       ui: look
       backend: store
       onCopyReportRequested: text => window.showReport(text)
+      onCopyCommandRequested: command => window.copyCommand(command)
     }
   }
 
