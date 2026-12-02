@@ -242,6 +242,19 @@ cargo build --release --manifest-path app/Cargo.toml
 ## Install
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash
+```
+
+This clones Aresta into `~/.local/share/aresta` (or fast-forwards it when
+re-run) and runs `install.sh`. Pass options through `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash -s -- --without-settings
+```
+
+Or clone the repository yourself and run it from the checkout:
+
+```sh
 git clone https://github.com/momoi-labs/aresta
 cd aresta
 ./install.sh
@@ -303,8 +316,11 @@ What `./install.sh` does:
 ## Uninstall
 
 ```sh
-./uninstall.sh
+~/.local/share/aresta/uninstall.sh
 ```
+
+If you installed from a manual clone, run `./uninstall.sh` inside that
+checkout instead.
 
 It restores `shell.json` from the backup (or selects the default bar when
 the file changed since), disables Aresta Search so the Omarchy menu
@@ -313,7 +329,8 @@ Control Center, the app switcher and the animations, removes the six plugin
 links (including any legacy ones), the theme links, the hook link, the
 `require` line, the Hyprland link, the Aresta Settings binary, launcher entry
 and icon, the `aresta-windows` plugin and the `aresta-auto` timer, then
-reloads Hyprland. It keeps your settings file.
+reloads Hyprland. It keeps your settings file, and you can remove
+`~/.local/share/aresta` afterwards if you want.
 
 ## Credits
 

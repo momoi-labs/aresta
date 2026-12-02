@@ -42,6 +42,7 @@ const systemTools = [
   "cp",
   "dirname",
   "env",
+  "git",
   "grep",
   "gzip",
   "install",
@@ -100,12 +101,14 @@ function createFixture({
   writeFileSync(enabledFile, "")
 
   for (const rel of [
+    ".gitignore",
     "install.sh",
     "uninstall.sh",
     "package.json",
     "mise.toml",
     "scripts/build-shaders.sh",
     "hypr/aresta.lua",
+    "hypr/windows/.gitignore",
     "hypr/windows/shaders/shadow.glsl",
     "hooks/aresta-wallpaper",
     "assets/brand/icon.svg",
@@ -148,7 +151,16 @@ done
     `#!/bin/bash
 echo "make $*" >>"${log}"
 echo "make-verbose-marker"
-printf 'so' >"${repo}/hypr/windows/aresta-windows.so"
+target_dir="${repo}/hypr/windows"
+while (( $# > 0 )); do
+  if [[ $1 == -C ]]; then
+    target_dir="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+printf 'so' >"$target_dir/aresta-windows.so"
 `,
   )
 
@@ -381,6 +393,8 @@ echo "	libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x00007f0000000000)"
     ARESTA_BACKUP_DIR: backup,
     TMPDIR: tmp,
     TERM: "dumb",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
   }
 
   const calls = () =>
@@ -878,6 +892,240 @@ test("non-x86_64 architecture skips download and builds from source", () => {
     assert.equal(log.some(line => line.startsWith("curl ")), false)
     assert.equal(log.some(line => line.startsWith("ldd ")), false)
     assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+function createBareRemote(fx) {
+  const remoteDir = join(fx.root, "remote.git")
+  const gitEnv = {
+    ...fx.env,
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+  }
+  const runGit = (args, cwd) => {
+    const res = spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" })
+    if (res.status !== 0) {
+      throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`)
+    }
+    return res.stdout.trim()
+  }
+
+  runGit(["init", "--bare", "--initial-branch=main", remoteDir], fx.root)
+  runGit(["init", "--initial-branch=main"], fx.repo)
+  runGit(["add", "."], fx.repo)
+  runGit(["commit", "-m", "initial"], fx.repo)
+  runGit(["remote", "add", "origin", remoteDir], fx.repo)
+  runGit(["push", "-u", "origin", "main"], fx.repo)
+
+  const pushCommit = (relPath, content, message) => {
+    writeFileSync(join(fx.repo, relPath), content)
+    runGit(["add", relPath], fx.repo)
+    runGit(["commit", "-m", message], fx.repo)
+    runGit(["push", "origin", "main"], fx.repo)
+    return runGit(["rev-parse", "HEAD"], fx.repo)
+  }
+
+  return { remoteDir, runGit, pushCommit }
+}
+
+test("piped install clones into XDG_DATA_HOME/aresta, links into it, and forwards flags", () => {
+  const fx = createFixture({ withCargo: true })
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const run = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /Cloning/)
+    assert.equal(existsSync(join(expectedDir, ".git")), true)
+
+    const resolvedDir = realpathSync(expectedDir)
+    for (const [id, folder] of pluginMap) {
+      const link = join(fx.home, ".config/omarchy/plugins", id)
+      assert.equal(lstatSync(link).isSymbolicLink(), true, id)
+      assert.equal(realpathSync(link), join(resolvedDir, "plugins", folder), id)
+    }
+
+    assert.equal(realpathSync(join(fx.home, ".config/hypr/aresta.lua")), join(resolvedDir, "hypr/aresta.lua"))
+    assert.equal(realpathSync(join(fx.home, ".config/omarchy/themes/aresta-light")), join(resolvedDir, "themes/aresta-light"))
+    assert.equal(realpathSync(join(fx.home, ".config/omarchy/themes/aresta-dark")), join(resolvedDir, "themes/aresta-dark"))
+    assert.equal(realpathSync(join(fx.home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")), join(resolvedDir, "hooks/aresta-wallpaper"))
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
+    assert.equal(fx.calls().some(line => line.startsWith("cargo ")), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("re-running piped install fast-forwards existing checkout and succeeds idempotently", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir, runGit, pushCommit } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const env = {
+      ...fx.env,
+      XDG_DATA_HOME: xdgDataHome,
+      ARESTA_REPO_URL: remoteDir,
+    }
+
+    const first = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.equal(first.status, 0, first.stderr)
+    assert.match(first.stdout, /Cloning/)
+
+    const newHead = pushCommit("BOOTSTRAP_UPDATE_MARKER", "updated\n", "update marker")
+
+    const second = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.equal(second.status, 0, second.stderr)
+    assert.match(second.stdout, /Updating/)
+    assert.equal(runGit(["rev-parse", "HEAD"], expectedDir), newHead)
+    assert.equal(readFileSync(join(expectedDir, "BOOTSTRAP_UPDATE_MARKER"), "utf8"), "updated\n")
+
+    const third = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.equal(third.status, 0, third.stderr)
+    assert.match(third.stdout, /Updating/)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped install with --help prints usage and exits 0 without cloning", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const run = spawnSync("bash", ["-s", "--", "--help"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /--without-settings/)
+    assert.match(run.stdout, /--help/)
+    assert.equal(existsSync(expectedDir), false)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped install refuses cleanly when ARESTA_DIR has uncommitted changes", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const env = {
+      ...fx.env,
+      XDG_DATA_HOME: xdgDataHome,
+      ARESTA_REPO_URL: remoteDir,
+    }
+
+    const first = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.equal(first.status, 0, first.stderr)
+
+    const userEdit = join(expectedDir, "local-edit.txt")
+    writeFileSync(userEdit, "keep me\n")
+
+    const second = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env,
+      encoding: "utf8",
+    })
+    assert.notEqual(second.status, 0)
+    assert.match(second.stderr, /uncommitted changes/)
+    assert.equal(readFileSync(userEdit, "utf8"), "keep me\n")
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("piped install refuses cleanly when ARESTA_DIR is a non-git directory", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    mkdirSync(expectedDir, { recursive: true })
+    const userFile = join(expectedDir, "important.txt")
+    writeFileSync(userFile, "do not delete\n")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+
+    const run = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_REPO_URL: remoteDir,
+      },
+      encoding: "utf8",
+    })
+    assert.notEqual(run.status, 0)
+    assert.match(run.stderr, /not a git repository/)
+    assert.equal(readFileSync(userFile, "utf8"), "do not delete\n")
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("direct ./install.sh inside a checkout installs from that repo without cloning to XDG_DATA_HOME/aresta", () => {
+  const fx = createFixture({ withCargo: false })
+  try {
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+      },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(existsSync(expectedDir), false)
+    assert.doesNotMatch(run.stdout, /Cloning|Updating/)
+
+    for (const [id, folder] of pluginMap) {
+      assert.equal(realpathSync(join(fx.home, ".config/omarchy/plugins", id)), join(fx.repo, "plugins", folder), id)
+    }
   } finally {
     fx.cleanup()
   }
