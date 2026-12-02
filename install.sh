@@ -95,6 +95,82 @@ If neither cargo nor mise is available, Aresta Settings is skipped.
 EOF
 }
 
+run_git() {
+  if [[ $VERBOSE == true ]]; then
+    git "$@"
+    return $?
+  fi
+  local out rc=0
+  out="$(git "$@" 2>&1)" || rc=$?
+  if (( rc != 0 )) && [[ -n $out ]]; then
+    printf '%s\n' "$out" >&2
+  fi
+  return "$rc"
+}
+
+resolve_checkout_repo() {
+  local script_source="${BASH_SOURCE[0]:-}"
+  [[ -n $script_source && -f $script_source && -r $script_source ]] || return 1
+  local dir
+  dir="$(cd "$(dirname "$script_source")" 2>/dev/null && pwd -P)" || return 1
+  [[ -f "$dir/plugins/bar/manifest.json" && -f "$dir/hypr/aresta.lua" ]] || return 1
+  printf '%s' "$dir"
+}
+
+is_empty_dir() {
+  local dir=$1
+  [[ -d $dir ]] || return 1
+  (
+    shopt -s nullglob dotglob
+    local items=("$dir"/*)
+    (( ${#items[@]} == 0 ))
+  )
+}
+
+bootstrap_and_exec() {
+  command -v git >/dev/null || fail "git is required to install Aresta" "install git and re-run the installer"
+
+  local aresta_dir="${ARESTA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/aresta}"
+  local repo_url="${ARESTA_REPO_URL:-https://github.com/momoi-labs/aresta.git}"
+  local ref="${ARESTA_REF:-}"
+
+  if [[ ! -e $aresta_dir && ! -L $aresta_dir ]] || { [[ ! -e $aresta_dir/.git ]] && is_empty_dir "$aresta_dir"; }; then
+    mkdir -p "$(dirname "$aresta_dir")"
+    status "Cloning" "$aresta_dir"
+    run_git clone "$repo_url" "$aresta_dir" || fail "failed to clone $repo_url into $aresta_dir"
+    if [[ -n $ref ]]; then
+      run_git -C "$aresta_dir" checkout "$ref" || fail "failed to checkout $ref in $aresta_dir"
+    fi
+  elif [[ -e $aresta_dir/.git ]]; then
+    local dirty
+    dirty="$(git -C "$aresta_dir" status --porcelain)" || fail "failed to inspect $aresta_dir"
+    if [[ -n $dirty ]]; then
+      fail "$aresta_dir has uncommitted changes" "commit or stash your changes, or run $aresta_dir/install.sh directly"
+    fi
+    status "Updating" "$aresta_dir"
+    if [[ -n $ref ]]; then
+      run_git -C "$aresta_dir" fetch --tags origin || fail "failed to fetch updates in $aresta_dir"
+      run_git -C "$aresta_dir" checkout "$ref" || fail "failed to checkout $ref in $aresta_dir"
+      if git -C "$aresta_dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        run_git -C "$aresta_dir" merge --ff-only '@{u}' || fail "failed to fast-forward $aresta_dir"
+      fi
+    else
+      run_git -C "$aresta_dir" pull --ff-only || fail "failed to update $aresta_dir" "resolve branch divergence or run $aresta_dir/install.sh directly"
+    fi
+  else
+    fail "$aresta_dir already exists and is not a git repository" "move or remove it, or set ARESTA_DIR to another path"
+  fi
+
+  [[ -f "$aresta_dir/install.sh" ]] || fail "install.sh not found in $aresta_dir"
+  if (( $# > 0 )); then
+    exec bash "$aresta_dir/install.sh" "$@"
+  else
+    exec bash "$aresta_dir/install.sh"
+  fi
+}
+
+main() {
+local original_args=("$@")
 WITHOUT_SETTINGS=false
 BUILD_FROM_SOURCE=false
 VERBOSE=false
@@ -120,6 +196,15 @@ while (( $# > 0 )); do
   shift
 done
 
+REPO="$(resolve_checkout_repo || true)"
+if [[ -z $REPO ]]; then
+  if (( ${#original_args[@]} > 0 )); then
+    bootstrap_and_exec "${original_args[@]}"
+  else
+    bootstrap_and_exec
+  fi
+fi
+
 SETTINGS_TMP=""
 cleanup() {
   if [[ -n $SETTINGS_TMP ]]; then
@@ -137,7 +222,6 @@ if [[ -d /usr/share/omarchy ]]; then
   export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 fi
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HYPR_DIR="$HOME/.config/hypr"
 CONFIG="$HYPR_DIR/hyprland.lua"
 SOURCE="$REPO/hypr/aresta.lua"
@@ -571,3 +655,6 @@ fi
 printf '\n'
 status "Finished" "in $(elapsed_text)"
 hint "Super+Space (Search) · Super+Tab (Switcher) · Backups: $BACKUP_DIR"
+}
+
+main "$@"
