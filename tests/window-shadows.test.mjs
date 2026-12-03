@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -101,4 +101,15 @@ test("with the window plugin the shadow controls drive the blurred shadow", () =
   const shadow = load("shadow_range = 30\nshadow_offset = 6\n", true)
   assert.equal(shadow.range, "40")
   assert.equal(shadow.offset, "0 6")
+})
+
+test("the tiled shadow clip uniforms in the shader match what the plugin sets", () => {
+  const shader = readFileSync(new URL("../hypr/windows/shaders/shadow.glsl", import.meta.url), "utf8")
+  const plugin = readFileSync(new URL("../hypr/windows/main.cpp", import.meta.url), "utf8")
+  const clips = Number(plugin.match(/MAX_TILED_CLIPS = (\d+);/)[1])
+  assert.match(shader, /uniform int\s+arestaClipCount;/)
+  assert.match(shader, new RegExp(`uniform vec4 arestaClipBoxes\\[${clips}\\];`))
+  assert.match(shader, new RegExp(`uniform vec2 arestaClipRadii\\[${clips}\\];`))
+  for (const name of ["arestaClipCount", "arestaClipBoxes", "arestaClipRadii"])
+    assert.ok(plugin.includes(`glGetUniformLocation(prog, "${name}")`), name)
 })

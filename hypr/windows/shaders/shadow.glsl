@@ -10,6 +10,10 @@
 #include "cm_helpers.glsl"
 #include "gradient.glsl"
 
+uniform int  arestaClipCount;
+uniform vec4 arestaClipBoxes[24];
+uniform vec2 arestaClipRadii[24];
+
 float arestaErf(float x) {
     float a = abs(x);
     float t = 1.0 / (1.0 + 0.3275911 * a);
@@ -95,7 +99,14 @@ vec4
     if (gradientLength > 0 || gradient2Length > 0)
         pixColor = getColorForCoord(v_texcoord, gradientLength, gradient, angle, gradient2Length, gradient2, angle2, gradientLerp);
 
-    if (pointInRoundedRect(pixCoord, windowTopLeft, windowBottomRight, windowRadius, roundingPower))
+    bool clipped = pointInRoundedRect(pixCoord, windowTopLeft, windowBottomRight, windowRadius, roundingPower);
+    for (int i = 0; !clipped && i < arestaClipCount; i++) {
+        vec4 clip = arestaClipBoxes[i];
+        vec2 rad  = arestaClipRadii[i];
+        clipped   = pointInRoundedRect(pixCoord, clip.xy, clip.zw, rad.x, rad.y);
+    }
+
+    if (clipped)
         pixColor[3] = 0.0;
     else
         pixColor[3] = min(2.0 * pixColor[3] * arestaCoverage(pixCoord - fullSize * 0.5, max(fullSize * 0.5 - range, vec2(0.0)), borderRadius, max(roundingPower, 1.0),
