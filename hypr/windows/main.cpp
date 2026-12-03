@@ -284,7 +284,8 @@ static void hkRenderRoundedShadow(void* self, const CBox& box, int round, float 
         if (sibling == window || !isVisibleTiledWindow(sibling, monitor, window->m_workspace))
             continue;
 
-        CBox sBox = sibling->getWindowBoxUnified(Desktop::View::RESERVED_EXTENTS);
+        CBox sBox = sibling->getWindowMainSurfaceBox();
+        sBox.addExtents(sibling->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS));
         if (sibling->m_workspace && sibling->m_workspace->m_renderOffset && !sibling->m_pinned)
             sBox.translate(sibling->m_workspace->m_renderOffset->value());
         sBox.translate(sibling->m_floatingOffset);
