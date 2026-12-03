@@ -23,10 +23,11 @@ test("settings preview of the search card uses the same opacity floor", () => {
   assert.match(settings, /Qt\.alpha\(look\.background, spot\.effectiveAlpha\)/)
 })
 
-test("search card has an elevation shadow and a top shine", () => {
+test("search card has an elevation shadow that meets its border", () => {
   assert.match(menu, /RectangularShadow \{/)
   assert.match(menu, /maskInverted: true/)
-  assert.match(menu, /color: root\.cardShine/)
+  assert.match(menu, /x: 49\s+y: 49\s+width: Math\.max\(0, card\.width - 2\)\s+height: Math\.max\(0, card\.height - 2\)\s+radius: Math\.max\(0, root\.cornerRadius - 1\)/)
+  assert.doesNotMatch(menu, /cardShine/)
 })
 
 test("search detail text is stronger than before", () => {

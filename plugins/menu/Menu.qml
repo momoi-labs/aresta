@@ -173,7 +173,6 @@ Item {
   readonly property real effectiveAlpha: 0.84 + root.alphaT * 0.15
   readonly property color cardBackground: root.panelsTranslucent ? Qt.rgba(root.background.r, root.background.g, root.background.b, root.effectiveAlpha) : root.background
   readonly property color cardShadow: root.lightCard ? Qt.rgba(0, 0, 0, 0.2) : Qt.rgba(0, 0, 0, 0.5)
-  readonly property color cardShine: root.lightCard ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(1, 1, 1, 0.12)
   readonly property real detailOpacity: root.lightCard ? 0.68 : 0.72
   readonly property color cardBorder: root.panelsTranslucent ? (root.lightCard ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.22)) : root.border
   readonly property bool movable: root.searchSettings.search_movable
@@ -1612,11 +1611,11 @@ Item {
         layer.enabled: true
 
         Squircle {
-          x: 48
-          y: 48
-          width: card.width
-          height: card.height
-          radius: root.cornerRadius
+          x: 49
+          y: 49
+          width: Math.max(0, card.width - 2)
+          height: Math.max(0, card.height - 2)
+          radius: Math.max(0, root.cornerRadius - 1)
           power: root.cornerPower
           color: "white"
           borderWidth: 0
@@ -1637,15 +1636,6 @@ Item {
         power: root.cornerPower
         color: root.cardBackground
         borderColor: root.cardBorder
-      }
-
-      Rectangle {
-        visible: root.panelsTranslucent
-        x: root.cornerRadius
-        y: 1
-        width: parent.width - root.cornerRadius * 2
-        height: 1
-        color: root.cardShine
       }
 
       MouseArea {
