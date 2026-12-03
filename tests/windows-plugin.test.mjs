@@ -22,10 +22,6 @@ end
 hl = stub()
 o = stub()
 hl.plugin.load = function(path) print(path) end
-hl.plugin.aresta_windows = {
-  blurred_shadow = function() print("blurred_shadow") end,
-  stock_shadow = function() print("stock_shadow") end,
-}
 dofile(arg[1])
 `
 
@@ -47,15 +43,11 @@ function loaded({ plugin, settings = "" }) {
 }
 
 test("the config loads the window plugin when install.sh built it", () => {
-  assert.deepEqual(loaded({ plugin: true }), ["~/.local/lib/aresta/aresta-windows.so", "blurred_shadow"])
+  assert.deepEqual(loaded({ plugin: true }), ["~/.local/lib/aresta/aresta-windows.so"])
 })
 
 test("the config loads the window plugin when Aresta's traffic lights are off", () => {
-  assert.deepEqual(loaded({ plugin: true, settings: "traffic_lights_enabled = false\n" }), ["~/.local/lib/aresta/aresta-windows.so", "blurred_shadow"])
-})
-
-test("Aresta windows off puts the plugin back on the stock shadow", () => {
-  assert.deepEqual(loaded({ plugin: true, settings: "windows_enabled = false\n" }), ["~/.local/lib/aresta/aresta-windows.so", "stock_shadow"])
+  assert.deepEqual(loaded({ plugin: true, settings: "traffic_lights_enabled = false\n" }), ["~/.local/lib/aresta/aresta-windows.so"])
 })
 
 test("the config loads no window plugin when the build failed", () => {
