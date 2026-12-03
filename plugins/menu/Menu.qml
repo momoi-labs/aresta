@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
+import QtQuick.Effects
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -168,7 +169,12 @@ Item {
   }
   readonly property bool panelsTranslucent: root.searchSettings.panels_translucent
   readonly property real panelsAlpha: Math.max(0.3, Math.min(1, root.searchSettings.panels_opacity / 100))
-  readonly property color cardBackground: root.panelsTranslucent ? Qt.rgba(root.background.r, root.background.g, root.background.b, root.panelsAlpha) : root.background
+  readonly property real alphaT: Math.max(0, Math.min(1, (root.panelsAlpha - 0.3) / 0.7))
+  readonly property real effectiveAlpha: 0.84 + root.alphaT * 0.15
+  readonly property color cardBackground: root.panelsTranslucent ? Qt.rgba(root.background.r, root.background.g, root.background.b, root.effectiveAlpha) : root.background
+  readonly property color cardShadow: root.lightCard ? Qt.rgba(0, 0, 0, 0.2) : Qt.rgba(0, 0, 0, 0.5)
+  readonly property color cardShine: root.lightCard ? Qt.rgba(1, 1, 1, 0.85) : Qt.rgba(1, 1, 1, 0.12)
+  readonly property real detailOpacity: root.lightCard ? 0.68 : 0.72
   readonly property color cardBorder: root.panelsTranslucent ? (root.lightCard ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.22)) : root.border
   readonly property bool movable: root.searchSettings.search_movable
   readonly property bool showFilters: !root.dmenuActive && root.searchSettings.search_filters
@@ -360,7 +366,7 @@ Item {
   }
 
   function rowListHeight(_serial, _count, _filter, _divider) {
-    if (displayModel.count === 0) return root.calcResult ? 0 : root.baseRowHeight
+    if (displayModel.count === 0) return root.calcResult ? 0 : emptyState.implicitHeight + root.px(24) * 2
 
     var totals = []
     var total = 0
@@ -1580,12 +1586,66 @@ Item {
       x: panel.effectiveCardLeft
       y: panel.effectiveCardTop
 
+      Item {
+        id: cardShadowSource
+        anchors.fill: parent
+        anchors.margins: -48
+        visible: false
+        layer.enabled: true
+
+        RectangularShadow {
+          x: 48
+          y: 48
+          width: card.width
+          height: card.height
+          radius: root.cornerRadius
+          offset.y: 12
+          blur: 32
+          color: root.cardShadow
+        }
+      }
+
+      Item {
+        id: cardShadowMask
+        anchors.fill: cardShadowSource
+        visible: false
+        layer.enabled: true
+
+        Squircle {
+          x: 48
+          y: 48
+          width: card.width
+          height: card.height
+          radius: root.cornerRadius
+          power: root.cornerPower
+          color: "white"
+          borderWidth: 0
+        }
+      }
+
+      MultiEffect {
+        anchors.fill: cardShadowSource
+        source: cardShadowSource
+        maskEnabled: true
+        maskInverted: true
+        maskSource: cardShadowMask
+      }
+
       Squircle {
         anchors.fill: parent
         radius: root.cornerRadius
         power: root.cornerPower
         color: root.cardBackground
         borderColor: root.cardBorder
+      }
+
+      Rectangle {
+        visible: root.panelsTranslucent
+        x: root.cornerRadius
+        y: 1
+        width: parent.width - root.cornerRadius * 2
+        height: 1
+        color: root.cardShine
       }
 
       MouseArea {
@@ -2174,7 +2234,7 @@ Item {
                     text: Commons.I18n.rightToLeft ? row.detail.replace(/ › /g, " ‹ ") : row.detail
                     visible: row.subtitle
                     color: row.ink
-                    opacity: 0.6
+                    opacity: root.detailOpacity
                     font.family: root.fontFamily
                     font.pixelSize: root.px(15)
                     elide: Text.ElideLeft
@@ -2186,7 +2246,7 @@ Item {
                     text: row.detail
                     visible: root.dmenuActive && row.detail.length > 0
                     color: row.ink
-                    opacity: 0.6
+                    opacity: root.detailOpacity
                     font.family: root.fontFamily
                     font.pixelSize: Style.font.bodySmall
                     elide: Text.ElideRight
@@ -2373,6 +2433,7 @@ Item {
             }
 
             Column {
+              id: emptyState
               anchors.centerIn: parent
               spacing: root.px(8)
               visible: displayModel.count === 0 && root.mode !== "input" && !root.calcResult

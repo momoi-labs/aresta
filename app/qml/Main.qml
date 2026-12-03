@@ -1768,6 +1768,7 @@ Window {
       readonly property bool footer: store.revision >= 0 && store.flag("search_shortcuts")
       readonly property bool translucent: store.revision >= 0 && store.flag("panels_translucent")
       readonly property real panelAlpha: Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
+      readonly property real effectiveAlpha: 0.84 + Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7)) * 0.15
       readonly property real rounding: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding") : 0
       readonly property real zoom: 0.5
       readonly property real gaps: 5
@@ -1844,7 +1845,7 @@ Window {
           Rectangle {
             anchors.fill: parent
             radius: card.px(25)
-            color: spot.translucent ? Qt.alpha(look.background, spot.panelAlpha) : look.background
+            color: spot.translucent ? Qt.alpha(look.background, spot.effectiveAlpha) : look.background
             border.width: 1
             border.color: spot.translucent ? (card.light ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.22)) : card.line
           }
