@@ -1,5 +1,17 @@
 # aresta
 
+## 0.4.0
+
+### Minor Changes
+
+- 08ee1a6: Add self-bootstrapping `curl | bash` install and fast-forward update support in `install.sh` via `~/.local/share/aresta`.
+- a9d1c2c: Support idempotent upgrades and cross-checkout symlink migrations in `install.sh` with interactive `gum confirm` prompts and `-y` / `--yes` auto-confirmation.
+
+### Patch Changes
+
+- c291485: Make Aresta Search readable over busy, light, and dark backgrounds: the card now uses the Control Center opacity floor, a soft drop shadow, and stronger detail text. The "No matches" state gets room above and below instead of touching the bottom border.
+- 8444aa4: Keep tiled windows from casting shadows on each other. The blurred shadow of a tiled window now shows only in the gaps and outer margins, so the focused pane no longer darkens the pane next to it, also with semi-transparent terminals. Floating windows still cast their full shadow over the tiled panes below. With Aresta windows off, Hyprland's stock shadows come back unchanged.
+
 ## 0.3.1
 
 ### Patch Changes
