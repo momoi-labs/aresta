@@ -75,6 +75,8 @@ fn defaults() -> Vec<Entry> {
         ("traffic_lights_grey_inactive", Flag(true)),
         ("traffic_light_icons_on_hover", Flag(true)),
         ("title_align", Text("center".into())),
+        ("title_bar_content", Text("title".into())),
+        ("title_bar_tile_button", Flag(false)),
         ("title_bars_always", Flag(false)),
         ("shortcut_quit", Text("SUPER + Q".into())),
         ("shortcut_cycle", Text("SUPER + code:49".into())),
@@ -233,6 +235,8 @@ pub const PAGES: &[Page] = &[
             "traffic_lights_grey_inactive",
             "traffic_light_icons_on_hover",
             "title_align",
+            "title_bar_content",
+            "title_bar_tile_button",
             "traffic_light_size",
         ],
         plugin: None,
@@ -811,6 +815,27 @@ mod tests {
                 ("transitions_style", Value::Text("crossfade".into())),
             ]
         );
+    }
+
+    #[test]
+    fn title_bars_show_the_title_without_the_tile_button_by_default() {
+        let value = |key: &str| {
+            let entry = defaults()
+                .into_iter()
+                .find(|entry| entry.key == key)
+                .unwrap();
+            assert!(entry.hyprland, "{key}");
+            entry.value
+        };
+        assert_eq!(value("title_bar_content"), Value::Text("title".into()));
+        assert_eq!(value("title_bar_tile_button"), Value::Flag(false));
+        assert!(
+            validate_text("title_bar_content = \"both\"\ntitle_bar_tile_button = true\n")
+                .is_empty()
+        );
+        let errors = validate_text("title_bar_content = icon\ntitle_bar_tile_button = yes\n");
+        let lines: Vec<usize> = errors.iter().map(|error| error.line).collect();
+        assert_eq!(lines, [1, 2]);
     }
 
     #[test]

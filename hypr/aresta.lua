@@ -12,6 +12,7 @@ local LIGHTS = {
   ["□"] = { order = 3, bg = "rgb(28c840)" },
 }
 local LIGHT_COUNT = 3
+local TILE_COLOR = "rgb(8e8e93)"
 
 local settings = {
   windows_enabled = true,
@@ -37,6 +38,8 @@ local settings = {
   traffic_lights_grey_inactive = true,
   traffic_light_icons_on_hover = true,
   title_align = "center",
+  title_bar_content = "title",
+  title_bar_tile_button = false,
   title_bars_always = false,
   shortcut_quit = "SUPER + Q",
   shortcut_cycle = "SUPER + code:49",
@@ -368,6 +371,17 @@ local function corner_inset(border, row)
   return math.floor(curve + 0.5)
 end
 
+local function title_content(bars)
+  local content = settings.title_bar_content
+  if hl.get_config("plugin.hyprbars.bar_app_icon") == nil then
+    bars.bar_title_enabled = true
+    bars.bar_app_icon = nil
+    return
+  end
+  bars.bar_title_enabled = content ~= "icon"
+  bars.bar_app_icon = content == "icon" or content == "both"
+end
+
 local config = hl.config
 hl.config = function(values)
   local bars = values and values.plugin and values.plugin.hyprbars
@@ -381,6 +395,7 @@ hl.config = function(values)
     bars.inactive_button_color = settings.traffic_lights_grey_inactive and "rgba(8e8e9399)" or "rgba(00000000)"
     bars.bar_padding = inset + corner_inset(border, border + inset + BUTTON_SIZE / 2)
     bars.bar_button_padding = inset + border
+    title_content(bars)
     if settings.title_bars_always then
       bars.workspace_tag = ""
     end
@@ -395,8 +410,30 @@ local function wrap_add_button(hyprbars)
   local add_button = hyprbars.add_button
   local pending = {}
   local lights_added = false
+  local tile
+  local tile_added = false
+
+  local function add_tile()
+    if tile and not tile_added then
+      tile_added = true
+      add_button(tile)
+    end
+  end
 
   hyprbars.add_button = function(button)
+    if button and (button.shape == "tile" or button.icon == "◫") then
+      if not settings.title_bar_tile_button or tile then
+        return
+      end
+      button.bg_color = TILE_COLOR
+      button.fg_color = "rgba(00000099)"
+      button.size = BUTTON_SIZE
+      tile = button
+      if lights_added then
+        add_tile()
+      end
+      return
+    end
     local light = button and LIGHTS[button.icon]
     if not light then
       return add_button(button)
@@ -420,6 +457,7 @@ local function wrap_add_button(hyprbars)
         add_button(pending[i])
       end
       pending = {}
+      add_tile()
     end
   end
   hyprbars.__traffic_lights = true
@@ -487,15 +525,17 @@ if settings.title_bars_always and installed(TITLEBARS) then
       },
     })
     for _, button in ipairs({
-      { icon = "×", action = "hyprctl dispatch 'hl.dsp.window.close({ " .. window .. " })'" },
-      { icon = "□", action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. window .. " })'" },
-      { icon = "−", action = "omarchy-hyprland-window-minimize %WINDOW%" },
+      { icon = "×", shape = "close", action = "hyprctl dispatch 'hl.dsp.window.close({ " .. window .. " })'" },
+      { icon = "◫", shape = "tile", action = "omarchy-hyprland-window-tile %WINDOW%" },
+      { icon = "□", shape = "maximize", action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. window .. " })'" },
+      { icon = "−", shape = "minimize", action = "omarchy-hyprland-window-minimize %WINDOW%" },
     }) do
       hl.plugin.hyprbars.add_button({
         bg_color = colors.titlebar,
         fg_color = colors.foreground,
         size = 20,
         icon = button.icon,
+        shape = button.shape,
         action = button.action,
       })
     end

@@ -18,6 +18,10 @@ Item {
   readonly property bool grey: backend.revision >= 0 && backend.flag("traffic_lights_grey_inactive")
   readonly property bool hoverIcons: backend.revision >= 0 && backend.flag("traffic_light_icons_on_hover")
   readonly property string align: backend.revision >= 0 ? backend.text("title_align") : "center"
+  readonly property string barContent: backend.revision >= 0 ? backend.text("title_bar_content") : "title"
+  readonly property bool showTitle: aresta && barContent !== "icon"
+  readonly property bool showIcon: !aresta || barContent === "icon" || barContent === "both"
+  readonly property bool tileButton: backend.revision >= 0 && backend.flag("title_bar_tile_button")
   readonly property bool buttonsRight: backend.revision >= 0 && backend.text("traffic_lights_position") === "right"
   readonly property real lightSize: backend.revision >= 0 ? Math.floor(backend.number("traffic_light_size")) : 14
   readonly property int checkRevision: backend.checkRevision
@@ -43,8 +47,10 @@ Item {
     return lightInset + Math.round(outer - outer * Math.pow(1 - Math.pow((outer - row) / outer, roundingPower), 1 / roundingPower))
   }
   readonly property real lightGap: lightInset + borderSize
-  readonly property real lightsWidth: 3 * lightSize + 2 * lightGap
-  readonly property real omarchyWidth: 3 * 20 + 2 * 8
+  readonly property real lightsWidth: lights.length * lightSize + (lights.length - 1) * lightGap
+  readonly property real omarchyWidth: 4 * 20 + 3 * 8
+  readonly property real iconSize: Math.max(12, Math.min(20, barHeight - 12))
+  readonly property real iconGap: Math.round((aresta ? sideInset : 10) * 0.6)
   readonly property bool dark: themeName === backend.themeName ? backend.appearanceDark : backend.themeDark(themeName)
   readonly property bool shadows: backend.revision >= 0 && checkRevision >= 0 && !shadowBlocked && (!styled || backend.effectiveFlag("shadow_enabled"))
   readonly property real shadowSize: backend.revision >= 0 && checkRevision >= 0 ? Math.min(Math.floor(backend.effectiveNumber("shadow_range")), 60) : 45
@@ -75,7 +81,7 @@ Item {
     { icon: "×", color: "#ff5f57" },
     { icon: "−", color: "#febc2e" },
     { icon: "□", color: "#28c840" }
-  ]
+  ].concat(tileButton ? [{ icon: "◫", color: "#8e8e93" }] : [])
 
   function outline(left, top, right, bottom, radii) {
     var path = ""
@@ -145,7 +151,8 @@ Item {
     height: frame.height - frame.barHeight
   }
 
-  Text {
+  Item {
+    id: titleArea
     readonly property bool centered: frame.aresta && frame.align !== "left"
     x: !frame.aresta ? 10 : centered ? (parent.width - width) / 2
       : frame.buttonsRight ? frame.sideInset : frame.sideInset + 2 * frame.lightGap + frame.lightsWidth
@@ -153,13 +160,42 @@ Item {
       : centered ? parent.width - 2 * frame.sideInset - 4 * frame.lightGap - 2 * frame.lightsWidth
       : parent.width - 2 * frame.sideInset - 2 * frame.lightGap - frame.lightsWidth
     height: frame.barHeight
-    verticalAlignment: Text.AlignVCenter
-    horizontalAlignment: centered ? Text.AlignHCenter : Text.AlignLeft
-    elide: Text.ElideRight
-    text: frame.title
-    color: frame.foreground
-    font.family: "monospace"
-    font.pixelSize: 12
+
+    Row {
+      x: titleArea.centered ? Math.round((titleArea.width - width) / 2) : 0
+      height: parent.height
+      spacing: frame.iconGap
+
+      Rectangle {
+        visible: frame.showIcon
+        anchors.verticalCenter: parent.verticalCenter
+        width: frame.iconSize
+        height: frame.iconSize
+        radius: Math.round(frame.iconSize / 4)
+        color: frame.themeColors.accent || frame.foreground
+
+        Text {
+          anchors.centerIn: parent
+          text: frame.title.charAt(0)
+          color: frame.background
+          font.family: "sans"
+          font.bold: true
+          font.pixelSize: Math.round(frame.iconSize * 0.6)
+        }
+      }
+
+      Text {
+        visible: frame.showTitle
+        width: Math.max(0, Math.min(implicitWidth, titleArea.width - (frame.showIcon ? frame.iconSize + frame.iconGap : 0)))
+        height: parent.height
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        text: frame.title
+        color: frame.foreground
+        font.family: "monospace"
+        font.pixelSize: 12
+      }
+    }
   }
 
   Row {
@@ -201,7 +237,7 @@ Item {
     spacing: 8
 
     Repeater {
-      model: ["−", "□", "×"]
+      model: ["−", "□", "◫", "×"]
 
       Rectangle {
         id: button
