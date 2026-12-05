@@ -2613,7 +2613,7 @@ Item {
               model: [
                 { show: !root.dmenuActive, text: "⌃1–9 filter" },
                 { show: !root.dmenuActive && root.activeMenu !== "root" && !root.filterText, text: "⌫ back" },
-                { show: true, text: "esc " + (root.filterText ? "clear" : "close") },
+                { show: true, text: "esc " + (root.filterText && !root.calcResult ? "clear" : "close") },
                 { show: root.dmenuActive || root.calcFocused || !!footerRow.current, text: "↵ " + (root.dmenuActive ? "select" : (root.calcFocused ? "copy" : (footerRow.current && footerRow.current.kind === "action" ? "run" : "open"))) }
               ]
 
