@@ -6,9 +6,9 @@ function tokenize(text) {
   while (i < text.length) {
     var c = text[i]
     if (c === " " || c === "\t") { i++; continue }
-    var number = /^(\d+\.?\d*|\.\d+)/.exec(text.slice(i))
+    var number = /^(\d+[.,]?\d*|[.,]\d+)/.exec(text.slice(i))
     if (number) {
-      tokens.push({ type: "num", value: parseFloat(number[1]) })
+      tokens.push({ type: "num", value: parseFloat(number[1].replace(",", ".")) })
       i += number[1].length
       continue
     }
@@ -115,7 +115,7 @@ function format(value) {
 function evaluate(query) {
   var text = String(query || "").trim()
   if (!/[-+*\/^%×÷]|sqrt/i.test(text)) return ""
-  if (/^[-+]?\s*(\d+\.?\d*|\.\d+)$/.test(text)) return ""
+  if (/^[-+]?\s*(\d+[.,]?\d*|[.,]\d+)$/.test(text)) return ""
   var tokens = tokenize(text)
   if (!tokens || tokens.length === 0) return ""
   var value
