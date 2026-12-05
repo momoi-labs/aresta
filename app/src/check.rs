@@ -173,6 +173,7 @@ pub fn expected_options(
     dark: bool,
     blurred_shadow: bool,
     hyprbars_loaded: bool,
+    app_icon: bool,
 ) -> Vec<ExpectedOption> {
     let mut options = Vec::new();
     let windows = flag(settings, "windows_enabled");
@@ -313,6 +314,23 @@ pub fn expected_options(
             kind: ValueKind::Text,
             expected: OptionValue::Text(text(settings, "title_align").to_string()),
         });
+        let content = text(settings, "title_bar_content");
+        options.push(ExpectedOption {
+            option: "plugin:hyprbars:bar_title_enabled",
+            label: "Window title",
+            page: "titlebars",
+            kind: ValueKind::Bool,
+            expected: OptionValue::Bool(!app_icon || content != "icon"),
+        });
+        if app_icon {
+            options.push(ExpectedOption {
+                option: "plugin:hyprbars:bar_app_icon",
+                label: "App icon",
+                page: "titlebars",
+                kind: ValueKind::Bool,
+                expected: OptionValue::Bool(matches!(content, "icon" | "both")),
+            });
+        }
         options.push(ExpectedOption {
             option: "plugin:hyprbars:button_rounding",
             label: "Traffic light size",
@@ -675,7 +693,17 @@ pub fn scan_with(
     mut query: impl FnMut(&str) -> Option<String>,
 ) -> ScanResult {
     let active_toggles = toggles::active_in(env.toggles_dir);
-    let expected = expected_options(settings, env.dark, env.blurred_shadow, env.hyprbars_loaded);
+    let app_icon = env.hyprbars_loaded
+        && query("plugin:hyprbars:bar_app_icon")
+            .and_then(|raw| parse_getoption(ValueKind::Bool, &raw))
+            .is_some();
+    let expected = expected_options(
+        settings,
+        env.dark,
+        env.blurred_shadow,
+        env.hyprbars_loaded,
+        app_icon,
+    );
     let mut diverged = Vec::new();
     let mut matching = Vec::new();
 
@@ -1016,6 +1044,9 @@ impl ScanResult {
                 }
                 "plugin:hyprbars:bar_buttons_alignment" => key == "traffic_lights_position",
                 "plugin:hyprbars:bar_text_align" => key == "title_align",
+                "plugin:hyprbars:bar_title_enabled" | "plugin:hyprbars:bar_app_icon" => {
+                    key == "title_bar_content"
+                }
                 "plugin:hyprbars:button_rounding" => key == "traffic_light_size",
                 "plugin:hyprbars:icon_on_hover" => key == "traffic_light_icons_on_hover",
                 "plugin:hyprbars:inactive_button_color" => key == "traffic_lights_grey_inactive",
@@ -1494,6 +1525,95 @@ mod tests {
             ),
             Some(OptionValue::Text("center".to_string()))
         );
+    }
+
+    fn title_options(content: &str, app_icon: bool) -> Vec<(&'static str, OptionValue)> {
+        let mut settings = default_settings();
+        if !content.is_empty() {
+            settings.set("title_bar_content", Value::Text(content.into()));
+        }
+        expected_options(&settings, true, true, true, app_icon)
+            .into_iter()
+            .filter(|spec| {
+                matches!(
+                    spec.option,
+                    "plugin:hyprbars:bar_title_enabled" | "plugin:hyprbars:bar_app_icon"
+                )
+            })
+            .map(|spec| (spec.option, spec.expected))
+            .collect()
+    }
+
+    #[test]
+    fn title_bar_content_sets_the_title_and_the_app_icon() {
+        for (content, title, icon) in [
+            ("", true, false),
+            ("title", true, false),
+            ("icon", false, true),
+            ("both", true, true),
+        ] {
+            assert_eq!(
+                title_options(content, true),
+                [
+                    (
+                        "plugin:hyprbars:bar_title_enabled",
+                        OptionValue::Bool(title)
+                    ),
+                    ("plugin:hyprbars:bar_app_icon", OptionValue::Bool(icon)),
+                ],
+                "{content}"
+            );
+            assert_eq!(
+                title_options(content, false),
+                [("plugin:hyprbars:bar_title_enabled", OptionValue::Bool(true))],
+                "{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn scan_checks_the_app_icon_only_when_the_titlebars_have_it() {
+        let host = TestHost::healthy("app-icon");
+        let mut settings = default_settings();
+        settings.set("title_bar_content", Value::Text("icon".into()));
+        let env = scan_env(&host, true, true, true);
+        let bars = |title: bool, icon: Option<bool>| {
+            let mut responses = matching_responses(true, true);
+            responses.insert(
+                "plugin:hyprbars:bar_title_enabled",
+                format!(
+                    r#"{{"option":"plugin:hyprbars:bar_title_enabled","bool":{title},"set":true}}"#
+                ),
+            );
+            responses.insert(
+                "plugin:hyprbars:bar_app_icon",
+                match icon {
+                    Some(icon) => format!(
+                        r#"{{"option":"plugin:hyprbars:bar_app_icon","bool":{icon},"set":true}}"#
+                    ),
+                    None => "no such option".to_string(),
+                },
+            );
+            responses
+        };
+        let check = |responses: HashMap<&'static str, String>| {
+            scan_with(&settings, &env, |opt| responses.get(opt).cloned())
+        };
+
+        let result = check(bars(false, Some(true)));
+        assert_eq!(result.divergence_count(), 0);
+        assert!(result.find("plugin:hyprbars:bar_app_icon").is_some());
+
+        let result = check(bars(true, Some(false)));
+        assert_eq!(result.divergence_count(), 2);
+        assert!(result.row_disabled("title_bar_content"));
+        assert!(!result.row_disabled("title_align"));
+
+        let result = check(bars(true, None));
+        assert_eq!(result.divergence_count(), 0);
+        assert!(result.find("plugin:hyprbars:bar_app_icon").is_none());
+
+        host.cleanup();
     }
 
     fn scan_env(

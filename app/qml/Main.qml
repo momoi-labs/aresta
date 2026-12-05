@@ -31,6 +31,12 @@ Window {
     { value: "right", label: qsTr("Right") }
   ]
 
+  readonly property var titleContentOptions: [
+    { value: "title", label: qsTr("Title") },
+    { value: "icon", label: qsTr("App icon") },
+    { value: "both", label: qsTr("Both") }
+  ]
+
   readonly property var buttonPositionOptions: [
     { value: "left", label: qsTr("Left") },
     { value: "right", label: qsTr("Right") }
@@ -250,7 +256,9 @@ Window {
         { type: "segment", key: "traffic_lights_position", requires: "traffic_lights_enabled", label: qsTr("Button position"), options: buttonPositionOptions },
         { type: "toggle", key: "traffic_lights_grey_inactive", requires: "traffic_lights_enabled", label: qsTr("Grey traffic lights on unfocused windows") },
         { type: "toggle", key: "traffic_light_icons_on_hover", requires: "traffic_lights_enabled", label: qsTr("Show icons in traffic lights on hover") },
+        { type: "segment", key: "title_bar_content", requires: "traffic_lights_enabled", label: qsTr("Title bar shows"), options: titleContentOptions },
         { type: "select", key: "title_align", requires: "traffic_lights_enabled", label: qsTr("Window title alignment"), options: titleAlignOptions },
+        { type: "toggle", key: "title_bar_tile_button", requires: "traffic_lights_enabled", label: qsTr("Show the tile button"), hint: qsTr("A grey button after the traffic lights that tiles the window") },
         { type: "stepper", key: "traffic_light_size", requires: "traffic_lights_enabled", label: qsTr("Traffic light size"), min: 8, max: 24, unit: "px" }
       ] }
     ] },

@@ -115,7 +115,9 @@ path.
 
 - **Windows on floating workspaces** get a title bar with traffic lights:
   close, minimize and maximize on the left, grey when the window is
-  unfocused, icons on hover, and the title centered.
+  unfocused, icons on hover, and the title centered. The bar can show the
+  title, the app icon or both. Omarchy's tile button stays hidden unless you
+  turn it on, and then it is a grey light after the other three.
 - **Tiled windows** get no title bar.
 - **Every window** gets rounded corners, a blurred shadow and a thin dark
   outline instead of a colored border. The shadow is a Gaussian blur of the
@@ -212,7 +214,7 @@ the app launcher.
 | Menu Bar | The menu bar itself (off gives back the Omarchy bar and dims the rest of the page); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
 | Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; the dots under open apps; recent apps. |
 | Search | Aresta Search itself (off gives back the Omarchy menu); size from 80% to 150%; a gray or theme accent selected row; the filter buttons; open with only the search field until you type; keyboard hints at the bottom of the card; lock the card's place and size; put it back at its default place and height. |
-| Title Bars | The title bars themselves, with a preview of two windows on your wallpaper; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title alignment; traffic light size. Off gives back Omarchy's own title bars. |
+| Title Bars | The title bars themselves, with a preview of two windows on your wallpaper; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title, app icon or both in the bar; title alignment; the tile button; traffic light size. Off gives back Omarchy's own title bars. |
 | Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
