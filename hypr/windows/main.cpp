@@ -10,34 +10,37 @@
 
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
-#include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowBackend.hpp>
+#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/plugins/HookSystem.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <hyprland/src/render/Context.hpp>
+#include <hyprland/src/render/Framebuffer.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/decorations/DecorationPositioner.hpp>
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
+#include <hyprland/src/render/WindowRenderPresentation.hpp>
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
+#include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
+#include <hyprland/src/workspace/HLWorkspace.hpp>
 
 using STextureRenderData     = Render::GL::CHyprOpenGLImpl::STextureRenderData;
-using DrawElement            = void (*)(void*, WP<IPassElement>, const CRegion&);
-using RenderTexture          = void (*)(void*, SP<Render::ITexture>, const CBox&, const STextureRenderData&);
+using Presentation           = Render::SWindowRenderPresentation;
+using DrawElement            = void (*)(void*, Render::CRenderContext&, WP<IPassElement>, const CRegion&);
+using RenderTexture          = void (*)(void*, Render::CRenderContext&, SP<Render::ITexture>, const CBox&, const STextureRenderData&);
 using InitShaders            = bool (*)(void*, const std::string&);
-using RenderWorkspaceWindows = void (*)(void*, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&);
-using ShadowDecoDraw         = void (*)(void*, PHLMONITOR, const float&);
-using RenderRoundedShadow    = void (*)(void*, const CBox&, int, float, int, const Config::CGradientValueData&, const Config::CGradientValueData&, float, float);
+using RenderWorkspaceWindows = void (*)(void*, Render::CRenderContext&, PHLMONITOR, PHLWORKSPACE, const Time::steady_tp&, Render::eSceneMode);
+using ShadowDecoDraw         = void (*)(void*, Render::CRenderContext&, PHLMONITOR, const float&, const Presentation&);
+using RenderRoundedShadow    = void (*)(void*, Render::CRenderContext&, const CBox&, int, float, int, const Config::CGradientValueData&, const Config::CGradientValueData&, float,
+                                     float, const Presentation&);
 
 static constexpr int MAX_TILED_CLIPS = 24;
-
-struct SShadowClipUniforms {
-    GLuint prog     = 0;
-    GLint  locCount = -1;
-    GLint  locBoxes = -1;
-    GLint  locRadii = -1;
-};
 
 static constexpr std::array<Render::ShaderFeatureFlags, 4> SHADOW_VARIANTS = {
     0,
@@ -53,7 +56,6 @@ static CFunctionHook*                     g_workspaceHook  = nullptr;
 static CFunctionHook*                     g_shadowDecoHook = nullptr;
 static CFunctionHook*                     g_shadowHook     = nullptr;
 static bool                               g_tiledShadows   = false;
-static std::array<SShadowClipUniforms, 4> g_shadowUniforms;
 static std::vector<void*>                 g_hoistedShadowDecos;
 static bool                               g_inWorkspaceTiledPass = false;
 static std::string                        g_shaderFolder;
@@ -61,7 +63,7 @@ static CBox                               g_box;
 static double                             g_rows = 0;
 
 static bool hasTitleBar(const PHLWINDOW& window, double height) {
-    for (const auto& decoration : window->m_windowDecorations) {
+    for (const auto& decoration : window->presentation().decorations()) {
         if (!(decoration->getDecorationFlags() & DECORATION_PART_OF_MAIN_WINDOW))
             continue;
 
@@ -92,29 +94,29 @@ static bool underTitleBar(CSurfacePassElement& element, CBox& box) {
     return hasTitleBar(data.pWindow, data.rounding / monitor->m_scale);
 }
 
-static void hkDrawElement(void* self, WP<IPassElement> element, const CRegion& damage) {
+static void hkDrawElement(void* self, Render::CRenderContext& ctx, WP<IPassElement> element, const CRegion& damage) {
     const auto original = rc<DrawElement>(g_elementHook->m_original);
     const auto surface  = element && element->type() == EK_SURFACE ? dynamic_cast<CSurfacePassElement*>(element.get()) : nullptr;
 
     if (!surface || !underTitleBar(*surface, g_box)) {
-        original(self, element, damage);
+        original(self, ctx, element, damage);
         return;
     }
 
     g_rows = surface->m_data.rounding;
-    original(self, element, damage);
+    original(self, ctx, element, damage);
     g_rows = 0;
 }
 
-static void hkRenderTexture(void* self, SP<Render::ITexture> tex, const CBox& box, const STextureRenderData& data) {
+static void hkRenderTexture(void* self, Render::CRenderContext& ctx, SP<Render::ITexture> tex, const CBox& box, const STextureRenderData& data) {
     const auto original = rc<RenderTexture>(g_textureHook->m_original);
 
     if (g_rows <= 0 || data.round <= 0 || !data.damage || data.damage->empty() || box != g_box) {
-        original(self, tex, box, data);
+        original(self, ctx, tex, box, data);
         return;
     }
 
-    auto&      render = g_pHyprRenderer->m_renderData;
+    auto&      render = ctx.m_data;
     const CBox clip   = render.clipBox;
 
     CRegion area = *data.damage;
@@ -138,92 +140,91 @@ static void hkRenderTexture(void* self, SP<Render::ITexture> tex, const CBox& bo
     if (!top.empty()) {
         part.damage = &top;
         part.round  = 0;
-        original(self, tex, box, part);
+        original(self, ctx, tex, box, part);
     }
 
     if (!area.empty()) {
         part.damage = &area;
         part.round  = data.round;
-        original(self, tex, box, part);
+        original(self, ctx, tex, box, part);
     }
 
     render.clipBox = clip;
 }
 
-static void refreshShadowUniforms() {
-    g_shadowUniforms = {};
-    if (g_shaderFolder.empty() || !Render::GL::g_pHyprOpenGL)
+static bool isolateTiledShadows(const Render::CRenderContext& ctx) {
+    return g_tiledShadows && !g_shaderFolder.empty() && g_pHyprRenderer && !ctx.m_renderingSnapshot;
+}
+
+static GLuint shadowProgram(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
+    const auto& fb = ctx.m_data.currentFB;
+    if (!fb || !Render::GL::g_pHyprOpenGL)
+        return 0;
+
+    const auto               tf       = fb->imageDescription()->value().transferFunction;
+    Render::ShaderFeatureFlags features = tf != NColorManagement::CM_TRANSFER_FUNCTION_EXT_LINEAR ? Render::SH_FEAT_CM : 0;
+    if (monitor->needsUnmodifiedCopy() && fb->getMirrorTexture())
+        features |= Render::SH_FEAT_MIRROR;
+
+    const auto shader = Render::GL::g_pHyprOpenGL->getShaderVariant(Render::SH_FRAG_SHADOW, features, tf);
+    return shader ? shader->program() : 0;
+}
+
+static void setShadowClipUniforms(GLuint prog, int count, const float* boxes, const float* radii) {
+    if (!prog)
         return;
 
-    for (size_t i = 0; i < SHADOW_VARIANTS.size(); i++) {
-        const auto shader = Render::GL::g_pHyprOpenGL->getShaderVariant(Render::SH_FRAG_SHADOW, SHADOW_VARIANTS[i]);
-        if (!shader || !shader->program())
-            continue;
+    const GLint locCount = glGetUniformLocation(prog, "arestaClipCount");
+    if (locCount < 0)
+        return;
 
-        const GLuint prog   = shader->program();
-        g_shadowUniforms[i] = {
-            .prog     = prog,
-            .locCount = glGetUniformLocation(prog, "arestaClipCount"),
-            .locBoxes = glGetUniformLocation(prog, "arestaClipBoxes"),
-            .locRadii = glGetUniformLocation(prog, "arestaClipRadii"),
-        };
-    }
+    glProgramUniform1i(prog, locCount, count);
+    if (count <= 0)
+        return;
+
+    if (const GLint locBoxes = glGetUniformLocation(prog, "arestaClipBoxes"); locBoxes >= 0)
+        glProgramUniform4fv(prog, locBoxes, count, boxes);
+    if (const GLint locRadii = glGetUniformLocation(prog, "arestaClipRadii"); locRadii >= 0)
+        glProgramUniform2fv(prog, locRadii, count, radii);
 }
 
-static bool isolateTiledShadows() {
-    return g_tiledShadows && !g_shaderFolder.empty() && g_pHyprRenderer && !g_pHyprRenderer->m_bRenderingSnapshot;
-}
-
-static void setShadowClipUniforms(int count, const float* boxes, const float* radii) {
-
-    for (const auto& u : g_shadowUniforms) {
-        if (!u.prog || u.locCount < 0)
-            continue;
-
-        glProgramUniform1i(u.prog, u.locCount, count);
-        if (count > 0) {
-            if (u.locBoxes >= 0)
-                glProgramUniform4fv(u.prog, u.locBoxes, count, boxes);
-            if (u.locRadii >= 0)
-                glProgramUniform2fv(u.prog, u.locRadii, count, radii);
-        }
-    }
+static bool isPinned(const PHLWINDOW& w) {
+    return sc<bool>(w->m_state & Desktop::View::WINDOW_STATE_PINNED);
 }
 
 static bool isVisibleTiledWindow(const PHLWINDOW& w, const PHLMONITOR& monitor, const PHLWORKSPACE& workspace) {
-    if (!Desktop::View::validMapped(w) || w->isHidden() || w->m_isFloating || w->m_pinned || w->isBlockedByFullscreen())
+    if (!Desktop::View::validMapped(w) || w->isHidden() || w->isFloating() || isPinned(w) || w->isBlockedByFullscreen())
         return false;
-    if (w->m_workspace != workspace || w->onSpecialWorkspace() != workspace->m_isSpecialWorkspace)
+    if (w->m_workspace != workspace || w->onSpecialWorkspace() != (workspace->type() == Workspace::eWorkspaceType::SPECIAL))
         return false;
-    if (!w->visibleByAlpha() || !g_pHyprRenderer->shouldRenderWindow(w, monitor))
+    if (!w->presentation().renderPresentation().alphaVisible || !g_pHyprRenderer->shouldRenderWindow(w, monitor))
         return false;
     return true;
 }
 
 static bool canHoistShadow(const PHLWINDOW& w) {
-    return w->m_transformers.empty() && w->m_monitorMovedFrom == -1 && !w->m_X11DoesntWantBorders &&
+    return !w->effects().hasActiveTransformers() && !w->presentation().movingFromMonitor() && !w->backend().traits().suggestsNoBorder &&
         Fullscreen::controller()->getFullscreenModes(w).internal != Fullscreen::FSMODE_FULLSCREEN;
 }
 
-static float shadowAlpha(const PHLWINDOW& w, const PHLWORKSPACE& workspace) {
-    using namespace Desktop::View;
-    const float active = w->m_ruleApplicator->opaque().valueOrDefault() ? 1.f : w->alphaValue(WINDOW_ALPHA_ACTIVE);
-    return active * w->alphaValue(WINDOW_ALPHA_FADE) * w->alphaValue(WINDOW_ALPHA_FULLSCREEN) * w->alphaValue(WINDOW_ALPHA_LAYOUT) *
-        workspace->m_alpha->value() * w->alphaValue(WINDOW_ALPHA_MOVE_FROM_WORKSPACE);
+static float shadowAlpha(const PHLWINDOW& w, const Presentation& presentation) {
+    const float alpha = w->m_ruleApplicator->opaque().valueOrDefault() ? 1.f : presentation.alpha;
+    return alpha * presentation.fadeAlpha;
 }
 
-static void hkShadowDecoDraw(void* self, PHLMONITOR monitor, const float& a) {
+static void hkShadowDecoDraw(void* self, Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Presentation& presentation) {
     if (g_inWorkspaceTiledPass && std::ranges::find(g_hoistedShadowDecos, self) != g_hoistedShadowDecos.end())
         return;
 
     const auto original = rc<ShadowDecoDraw>(g_shadowDecoHook->m_original);
-    original(self, monitor, a);
+    original(self, ctx, monitor, a, presentation);
 }
 
-static void hkRenderWorkspaceWindows(void* self, PHLMONITOR monitor, PHLWORKSPACE workspace, const Time::steady_tp& now) {
+static void hkRenderWorkspaceWindows(void* self, Render::CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPACE workspace, const Time::steady_tp& now,
+                                     Render::eSceneMode mode) {
     const auto original = rc<RenderWorkspaceWindows>(g_workspaceHook->m_original);
-    if (!isolateTiledShadows() || g_inWorkspaceTiledPass || !monitor || !workspace) {
-        original(self, monitor, workspace, now);
+    if (!isolateTiledShadows(ctx) || mode != Render::eSceneMode::MONITOR || g_inWorkspaceTiledPass || !monitor || !workspace) {
+        original(self, ctx, monitor, workspace, now, mode);
         return;
     }
 
@@ -234,12 +235,13 @@ static void hkRenderWorkspaceWindows(void* self, PHLMONITOR monitor, PHLWORKSPAC
         if (!isVisibleTiledWindow(w, monitor, workspace) || !canHoistShadow(w))
             continue;
 
-        auto* deco = w->getDecorationByType(DECORATION_SHADOW);
+        const auto deco = w->presentation().decoration(DECORATION_SHADOW);
         if (!deco)
             continue;
 
-        origDecoDraw(deco, monitor, shadowAlpha(w, workspace));
-        g_hoistedShadowDecos.push_back(deco);
+        const auto presentation = w->presentation().renderPresentation(mode);
+        origDecoDraw(deco.get(), ctx, monitor, shadowAlpha(w, presentation), presentation);
+        g_hoistedShadowDecos.push_back(deco.get());
     }
 
     g_inWorkspaceTiledPass = true;
@@ -248,23 +250,23 @@ static void hkRenderWorkspaceWindows(void* self, PHLMONITOR monitor, PHLWORKSPAC
         g_hoistedShadowDecos.clear();
     });
 
-    original(self, monitor, workspace, now);
+    original(self, ctx, monitor, workspace, now, mode);
 }
 
-static void hkRenderRoundedShadow(void* self, const CBox& box, int round, float roundingPower, int range, const Config::CGradientValueData& grad1,
-                                  const Config::CGradientValueData& grad2, float lerp, float a) {
+static void hkRenderRoundedShadow(void* self, Render::CRenderContext& ctx, const CBox& box, int round, float roundingPower, int range, const Config::CGradientValueData& grad1,
+                                  const Config::CGradientValueData& grad2, float lerp, float a, const Presentation& presentation) {
     const auto original = rc<RenderRoundedShadow>(g_shadowHook->m_original);
-    if (!isolateTiledShadows()) {
-        original(self, box, round, roundingPower, range, grad1, grad2, lerp, a);
+    if (!isolateTiledShadows(ctx) || presentation.workspaceScene) {
+        original(self, ctx, box, round, roundingPower, range, grad1, grad2, lerp, a, presentation);
         return;
     }
 
-    auto&      render  = g_pHyprRenderer->m_renderData;
+    auto&      render  = ctx.m_data;
     const auto monitor = render.pMonitor.lock();
     const auto window  = render.currentWindow.lock();
 
-    if (!monitor || !window || window->m_isFloating || window->m_pinned || !window->m_workspace || render.damage.empty()) {
-        original(self, box, round, roundingPower, range, grad1, grad2, lerp, a);
+    if (!monitor || !window || window->isFloating() || isPinned(window) || !window->m_workspace || render.damage.empty()) {
+        original(self, ctx, box, round, roundingPower, range, grad1, grad2, lerp, a, presentation);
         return;
     }
 
@@ -284,11 +286,10 @@ static void hkRenderRoundedShadow(void* self, const CBox& box, int round, float 
         if (sibling == window || !isVisibleTiledWindow(sibling, monitor, window->m_workspace))
             continue;
 
-        CBox sBox = sibling->getWindowMainSurfaceBox();
+        const auto siblingPresentation = sibling->presentation().renderPresentation();
+        CBox       sBox                = sibling->getWindowMainSurfaceBox();
         sBox.addExtents(sibling->getWindowExtentsUnified(Desktop::View::RESERVED_EXTENTS));
-        if (sibling->m_workspace && sibling->m_workspace->m_renderOffset && !sibling->m_pinned)
-            sBox.translate(sibling->m_workspace->m_renderOffset->value());
-        sBox.translate(sibling->m_floatingOffset);
+        sBox.translate(siblingPresentation.workspaceOffset + siblingPresentation.floatingOffset);
         sBox.translate(-monitor->m_position);
         sBox.scale(monitor->m_scale).round();
         render.renderModif.applyToBox(sBox);
@@ -296,11 +297,11 @@ static void hkRenderRoundedShadow(void* self, const CBox& box, int round, float 
         if (sBox.w <= 0.0 || sBox.h <= 0.0)
             continue;
 
-        const float baseRound  = sibling->rounding();
-        const int   border     = sibling->getRealBorderSize();
+        const float baseRound  = sibling->presentation().rounding();
+        const int   border     = sibling->presentation().borderSize();
         const float outerRound = baseRound > 0.0f ? baseRound + sc<float>(border) : 0.0f;
         const float sRadius    = std::roundf(std::max(0.0f, outerRound * sc<float>(monitor->m_scale)) * combinedScale);
-        const float sPower     = sibling->roundingPower();
+        const float sPower     = sibling->presentation().roundingPower();
 
         const double left   = std::ceil(sBox.x);
         const double top    = std::ceil(sBox.y);
@@ -329,22 +330,20 @@ static void hkRenderRoundedShadow(void* self, const CBox& box, int round, float 
     if (clippedDamage.empty())
         return;
 
-    render.damage = clippedDamage;
-    setShadowClipUniforms(clipCount, clipBoxes.data(), clipRadii.data());
+    const GLuint prog = shadowProgram(ctx, monitor);
+    render.damage     = clippedDamage;
+    setShadowClipUniforms(prog, clipCount, clipBoxes.data(), clipRadii.data());
     Render::CScopeGuard guard([&] {
         render.damage = savedDamage;
-        setShadowClipUniforms(0, nullptr, nullptr);
+        setShadowClipUniforms(prog, 0, nullptr, nullptr);
     });
 
-    original(self, box, round, roundingPower, range, grad1, grad2, lerp, a);
+    original(self, ctx, box, round, roundingPower, range, grad1, grad2, lerp, a, presentation);
 }
 
 static bool hkInitShaders(void* self, const std::string& path) {
     const auto original = rc<InitShaders>(g_shaderHook->m_original);
-    const bool ok       = original(self, path.empty() ? g_shaderFolder : path);
-    if (ok)
-        refreshShadowUniforms();
-    return ok;
+    return original(self, path.empty() ? g_shaderFolder : path);
 }
 
 static CFunctionHook* hook(HANDLE handle, const std::string& name, const std::string& signature, void* destination) {
@@ -368,11 +367,16 @@ static void unhookTiledShadows(HANDLE handle) {
 }
 
 static void hookTiledShadows(HANDLE handle) {
-    g_workspaceHook  = hook(handle, "renderWorkspaceWindows", "Render::IHyprRenderer::renderWorkspaceWindows(", rc<void*>(&hkRenderWorkspaceWindows));
+    g_workspaceHook  = hook(handle, "renderWorkspaceWindows",
+                            "Render::IHyprRenderer::renderWorkspaceWindows(Render::CRenderContext&, Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, "
+                            "Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, std::chrono::time_point<std::chrono::_V2::steady_clock, "
+                            "std::chrono::duration<long, std::ratio<1l, 1000000000l> > > const&, Render::eSceneMode)",
+                            rc<void*>(&hkRenderWorkspaceWindows));
     g_shadowDecoHook = hook(handle, "draw", "CHyprDropShadowDecoration::draw(", rc<void*>(&hkShadowDecoDraw));
     g_shadowHook     = hook(
         handle, "renderRoundedShadow",
-        "Render::GL::CHyprOpenGLImpl::renderRoundedShadow(Hyprutils::Math::CBox const&, int, float, int, Config::CGradientValueData const&, Config::CGradientValueData const&,",
+        "Render::GL::CHyprOpenGLImpl::renderRoundedShadow(Render::CRenderContext&, Hyprutils::Math::CBox const&, int, float, int, Config::CGradientValueData const&, "
+        "Config::CGradientValueData const&,",
         rc<void*>(&hkRenderRoundedShadow));
 
     g_tiledShadows = g_workspaceHook && g_shadowDecoHook && g_shadowHook;
@@ -422,7 +426,6 @@ static bool useShaders(const std::string& folder) {
         loadShaders("");
     }
 
-    refreshShadowUniforms();
     damageMonitors();
     return loaded;
 }
@@ -445,7 +448,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != __hyprland_api_get_client_hash())
         throw std::runtime_error("aresta-windows: built for another Hyprland version, run Aresta's install.sh again");
 
-    g_elementHook = hook(handle, "drawElement", "Render::IElementRenderer::drawElement(Hyprutils::Memory::CWeakPointer<IPassElement>", rc<void*>(&hkDrawElement));
+    g_elementHook = hook(handle, "drawElement", "Render::IElementRenderer::drawElement(Render::CRenderContext&, Hyprutils::Memory::CWeakPointer<IPassElement>", rc<void*>(&hkDrawElement));
     if (!g_elementHook)
         throw std::runtime_error("aresta-windows: could not hook the surface draw call");
 
@@ -475,7 +478,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_tiledShadows         = false;
     g_inWorkspaceTiledPass = false;
     g_hoistedShadowDecos.clear();
-    g_shadowUniforms = {};
     g_workspaceHook = g_shadowDecoHook = g_shadowHook = nullptr;
     g_elementHook = g_textureHook = g_shaderHook = nullptr;
     g_rows = 0;

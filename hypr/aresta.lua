@@ -315,11 +315,13 @@ end
 
 if settings.cycle_enabled then
   hl.unbind("SUPER + grave")
+  hl.unbind("SUPER + code:49")
   bind("shortcut_cycle", "Cycle windows of the same app", apps.cycle)
 end
 
 if settings.quake_enabled then
   hl.unbind("SUPER + SHIFT + grave")
+  hl.unbind("SUPER + SHIFT + code:49")
   bind("shortcut_quake_toggle", "Toggle Quake console", hl.dsp.workspace.toggle_special("qconsole"))
   bind("shortcut_quake_move", "Move window to Quake console", hl.dsp.window.move({ workspace = "special:qconsole", follow = false }))
 end

@@ -8,7 +8,7 @@
 
 <p align="center">A crafted desktop, with rounded edges.</p>
 
-Aresta is a desktop look for [Omarchy](https://omarchy.org) 4.5 or newer,
+Aresta is a desktop look for [Omarchy](https://omarchy.org) 4.6 or newer,
 inspired by macOS.
 
 | Part | What you get |
