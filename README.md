@@ -93,9 +93,10 @@ Super+Space, the bar's menu button and `omarchy-menu` open one search field
 with a blinking cursor. Results show apps first, then menu rows with their
 path.
 
-- **Math:** an expression such as `2^10` or `sqrt(2)*pi` shows its result in
-  the field and on a card above the results. Enter or the copy button copies
-  it.
+- **Math:** an expression such as `2^10`, `sqrt(2)*pi` or `1+1,22` shows its
+  result in the field and on a card above the results. Decimals take a dot or
+  a comma. Enter or the copy button copies the result and closes the search.
+  Esc closes it.
 - **Submenus:** a submenu shows as a chip in the field. Backspace on an empty
   field goes back.
 - **Sections:** Ctrl+1 to Ctrl+9 open Apps, as an icon grid, or a menu
