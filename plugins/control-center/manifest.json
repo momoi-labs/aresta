@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dev.momoi-labs.aresta.control-center",
   "name": "Aresta Control Center",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "Sebastian Webber",
   "description": "One panel for Wi-Fi, Bluetooth, Focus, display, sound and media",
   "kinds": [
