@@ -1,5 +1,12 @@
 # aresta
 
+## 0.4.2
+
+### Patch Changes
+
+- 433a71b: The Aresta Search calculator accepts a comma as the decimal separator, so `1+1,22` gives `2.22` like `1+1.22`, and Enter copies that result. Malformed numbers such as `1,,2` or `1,2,3` stay rejected. Esc closes the search while it shows a result, instead of only clearing the field.
+- 80a1d83: Omarchy 4.6 added a tile button and an app icon to its title bars, and Aresta showed the tile button as a large first button before the traffic lights. Aresta now hides it by default. A new Title Bars setting shows it as a grey light after the other three, at their size. Another new setting picks what the bar shows: the title, the app icon or both. Turning Aresta's title bars off still gives back Omarchy's own.
+
 ## 0.4.1
 
 ### Patch Changes
