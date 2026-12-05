@@ -5,7 +5,9 @@ CXXFLAGS := -std=c++23 -O2 -fPIC -fno-gnu-unique -Wall -Wextra $(shell pkg-confi
 aresta-windows.so: main.cpp
 	$(CXX) -shared $(CXXFLAGS) $< -o $@
 
+all: aresta-windows.so
+
 clean:
 	rm -f aresta-windows.so
 
-.PHONY: clean
+.PHONY: all clean

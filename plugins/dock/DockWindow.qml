@@ -167,7 +167,6 @@ PanelWindow {
     }
   }
 
-  visible: !remapGuard.remapping
   color: "transparent"
   WlrLayershell.namespace: "aresta-dock"
   WlrLayershell.layer: WlrLayer.Top
@@ -211,11 +210,6 @@ PanelWindow {
         else hideTimer.restart()
       }
     }
-  }
-
-  ScreenMoveRemap {
-    id: remapGuard
-    window: window
   }
 
   HyprlandFocusGrab {
