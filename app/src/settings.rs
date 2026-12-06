@@ -60,6 +60,8 @@ fn defaults() -> Vec<Entry> {
         ("quit_enabled", Flag(true)),
         ("cycle_enabled", Flag(true)),
         ("quake_enabled", Flag(true)),
+        ("panels_translucent", Flag(true)),
+        ("panels_blur", Flag(true)),
         ("window_rounding", Number(24.0)),
         ("window_rounding_power", Number(3.1)),
         ("border_size", Number(1.0)),
@@ -123,7 +125,6 @@ fn defaults() -> Vec<Entry> {
         ("appearance_auto_schedule", Text("solar".into())),
         ("appearance_auto_light", Text("07:00".into())),
         ("appearance_auto_dark", Text("19:00".into())),
-        ("panels_translucent", Flag(true)),
         ("panels_opacity", Number(70.0)),
         ("panels_align_right", Flag(true)),
         ("transitions_enabled", Flag(true)),
@@ -176,6 +177,7 @@ pub const PAGES: &[Page] = &[
             "light_theme",
             "dark_theme",
             "panels_translucent",
+            "panels_blur",
             "panels_opacity",
             "panels_align_right",
         ],
@@ -835,6 +837,34 @@ mod tests {
                 ("transitions_style", Value::Text("crossfade".into())),
             ]
         );
+    }
+
+    #[test]
+    fn panel_blur_is_on_by_default_and_reloads_hyprland() {
+        for key in ["panels_translucent", "panels_blur"] {
+            let entry = defaults()
+                .into_iter()
+                .find(|entry| entry.key == key)
+                .unwrap();
+            assert_eq!(entry.value, Value::Flag(true), "{key}");
+            assert!(entry.hyprland, "{key}");
+        }
+        let appearance = page("appearance").unwrap().keys;
+        let translucent = appearance
+            .iter()
+            .position(|key| *key == "panels_translucent")
+            .unwrap();
+        assert_eq!(appearance[translucent + 1], "panels_blur");
+        let mut settings = fresh();
+        assert_eq!(settings.set("panels_blur", Value::Flag(false)), Some(true));
+        assert_eq!(
+            settings.restores(page("appearance").unwrap()),
+            [("panels_blur", Value::Flag(true))]
+        );
+        assert!(validate_text("panels_blur = false\n").is_empty());
+        let errors = validate_text("panels_blur = maybe\n");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].line, 1);
     }
 
     #[test]

@@ -157,7 +157,7 @@ Item {
   property color selectedBackground: Commons.Color.menu.selectedText
   property color selectedText: selectedBackground.hslLightness > 0.6 ? "#000000" : "#ffffff"
   readonly property var searchSettings: {
-    var values = { search_size: 100, search_selection: "gray", search_shortcuts: false, search_movable: true, search_position: [], search_height: [], search_filters: false, search_menu_on_open: true, panels_translucent: true, panels_opacity: 70 }
+    var values = { search_size: 100, search_selection: "gray", search_shortcuts: false, search_movable: true, search_position: [], search_height: [], search_filters: false, search_menu_on_open: true, panels_translucent: true, panels_blur: true, panels_opacity: 70 }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -177,9 +177,10 @@ Item {
     return values
   }
   readonly property bool panelsTranslucent: root.searchSettings.panels_translucent
+  readonly property bool panelsBlur: root.searchSettings.panels_blur
   readonly property real panelsAlpha: Math.max(0.3, Math.min(1, root.searchSettings.panels_opacity / 100))
   readonly property real alphaT: Math.max(0, Math.min(1, (root.panelsAlpha - 0.3) / 0.7))
-  readonly property real effectiveAlpha: 0.84 + root.alphaT * 0.15
+  readonly property real effectiveAlpha: root.panelsTranslucent && root.panelsBlur ? 0.55 + root.alphaT * 0.2 : 0.84 + root.alphaT * 0.15
   readonly property color cardBackground: root.panelsTranslucent ? Qt.rgba(root.background.r, root.background.g, root.background.b, root.effectiveAlpha) : root.background
   readonly property color cardShadow: root.lightCard ? Qt.rgba(0, 0, 0, 0.2) : Qt.rgba(0, 0, 0, 0.5)
   readonly property real detailOpacity: root.lightCard ? 0.68 : 0.72

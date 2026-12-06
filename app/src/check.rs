@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -174,6 +175,7 @@ pub fn expected_options(
     blurred_shadow: bool,
     hyprbars_loaded: bool,
     app_icon: bool,
+    software_rendering: bool,
 ) -> Vec<ExpectedOption> {
     let mut options = Vec::new();
     let windows = flag(settings, "windows_enabled");
@@ -275,6 +277,17 @@ pub fn expected_options(
             page: "windows",
             kind: ValueKind::Color,
             expected: OptionValue::Color(black_argb(number(settings, "shadow_inactive_opacity"))),
+        });
+    }
+
+    if flag(settings, "panels_translucent") && flag(settings, "panels_blur") && !software_rendering
+    {
+        options.push(ExpectedOption {
+            option: "decoration:blur:enabled",
+            label: "Blur behind panels",
+            page: "appearance",
+            kind: ValueKind::Bool,
+            expected: OptionValue::Bool(true),
         });
     }
 
@@ -677,6 +690,7 @@ pub struct ScanEnv<'a> {
     pub dark: bool,
     pub blurred_shadow: bool,
     pub hyprbars_loaded: bool,
+    pub software_rendering: bool,
     pub auto_timer_active: bool,
     pub toggles_dir: &'a Path,
     pub hypr_dir: &'a Path,
@@ -703,6 +717,7 @@ pub fn scan_with(
         env.blurred_shadow,
         env.hyprbars_loaded,
         app_icon,
+        env.software_rendering,
     );
     let mut diverged = Vec::new();
     let mut matching = Vec::new();
@@ -815,6 +830,23 @@ fn query_getoption(option: &str) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
+fn software_rendering(runtime: Option<&OsStr>, signature: Option<&OsStr>, home: &Path) -> bool {
+    let (Some(runtime), Some(signature)) = (runtime, signature) else {
+        return false;
+    };
+    if runtime.is_empty() || signature.is_empty() {
+        return false;
+    }
+    Path::new(runtime)
+        .join("hypr")
+        .join(signature)
+        .join("omarchy-software-rendering")
+        .exists()
+        && !home
+            .join(".local/state/omarchy/toggles/animations-without-gpu")
+            .exists()
+}
+
 pub fn scan(settings: &Settings) -> ScanResult {
     let dark = theme::is_dark(&theme::current_directory()).unwrap_or(true);
     let (blurred_shadow, hyprbars_loaded) = loaded_plugins();
@@ -829,6 +861,11 @@ pub fn scan(settings: &Settings) -> ScanResult {
         dark,
         blurred_shadow,
         hyprbars_loaded,
+        software_rendering: software_rendering(
+            std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+            std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref(),
+            &home,
+        ),
         auto_timer_active: timer_active,
         toggles_dir: &toggles_dir,
         hypr_dir: &hypr_dir,
@@ -1039,6 +1076,7 @@ impl ScanResult {
                 "decoration:shadow:offset" => key == "shadow_offset",
                 "decoration:shadow:color" => key == "shadow_active_opacity",
                 "decoration:shadow:color_inactive" => key == "shadow_inactive_opacity",
+                "decoration:blur:enabled" => key == "panels_blur",
                 "animations:enabled" => {
                     matches!(key, "transitions_enabled" | "transitions_style")
                 }
@@ -1071,6 +1109,10 @@ impl ScanResult {
                 _ => None,
             },
             "shadow_enabled" => match self.find_diverged("decoration:shadow:enabled")?.actual {
+                OptionValue::Bool(value) => Some(value),
+                _ => None,
+            },
+            "panels_blur" => match self.find_diverged("decoration:blur:enabled")?.actual {
                 OptionValue::Bool(value) => Some(value),
                 _ => None,
             },
@@ -1532,7 +1574,7 @@ mod tests {
         if !content.is_empty() {
             settings.set("title_bar_content", Value::Text(content.into()));
         }
-        expected_options(&settings, true, true, true, app_icon)
+        expected_options(&settings, true, true, true, app_icon, false)
             .into_iter()
             .filter(|spec| {
                 matches!(
@@ -1626,6 +1668,7 @@ mod tests {
             dark: true,
             blurred_shadow,
             hyprbars_loaded,
+            software_rendering: false,
             auto_timer_active,
             toggles_dir: &host.toggles_dir,
             hypr_dir: &host.hypr_dir,
@@ -1682,6 +1725,81 @@ mod tests {
         assert_eq!(result.issue_count(), 0);
 
         host.cleanup();
+    }
+
+    #[test]
+    fn scan_checks_panel_blur_only_when_aresta_turns_it_on() {
+        let host = TestHost::healthy("panel-blur");
+        let blur =
+            |on: bool| format!(r#"{{"option":"decoration:blur:enabled","bool":{on},"set":true}}"#);
+        let mut settings = default_settings();
+        settings.set("traffic_lights_enabled", Value::Flag(false));
+        let mut responses = matching_responses(true, true);
+        responses.insert("decoration:blur:enabled", blur(true));
+        let mut env = scan_env(&host, true, false, true);
+
+        let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
+        let item = result.find("decoration:blur:enabled").unwrap();
+        assert_eq!(item.page, "appearance");
+        assert!(!item.diverged());
+
+        responses.insert("decoration:blur:enabled", blur(false));
+        let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
+        assert_eq!(result.divergence_count(), 1);
+        assert_eq!(
+            result.find("decoration:blur:enabled").unwrap().source,
+            Some(Source::Outside { location: None })
+        );
+        assert!(result.row_disabled("panels_blur"));
+        assert_eq!(result.effective_flag("panels_blur"), Some(false));
+        assert_eq!(
+            result.page_warning("appearance"),
+            "Some settings on this page are set outside Aresta."
+        );
+
+        env.software_rendering = true;
+        let result = scan_with(&settings, &env, |opt| responses.get(opt).cloned());
+        assert!(result.find("decoration:blur:enabled").is_none());
+
+        env.software_rendering = false;
+        for key in ["panels_blur", "panels_translucent"] {
+            let mut off = settings.clone();
+            off.set(key, Value::Flag(false));
+            let result = scan_with(&off, &env, |opt| responses.get(opt).cloned());
+            assert!(result.find("decoration:blur:enabled").is_none(), "{key}");
+        }
+
+        host.cleanup();
+    }
+
+    #[test]
+    fn software_rendering_follows_the_omarchy_marker_and_the_animations_toggle() {
+        let root = std::env::temp_dir().join(format!("aresta-software-{}", std::process::id()));
+        let runtime = root.join("run");
+        let home = root.join("home");
+        let marker = runtime.join("hypr/sig");
+        fs::create_dir_all(&marker).unwrap();
+        fs::create_dir_all(home.join(".local/state/omarchy/toggles")).unwrap();
+        let check =
+            || software_rendering(Some(runtime.as_os_str()), Some(OsStr::new("sig")), &home);
+
+        assert!(!check());
+        fs::write(marker.join("omarchy-software-rendering"), "").unwrap();
+        assert!(check());
+        assert!(!software_rendering(None, Some(OsStr::new("sig")), &home));
+        assert!(!software_rendering(
+            Some(runtime.as_os_str()),
+            Some(OsStr::new("")),
+            &home
+        ));
+        fs::write(
+            home.join(".local/state/omarchy/toggles/animations-without-gpu"),
+            "",
+        )
+        .unwrap();
+        assert!(!check());
+
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

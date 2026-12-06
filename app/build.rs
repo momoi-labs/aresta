@@ -59,6 +59,7 @@ fn main() {
         "qml/MacSegmented.qml",
         "qml/ThemePicker.qml",
         "qml/RoundedImage.qml",
+        "qml/FrostedBackdrop.qml",
         "qml/AppearancePreview.qml",
         "qml/AnimationPreview.qml",
         "qml/WindowFrame.qml",

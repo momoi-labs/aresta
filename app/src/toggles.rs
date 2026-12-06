@@ -44,7 +44,8 @@ const NO_GAPS_ROWS: [&str; 7] = [
     "border_dark_opacity",
 ];
 
-const NO_ANIMATIONS_ROWS: [&str; 7] = [
+const NO_ANIMATIONS_ROWS: [&str; 8] = [
+    "panels_blur",
     "shadow_enabled",
     "shadow_range",
     "shadow_offset",
@@ -122,6 +123,7 @@ pub fn option_value(name: &str, option: &str) -> Option<ToggleValue> {
         ("window-no-gaps", "decoration:rounding") => Some(ToggleValue::Int(0)),
         ("no-animations", "animations:enabled") => Some(ToggleValue::Bool(false)),
         ("no-animations", "decoration:shadow:enabled") => Some(ToggleValue::Bool(false)),
+        ("no-animations", "decoration:blur:enabled") => Some(ToggleValue::Bool(false)),
         _ => None,
     }
 }
@@ -471,6 +473,7 @@ mod tests {
         assert_eq!(
             disabled_rows("no-animations"),
             [
+                "panels_blur",
                 "shadow_enabled",
                 "shadow_range",
                 "shadow_offset",
@@ -502,7 +505,7 @@ mod tests {
             })
             .map(|page| page.id)
             .collect();
-        assert_eq!(affected_pages, ["windows", "animations"]);
+        assert_eq!(affected_pages, ["appearance", "windows", "animations"]);
     }
 
     #[test]
