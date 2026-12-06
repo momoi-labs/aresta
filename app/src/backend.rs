@@ -215,6 +215,14 @@ pub mod qobject {
         fn undo_revert(self: Pin<&mut Self>, name: &QString);
 
         #[qinvokable]
+        #[cxx_name = "exportSettings"]
+        fn export_settings(self: Pin<&mut Self>, path: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "importSettings"]
+        fn import_settings(self: Pin<&mut Self>, path: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "rowDisabled"]
         fn row_disabled(&self, key: &QString) -> bool;
 
@@ -242,6 +250,7 @@ use crate::settings::{self, Page, Settings, Value};
 use crate::theme;
 use crate::thumbnail;
 use crate::toggles::{self, RevertedToggle};
+use crate::transfer;
 use crate::wallpaper;
 use chrono::Local;
 use core::pin::Pin;
@@ -1311,6 +1320,112 @@ impl qobject::Backend {
             }
         }
         self.as_mut().refresh_check_sync();
+    }
+
+    fn plugin_states(&self) -> Vec<(&'static str, bool)> {
+        transfer::PLUGINS
+            .into_iter()
+            .filter(|id| self.plugin_installed(&QString::from(*id)))
+            .map(|id| (id, self.plugins.iter().any(|enabled| enabled == id)))
+            .collect()
+    }
+
+    pub fn export_settings(mut self: Pin<&mut Self>, path: &QString) -> QString {
+        self.as_mut().refresh_plugins();
+        let path = PathBuf::from(path.to_string());
+        let shown = self.short_path(&QString::from(&path.display().to_string()));
+        let result = transfer::export(&path, &self.settings, &self.plugin_states());
+        let reply = match result {
+            Ok(()) => json!({ "ok": true, "message": format!("Exported to {shown}") }),
+            Err(message) => json!({ "ok": false, "message": message }),
+        };
+        QString::from(&reply.to_string())
+    }
+
+    pub fn import_settings(mut self: Pin<&mut Self>, path: &QString) -> QString {
+        let path = PathBuf::from(path.to_string());
+        let backup = match transfer::read(&path) {
+            Ok(backup) => backup,
+            Err(errors) => {
+                let reply = json!({
+                    "ok": false,
+                    "message": format!("{} was not imported", self.short_path(&QString::from(&path.display().to_string()))),
+                    "details": transfer::summary(&errors),
+                });
+                return QString::from(&reply.to_string());
+            }
+        };
+        self.as_mut().stop_recording();
+        self.as_mut().refresh_plugins();
+        let current = self.plugin_states();
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let backups = settings::config_home().join("aresta/backups");
+        let imported =
+            match transfer::import(&backup, &Settings::path(), &backups, &current, &stamp) {
+                Ok(imported) => imported,
+                Err(message) => {
+                    let reply = json!({ "ok": false, "message": message, "details": "" });
+                    return QString::from(&reply.to_string());
+                }
+            };
+        let changes = transfer::plugin_changes(&backup.plugins, &current);
+        let failures = transfer::apply_plugins(&changes, None);
+        self.as_mut().refresh_plugins();
+        let folders = self.folders();
+        self.as_mut().rust_mut().settings.reload();
+        self.as_mut().rust_mut().settings_stamp = modified(&Settings::path());
+        self.as_mut().rust_mut().reload_at = Some(Instant::now() + RELOAD_DELAY);
+        if self.folders() != folders {
+            self.as_mut().bump_wallpapers();
+        }
+        self.as_mut().report(match failures.is_empty() {
+            true => Ok(()),
+            false => Err(failures.join("\n")),
+        });
+        if matches!(
+            self.settings.get("appearance_auto"),
+            Some(Value::Flag(true))
+        ) {
+            self.as_mut().run_auto();
+        } else {
+            let current = self.theme_name().clone();
+            let key = if self.theme_dark(&current) {
+                "dark_theme"
+            } else {
+                "light_theme"
+            };
+            let slug = self.slug_of(key);
+            if !slug.is_empty() && slug != current.to_string() {
+                self.as_mut().apply_theme(&slug, None);
+            }
+        }
+        self.as_mut().bump();
+        self.as_mut().refresh_check();
+        let backup_path = self.short_path(&QString::from(&imported.backup.display().to_string()));
+        let mut details = vec![format!("Previous settings saved to {backup_path}")];
+        details.extend(
+            imported
+                .missing_folders
+                .iter()
+                .map(|folder| format!("Wallpaper folder not found: {folder}")),
+        );
+        details.extend(
+            failures
+                .iter()
+                .map(|failure| format!("Plugin did not change: {failure}")),
+        );
+        let restored = match changes.len() - failures.len() {
+            0 => "Settings restored".to_string(),
+            1 => "Settings and 1 plugin restored".to_string(),
+            count => format!("Settings and {count} plugins restored"),
+        };
+        let reply = json!({
+            "ok": true,
+            "message": restored,
+            "backup": backup_path.to_string(),
+            "details": details.join("\n"),
+        });
+        QString::from(&reply.to_string())
     }
 
     pub fn row_disabled(&self, key: &QString) -> bool {

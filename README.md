@@ -221,6 +221,7 @@ the app launcher.
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
+| Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
 
 Each page shows a **Restore Defaults** button when any of its settings differ
 from their defaults. Turning a part off gives back Omarchy's own behavior: the

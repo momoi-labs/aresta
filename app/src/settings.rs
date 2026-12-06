@@ -329,8 +329,12 @@ impl Settings {
     }
 
     pub fn load() -> Self {
+        Self::at(Self::path())
+    }
+
+    pub fn at(path: PathBuf) -> Self {
         let mut settings = Self {
-            path: Self::path(),
+            path,
             entries: defaults(),
         };
         settings.reload();
@@ -338,21 +342,24 @@ impl Settings {
     }
 
     pub fn reload(&mut self) {
-        let mut entries = defaults();
+        self.entries = defaults();
         if let Ok(text) = fs::read_to_string(&self.path) {
-            for line in text.lines() {
-                let Some((key, raw)) = line.split_once('=') else {
-                    continue;
-                };
-                let (key, raw) = (key.trim(), raw.trim());
-                if let Some(entry) = entries.iter_mut().find(|entry| entry.key == key)
-                    && let Some(value) = parse(&entry.value, raw)
-                {
-                    entry.value = value;
-                }
+            self.merge(&text);
+        }
+    }
+
+    pub fn merge(&mut self, text: &str) {
+        for line in text.lines() {
+            let Some((key, raw)) = line.split_once('=') else {
+                continue;
+            };
+            let (key, raw) = (key.trim(), raw.trim());
+            if let Some(entry) = self.entries.iter_mut().find(|entry| entry.key == key)
+                && let Some(value) = parse(&entry.value, raw)
+            {
+                entry.value = value;
             }
         }
-        self.entries = entries;
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
@@ -429,7 +436,7 @@ impl Settings {
         })
     }
 
-    pub fn save(&self) -> io::Result<()> {
+    pub fn serialize(&self) -> String {
         let mut text = String::new();
         for entry in &self.entries {
             let value = match &entry.value {
@@ -443,13 +450,26 @@ impl Settings {
             };
             text.push_str(&format!("{} = {}\n", entry.key, value));
         }
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let temporary = self.path.with_extension("toml.tmp");
-        fs::write(&temporary, text)?;
-        fs::rename(&temporary, &self.path)
+        text
     }
+
+    pub fn save(&self) -> io::Result<()> {
+        write_atomic(&self.path, &self.serialize())
+    }
+}
+
+pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let temporary = path.with_file_name(name);
+    fs::write(&temporary, text)?;
+    fs::rename(&temporary, path)
 }
 
 fn quote(text: &str) -> String {
