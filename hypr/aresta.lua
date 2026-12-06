@@ -23,6 +23,8 @@ local settings = {
   quit_enabled = true,
   cycle_enabled = true,
   quake_enabled = true,
+  panels_translucent = true,
+  panels_blur = true,
   window_rounding = 24,
   window_rounding_power = 3.1,
   border_size = 1,
@@ -160,6 +162,31 @@ if settings.windows_enabled and settings.shadow_enabled then
 elseif settings.windows_enabled then
   hl.config({ decoration = { shadow = { enabled = true } } })
   hl.window_rule({ match = { class = ".*" }, no_shadow = true })
+end
+
+local software_rendering = o and o.software_rendering_defaults and o.software_rendering_defaults()
+
+if settings.panels_translucent and settings.panels_blur and not software_rendering then
+  hl.config({
+    decoration = {
+      blur = {
+        enabled = true,
+        size = 8,
+        passes = 3,
+        new_optimizations = true,
+        xray = false,
+        contrast = 0.9,
+        brightness = 0.9,
+        noise = 0.02,
+        vibrancy = 0.25,
+        vibrancy_darkness = 0.2,
+        popups = true,
+        popups_ignorealpha = 0.45,
+      },
+    },
+  })
+  hl.layer_rule({ match = { namespace = "^(aresta-bar|aresta-dock|aresta-dock-apps|omarchy-menu|aresta-switcher)$" }, blur = true, ignore_alpha = 0.45 })
+  hl.layer_rule({ match = { namespace = "^aresta-bar$" }, blur_popups = true })
 end
 
 local MINIMIZED = "special:minimized"

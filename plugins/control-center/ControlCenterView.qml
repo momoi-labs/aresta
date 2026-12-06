@@ -14,6 +14,7 @@ Column {
   property string iconFamily: "monospace"
   property bool translucent: true
   property real panelAlpha: 0.72
+  property bool blur: true
   property bool halo: false
 
   signal act(var command)
@@ -24,7 +25,7 @@ Column {
   readonly property int topSize: (w - 10) / 2
   readonly property bool dark: luminance(background) < 0.4
   readonly property real alphaT: Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7))
-  readonly property real effectiveAlpha: 0.84 + alphaT * 0.15
+  readonly property real effectiveAlpha: translucent && blur ? 0.55 + alphaT * 0.2 : 0.84 + alphaT * 0.15
   readonly property color pillBase: dark
     ? Qt.rgba(Math.min(1, background.r + 0.055), Math.min(1, background.g + 0.055), Math.min(1, background.b + 0.055), 1)
     : background

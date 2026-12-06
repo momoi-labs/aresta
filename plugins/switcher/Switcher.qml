@@ -68,7 +68,7 @@ Item {
   readonly property real naturalWidth: padding * 2 + apps.length * cell + Math.max(0, apps.length - 1) * gap
   readonly property real fit: targetScreen ? Math.min(1, (targetScreen.width - screenMargin * 2) / Math.max(1, naturalWidth)) : 1
   readonly property var panelSettings: {
-    var values = { panels_translucent: true, panels_opacity: 70 }
+    var values = { panels_translucent: true, panels_blur: true, panels_opacity: 70 }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -82,7 +82,8 @@ Item {
     return values
   }
   readonly property bool panelsTranslucent: panelSettings.panels_translucent
-  readonly property real panelsAlpha: Math.max(0.3, Math.min(1, panelSettings.panels_opacity / 100))
+  readonly property bool panelsBlur: panelSettings.panels_blur
+  readonly property real panelsAlpha: Math.max(panelsTranslucent && panelsBlur ? 0.5 : 0.3, Math.min(1, panelSettings.panels_opacity / 100))
   readonly property color baseSurface: Qt.tint(Commons.Color.popups.background, Qt.alpha(Commons.Color.popups.text, 0.1))
   readonly property bool darkSurface: (0.2126 * Commons.Color.popups.background.r + 0.7152 * Commons.Color.popups.background.g + 0.0722 * Commons.Color.popups.background.b) < 0.4
 

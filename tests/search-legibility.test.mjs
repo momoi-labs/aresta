@@ -9,9 +9,9 @@ const controlCenter = readFileSync(new URL("../plugins/control-center/ControlCen
 const alphaFor = (panelsAlpha) => 0.84 + Math.max(0, Math.min(1, (panelsAlpha - 0.3) / 0.7)) * 0.15
 
 test("search card uses the Control Center opacity floor", () => {
-  assert.match(controlCenter, /effectiveAlpha: 0\.84 \+ alphaT \* 0\.15/)
+  assert.match(controlCenter, /effectiveAlpha: translucent && blur \? 0\.55 \+ alphaT \* 0\.2 : 0\.84 \+ alphaT \* 0\.15/)
   assert.match(menu, /alphaT: Math\.max\(0, Math\.min\(1, \(root\.panelsAlpha - 0\.3\) \/ 0\.7\)\)/)
-  assert.match(menu, /effectiveAlpha: 0\.84 \+ root\.alphaT \* 0\.15/)
+  assert.match(menu, /effectiveAlpha: root\.panelsTranslucent && root\.panelsBlur \? 0\.55 \+ root\.alphaT \* 0\.2 : 0\.84 \+ root\.alphaT \* 0\.15/)
   assert.match(menu, /cardBackground: root\.panelsTranslucent \? Qt\.rgba\([^)]*root\.effectiveAlpha\)/)
   assert.ok(Math.abs(alphaFor(0.7) - 0.9257) < 0.001)
   assert.equal(alphaFor(0.3), 0.84)
@@ -19,7 +19,7 @@ test("search card uses the Control Center opacity floor", () => {
 })
 
 test("settings preview of the search card uses the same opacity floor", () => {
-  assert.match(settings, /effectiveAlpha: 0\.84 \+ Math\.max\(0, Math\.min\(1, \(panelAlpha - 0\.3\) \/ 0\.7\)\) \* 0\.15/)
+  assert.match(settings, /: 0\.84 \+ Math\.max\(0, Math\.min\(1, \(panelAlpha - 0\.3\) \/ 0\.7\)\) \* 0\.15/)
   assert.match(settings, /Qt\.alpha\(look\.background, spot\.effectiveAlpha\)/)
 })
 

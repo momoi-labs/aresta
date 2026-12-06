@@ -22,6 +22,7 @@ BarWidget {
   readonly property var options: settings || ({})
   readonly property var panelSettings: PanelSettings.read(settingsFile.text())
   readonly property bool panelsTranslucent: panelSettings.panels_translucent
+  readonly property bool panelsBlur: panelSettings.panels_blur
   readonly property real panelsAlpha: Math.max(0.3, Math.min(1, panelSettings.panels_opacity / 100))
   readonly property bool panelsAlignRight: panelSettings.panels_align_right
   readonly property bool inUse: PanelSettings.inUse(panelSettings, options)
@@ -243,6 +244,7 @@ BarWidget {
         accent: Commons.Color.accent
         translucent: root.panelsTranslucent
         panelAlpha: root.panelsAlpha
+        blur: root.panelsBlur
         halo: root.controlCenterHalo
         fontFamily: root.bar && root.bar.fontFamily ? root.bar.fontFamily : root.fallbackFontFamily
         onAct: function(command) { root.act(command) }

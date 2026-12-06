@@ -35,8 +35,8 @@ The menu bar replaces the Omarchy bar.
 - **Left:** the Omarchy menu button and the focused app's name.
 - **Right:** your status widgets, third-party ones too, and the date and time.
 - **Look:** text and icons in your theme's bar text color, dark on light themes
-  and light on dark themes, on a translucent, unblurred background. It uses SF
-  Pro when it is installed, else Inter or Noto Sans.
+  and light on dark themes, on a translucent background that blurs what is
+  behind it. It uses SF Pro when it is installed, else Inter or Noto Sans.
 
 ## Dock
 
@@ -210,7 +210,7 @@ the app launcher.
 
 | Section | What you set |
 | --- | --- |
-| Appearance | Light, Dark or Auto; the light and the dark theme from the installed Omarchy themes, in lists that follow the themes you add or remove while the window is open; translucent panel backgrounds and opacity for Control Center, Aresta Search and the app switcher; aligning Control Center and hidden status panels to the top-right corner. It also shows the colors of the current theme. Auto picks the light theme at sunrise and the dark theme at sunset, or at the two times you set under Schedule, Custom. |
+| Appearance | Light, Dark or Auto; the light and the dark theme from the installed Omarchy themes, in lists that follow the themes you add or remove while the window is open; translucent panel backgrounds and opacity for Control Center, Aresta Search and the app switcher; frosted glass blur behind the menu bar, the Dock, Aresta Search, Control Center and the app switcher (off keeps the panels translucent without blur, and Aresta skips blur when Omarchy renders on the CPU); aligning Control Center and hidden status panels to the top-right corner. It also shows the colors of the current theme. Auto picks the light theme at sunrise and the dark theme at sunset, or at the two times you set under Schedule, Custom. |
 | Wallpaper | The current wallpaper and a switch that keeps it when the theme changes. It lists the pictures of the theme, of `~/.config/omarchy/backgrounds/<theme>` and of folders you add. Add Photo copies a picture into `~/.config/omarchy/backgrounds/<theme>`. |
 | Menu Bar | The menu bar itself (off gives back the Omarchy bar and dims the rest of the page); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
 | Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; the dots under open apps; recent apps. |

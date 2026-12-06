@@ -190,6 +190,7 @@ Window {
       ], note: qsTr("Each list shows only themes of its mode. \"Aresta Light\" and \"Aresta Dark\" are the defaults.") },
       { title: qsTr("Panels"), rows: [
         { type: "toggle", key: "panels_translucent", label: qsTr("Translucent panels"), hint: qsTr("Translucent background for Control Center, Aresta Search and the app switcher") },
+        { type: "toggle", key: "panels_blur", requires: "panels_translucent", label: qsTr("Blur behind panels"), hint: qsTr("Frosted glass behind Menu Bar, Dock, Aresta Search, Control Center and App Switcher") },
         { type: "slider", key: "panels_opacity", requires: "panels_translucent", label: qsTr("Panel background opacity"), min: 30, max: 100, step: 5, unit: "%" },
         { type: "toggle", key: "panels_align_right", label: qsTr("Align panels to right corner"), hint: qsTr("Open Control Center and hidden status panels in the top-right corner") }
       ] }
@@ -1825,8 +1826,11 @@ Window {
       readonly property bool list: store.revision >= 0 && store.flag("search_menu_on_open")
       readonly property bool footer: store.revision >= 0 && store.flag("search_shortcuts")
       readonly property bool translucent: store.revision >= 0 && store.flag("panels_translucent")
+      readonly property bool blur: store.revision >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
       readonly property real panelAlpha: Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
-      readonly property real effectiveAlpha: 0.84 + Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7)) * 0.15
+      readonly property real effectiveAlpha: blur
+        ? 0.55 + Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7)) * 0.2
+        : 0.84 + Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7)) * 0.15
       readonly property real rounding: store.revision >= 0 && store.flag("corners_enabled") ? store.number("window_rounding") : 0
       readonly property real zoom: 0.5
       readonly property real gaps: 5
@@ -1864,6 +1868,7 @@ Window {
         clip: true
 
         RoundedImage {
+          id: spotWallpaper
           radius: 9
           anchors.fill: parent
           anchors.margins: 1
@@ -1899,6 +1904,13 @@ Window {
           height: Math.min(chrome + (spot.list ? rowsHeight : 0), spot.screenHeight - 2 * spot.gaps) * spot.zoom
 
           function px(points) { return points * unit }
+
+          FrostedBackdrop {
+            anchors.fill: parent
+            radius: card.px(25)
+            source: spotWallpaper
+            visible: spot.translucent && spot.blur
+          }
 
           Rectangle {
             anchors.fill: parent
@@ -2239,7 +2251,11 @@ Window {
       id: switcher
       readonly property bool aresta: store.revision >= 0 && store.flag("switcher_enabled")
       readonly property bool translucent: store.revision >= 0 && store.flag("panels_translucent")
-      readonly property real panelAlpha: Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
+      readonly property bool blur: store.revision >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
+      readonly property real panelAlpha: {
+        var alpha = Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
+        return blur ? Math.max(0.5, alpha) : alpha
+      }
       readonly property bool darkBg: look.background.hslLightness < 0.5
       readonly property color surface: look.mix(0.1)
       readonly property var apps: window.previewApps
@@ -2267,6 +2283,7 @@ Window {
         clip: true
 
         RoundedImage {
+          id: switcherWallpaper
           radius: 9
           anchors.fill: parent
           anchors.margins: 1
@@ -2284,6 +2301,14 @@ Window {
           color: switcher.translucent ? Qt.alpha(switcher.surface, switcher.panelAlpha) : switcher.surface
           border.width: 1
           border.color: switcher.translucent ? (switcher.darkBg ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.14)) : Qt.alpha(look.text, 0.12)
+
+          FrostedBackdrop {
+            z: -1
+            anchors.fill: parent
+            radius: parent.radius
+            source: switcherWallpaper
+            visible: switcher.translucent && switcher.blur
+          }
 
           Rectangle {
             anchors.fill: parent
@@ -2370,11 +2395,12 @@ Window {
       readonly property bool on: tick >= 0 && store.flag("control_center_enabled")
       readonly property bool halo: tick >= 0 && store.flag("control_center_halo")
       readonly property bool translucent: tick >= 0 && store.flag("panels_translucent")
+      readonly property bool blur: tick >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
       readonly property real panelAlpha: Math.max(0.3, Math.min(1, (tick >= 0 ? store.number("panels_opacity") : 70) / 100))
       readonly property bool darkBg: look.background.hslLightness < 0.5
       readonly property real effectiveAlpha: {
         var t = Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7))
-        return 0.84 + t * 0.15
+        return blur ? 0.55 + t * 0.2 : 0.84 + t * 0.15
       }
       readonly property color pillBg: translucent
         ? Qt.alpha(darkBg ? Qt.lighter(look.background, 1.35) : look.background, effectiveAlpha)
@@ -2418,6 +2444,7 @@ Window {
         clip: true
 
         RoundedImage {
+          id: ccWallpaper
           radius: 9
           anchors.fill: parent
           anchors.margins: 1
@@ -2553,6 +2580,14 @@ Window {
                     border.width: 1
                     border.color: ccPreview.pillBorder
 
+                    FrostedBackdrop {
+                      z: -1
+                      anchors.fill: parent
+                      radius: parent.radius
+                      source: ccWallpaper
+                      visible: ccPreview.translucent && ccPreview.blur
+                    }
+
                     Rectangle {
                       id: ccLinkDot
                       x: 5
@@ -2588,6 +2623,14 @@ Window {
                 color: ccPreview.pillBg
                 border.width: 1
                 border.color: ccPreview.pillBorder
+
+                FrostedBackdrop {
+                  z: -1
+                  anchors.fill: parent
+                  radius: parent.radius
+                  source: ccWallpaper
+                  visible: ccPreview.translucent && ccPreview.blur
+                }
 
                 Rectangle {
                   x: 7
@@ -2648,6 +2691,14 @@ Window {
                 border.width: 1
                 border.color: ccPreview.pillBorder
 
+                FrostedBackdrop {
+                  z: -1
+                  anchors.fill: parent
+                  radius: parent.radius
+                  source: ccWallpaper
+                  visible: ccPreview.translucent && ccPreview.blur
+                }
+
                 Rectangle {
                   id: ccFocusDot
                   x: 5
@@ -2687,6 +2738,14 @@ Window {
                 border.width: 1
                 border.color: ccPreview.darkBg ? Qt.rgba(1, 1, 1, 0.95) : ccPreview.pillBorder
 
+                FrostedBackdrop {
+                  z: -1
+                  anchors.fill: parent
+                  radius: parent.radius
+                  source: ccWallpaper
+                  visible: ccPreview.translucent && ccPreview.blur
+                }
+
                 Item {
                   anchors.centerIn: parent
                   width: 10
@@ -2722,6 +2781,14 @@ Window {
                 border.width: 1
                 border.color: ccPreview.pillBorder
 
+                FrostedBackdrop {
+                  z: -1
+                  anchors.fill: parent
+                  radius: parent.radius
+                  source: ccWallpaper
+                  visible: ccPreview.translucent && ccPreview.blur
+                }
+
                 Rectangle {
                   anchors.centerIn: parent
                   width: 8
@@ -2748,6 +2815,14 @@ Window {
                 color: ccPreview.pillBg
                 border.width: 1
                 border.color: ccPreview.pillBorder
+
+                FrostedBackdrop {
+                  z: -1
+                  anchors.fill: parent
+                  radius: parent.radius
+                  source: ccWallpaper
+                  visible: ccPreview.translucent && ccPreview.blur
+                }
 
                 Text {
                   x: 9
