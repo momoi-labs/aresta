@@ -1369,7 +1369,7 @@ impl qobject::Backend {
                 }
             };
         let changes = transfer::plugin_changes(&backup.plugins, &current);
-        let plugins = transfer::apply_plugins(&changes, None);
+        let failures = transfer::apply_plugins(&changes, None);
         self.as_mut().refresh_plugins();
         let folders = self.folders();
         self.as_mut().rust_mut().settings.reload();
@@ -1378,7 +1378,10 @@ impl qobject::Backend {
         if self.folders() != folders {
             self.as_mut().bump_wallpapers();
         }
-        self.as_mut().report(plugins.clone());
+        self.as_mut().report(match failures.is_empty() {
+            true => Ok(()),
+            false => Err(failures.join("\n")),
+        });
         if matches!(
             self.settings.get("appearance_auto"),
             Some(Value::Flag(true))
@@ -1406,10 +1409,12 @@ impl qobject::Backend {
                 .iter()
                 .map(|folder| format!("Wallpaper folder not found: {folder}")),
         );
-        if let Err(message) = plugins {
-            details.push(format!("Some plugins did not change: {message}"));
-        }
-        let restored = match changes.len() {
+        details.extend(
+            failures
+                .iter()
+                .map(|failure| format!("Plugin did not change: {failure}")),
+        );
+        let restored = match changes.len() - failures.len() {
             0 => "Settings restored".to_string(),
             1 => "Settings and 1 plugin restored".to_string(),
             count => format!("Settings and {count} plugins restored"),

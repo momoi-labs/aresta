@@ -166,7 +166,7 @@ pub fn parse(text: &str) -> Result<Backup, Vec<ValidationError>> {
     let mut errors = Vec::new();
     let mut table = Table::Top;
     let mut seen_table = false;
-    let mut version = None;
+    let mut seen_version = false;
     let mut masked = Vec::new();
     let mut lines = Vec::new();
     let mut plugins: Vec<(&'static str, bool)> = Vec::new();
@@ -191,9 +191,10 @@ pub fn parse(text: &str) -> Result<Backup, Vec<ValidationError>> {
         }
         let key = trimmed.split_once('=').map(|(key, _)| key.trim());
         if table == Table::Top && !seen_table && key == Some("format_version") {
+            seen_version = true;
             let raw = trimmed.split_once('=').map(|(_, raw)| raw.trim());
             match raw.and_then(|raw| raw.parse::<u32>().ok()) {
-                Some(FORMAT_VERSION) => version = Some(FORMAT_VERSION),
+                Some(FORMAT_VERSION) => {}
                 _ => errors.push(error(
                     number,
                     format!(
@@ -218,14 +219,19 @@ pub fn parse(text: &str) -> Result<Backup, Vec<ValidationError>> {
                     errors.push(error(number, format!("unknown plugin \"{id}\"")));
                     continue;
                 };
-                match raw.trim() {
-                    "true" => plugins.push((known, true)),
-                    "false" => plugins.push((known, false)),
-                    other => errors.push(error(
-                        number,
-                        format!("expected true or false for {id}, found {other}"),
-                    )),
-                }
+                let enabled = match raw.trim() {
+                    "true" => true,
+                    "false" => false,
+                    other => {
+                        errors.push(error(
+                            number,
+                            format!("expected true or false for {id}, found {other}"),
+                        ));
+                        continue;
+                    }
+                };
+                plugins.retain(|(seen, _)| seen != known);
+                plugins.push((known, enabled));
             }
             Table::Settings | Table::Top => {
                 masked[index] = line;
@@ -234,7 +240,7 @@ pub fn parse(text: &str) -> Result<Backup, Vec<ValidationError>> {
             Table::Unknown => {}
         }
     }
-    if seen_table && version.is_none() {
+    if seen_table && !seen_version {
         errors.push(error(1, "missing format_version"));
     }
     errors.extend(settings::validate_text(&masked.join("\n")));
@@ -344,10 +350,8 @@ pub fn plugin_changes(
         .collect()
 }
 
-pub fn apply_plugins(
-    changes: &[(&'static str, bool)],
-    path_env: Option<&OsStr>,
-) -> Result<(), String> {
+pub fn apply_plugins(changes: &[(&'static str, bool)], path_env: Option<&OsStr>) -> Vec<String> {
+    let mut failures = Vec::new();
     for (id, enabled) in changes {
         let (program, target) = match (*enabled, *id == BAR_PLUGIN) {
             (true, _) => ("omarchy-plugin-enable", *id),
@@ -358,17 +362,25 @@ pub fn apply_plugins(
         if let Some(path_env) = path_env {
             command.env("PATH", path_env);
         }
-        let output = command
+        let failure = match command
             .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .output()
-            .map_err(|problem| format!("{program}: {problem}"))?;
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        {
+            Err(problem) => Some(problem.to_string()),
+            Ok(output) if output.status.success() => None,
+            Ok(output) => Some(
+                Some(String::from_utf8_lossy(&output.stderr).trim().to_string())
+                    .filter(|stderr| !stderr.is_empty())
+                    .unwrap_or_else(|| output.status.to_string()),
+            ),
+        };
+        if let Some(failure) = failure {
+            failures.push(format!("{program} {target}: {failure}"));
         }
     }
-    Ok(())
+    failures
 }
 
 pub fn summary(errors: &[ValidationError]) -> String {
@@ -533,9 +545,7 @@ mod tests {
         for (text, line, message) in cases {
             let errors = parse(text).err().unwrap_or_default();
             assert!(
-                errors
-                    .iter()
-                    .any(|error| error.line == line && error.message.contains(message)),
+                errors.len() == 1 && errors[0].line == line && errors[0].message.contains(message),
                 "{text:?} {errors:?}"
             );
         }
@@ -624,7 +634,7 @@ mod tests {
             ("dev.momoi-labs.aresta.switcher", false),
         ];
         let changes = plugin_changes(&wanted, &current);
-        apply_plugins(&changes, Some(shims.as_os_str())).unwrap();
+        assert!(apply_plugins(&changes, Some(shims.as_os_str())).is_empty());
         assert_eq!(
             fs::read_to_string(&log).unwrap(),
             "omarchy-plugin-enable omarchy.bar\n\
@@ -633,6 +643,42 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&shell).unwrap(), original);
         assert!(!render(&Settings::at(PathBuf::new()), &all_on()).contains("acme"));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_plugin_keeps_its_last_value() {
+        let duplicate = "format_version = 1\n[plugins]\n\"dev.momoi-labs.aresta.dock\" = true\n\"dev.momoi-labs.aresta.dock\" = false\n";
+        let parsed = parse(duplicate).ok().unwrap();
+        assert_eq!(parsed.plugins, [("dev.momoi-labs.aresta.dock", false)]);
+    }
+
+    #[test]
+    fn a_failing_plugin_does_not_stop_the_others() {
+        let base = scratch("failing");
+        let log = base.join("calls.log");
+        fs::create_dir_all(&base).unwrap();
+        for (program, body) in [
+            ("omarchy-plugin-enable", "echo \"$*\" >> '{log}'"),
+            ("omarchy-plugin-disable", "exit 3"),
+        ] {
+            let script = base.join(program);
+            let body = body.replace("{log}", &log.display().to_string());
+            fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let changes = [
+            ("dev.momoi-labs.aresta.dock", false),
+            ("dev.momoi-labs.aresta.menu", true),
+        ];
+        let failures = apply_plugins(&changes, Some(base.as_os_str()));
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("dev.momoi-labs.aresta.dock"));
+        assert!(failures[0].contains("exit status: 3"), "{failures:?}");
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "dev.momoi-labs.aresta.menu\n"
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }
