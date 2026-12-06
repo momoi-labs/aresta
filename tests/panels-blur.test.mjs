@@ -134,7 +134,7 @@ test("the switcher keeps its glass above ignore_alpha while blur is on", () => {
 
 test("settings offers blur under translucent panels and previews it", () => {
   assert.match(settingsApp, /\{ type: "toggle", key: "panels_translucent"[^\n]*\n\s*\{ type: "toggle", key: "panels_blur", requires: "panels_translucent", label: qsTr\("Blur behind panels"\), hint: qsTr\("Frosted glass behind Menu Bar, Dock, Aresta Search, Control Center and App Switcher"\) \}/)
-  assert.equal((settingsApp.match(/readonly property bool blur: [^\n]*store\.flag\("panels_blur"\)/g) || []).length, 3)
+  assert.equal((settingsApp.match(/readonly property bool blur: [^\n]*store\.effectiveFlag\("panels_blur"\)/g) || []).length, 3)
   assert.match(settingsApp, /return blur \? Math\.max\(0\.5, alpha\) : alpha/)
   assert.match(settingsApp, /return blur \? 0\.55 \+ t \* 0\.2 : 0\.84 \+ t \* 0\.15/)
   assert.match(settingsApp, /FrostedBackdrop \{/)

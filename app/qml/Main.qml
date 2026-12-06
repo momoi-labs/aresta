@@ -1826,7 +1826,7 @@ Window {
       readonly property bool list: store.revision >= 0 && store.flag("search_menu_on_open")
       readonly property bool footer: store.revision >= 0 && store.flag("search_shortcuts")
       readonly property bool translucent: store.revision >= 0 && store.flag("panels_translucent")
-      readonly property bool blur: store.revision >= 0 && store.flag("panels_blur")
+      readonly property bool blur: store.revision >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
       readonly property real panelAlpha: Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
       readonly property real effectiveAlpha: blur
         ? 0.55 + Math.max(0, Math.min(1, (panelAlpha - 0.3) / 0.7)) * 0.2
@@ -2251,7 +2251,7 @@ Window {
       id: switcher
       readonly property bool aresta: store.revision >= 0 && store.flag("switcher_enabled")
       readonly property bool translucent: store.revision >= 0 && store.flag("panels_translucent")
-      readonly property bool blur: store.revision >= 0 && store.flag("panels_blur")
+      readonly property bool blur: store.revision >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
       readonly property real panelAlpha: {
         var alpha = Math.max(0.3, Math.min(1, (store.revision >= 0 ? store.number("panels_opacity") : 70) / 100))
         return blur ? Math.max(0.5, alpha) : alpha
@@ -2395,7 +2395,7 @@ Window {
       readonly property bool on: tick >= 0 && store.flag("control_center_enabled")
       readonly property bool halo: tick >= 0 && store.flag("control_center_halo")
       readonly property bool translucent: tick >= 0 && store.flag("panels_translucent")
-      readonly property bool blur: tick >= 0 && store.flag("panels_blur")
+      readonly property bool blur: tick >= 0 && store.checkRevision >= 0 && store.effectiveFlag("panels_blur")
       readonly property real panelAlpha: Math.max(0.3, Math.min(1, (tick >= 0 ? store.number("panels_opacity") : 70) / 100))
       readonly property bool darkBg: look.background.hslLightness < 0.5
       readonly property real effectiveAlpha: {
