@@ -11,6 +11,10 @@ Column {
   required property App.Backend backend
   signal copyReportRequested(string report)
   signal copyCommandRequested(string command)
+  signal exportRequested()
+  signal importRequested()
+
+  property var transfer: ({})
 
   property bool passedOpen: false
 
@@ -761,6 +765,156 @@ Column {
               font.family: root.ui.fontFamily
               font.pixelSize: 12
               font.features: { "tnum": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  Column {
+    objectName: "transferSection"
+    width: root.width
+    spacing: 8
+
+    Text {
+      leftPadding: 10
+      text: qsTr("Backup & Restore")
+      color: root.ui.text
+      font.family: root.ui.fontFamily
+      font.pixelSize: 13
+      font.weight: Font.Bold
+    }
+
+    Rectangle {
+      objectName: "transferCard"
+      width: parent.width
+      height: transferCol.implicitHeight + 24
+      radius: 12
+      color: root.ui.box
+
+      Column {
+        id: transferCol
+        x: 12
+        y: 12
+        width: parent.width - 24
+        spacing: 12
+
+        Item {
+          readonly property bool stacked: width < 460
+          width: parent.width
+          height: stacked
+            ? transferText.height + 10 + transferButtons.height
+            : Math.max(transferText.height, transferButtons.height)
+
+          Column {
+            id: transferText
+            objectName: "transferText"
+            width: parent.stacked ? parent.width : parent.width - transferButtons.width - 14
+            y: parent.stacked ? 0 : Math.round((parent.height - height) / 2)
+            spacing: 2
+
+            Text {
+              width: parent.width
+              text: qsTr("Settings file")
+              color: root.ui.text
+              font.family: root.ui.fontFamily
+              font.pixelSize: 13
+              font.weight: Font.Medium
+              wrapMode: Text.Wrap
+            }
+
+            Text {
+              width: parent.width
+              text: qsTr("Export your Aresta settings and plugin choices to a file, or import them from one. Import keeps a copy of your current settings first.")
+              color: root.ui.textSecondary
+              font.family: root.ui.fontFamily
+              font.pixelSize: 12
+              wrapMode: Text.Wrap
+            }
+          }
+
+          Row {
+            id: transferButtons
+            objectName: "transferButtons"
+            x: parent.stacked ? 0 : parent.width - width
+            y: parent.stacked ? transferText.height + 10 : Math.round((parent.height - height) / 2)
+            spacing: 8
+
+            Repeater {
+              model: [
+                { label: qsTr("Export…"), name: "exportButton" },
+                { label: qsTr("Import…"), name: "importButton" }
+              ]
+
+              Rectangle {
+                id: transferButton
+                required property var modelData
+                objectName: modelData.name
+                width: transferLabel.implicitWidth + 22
+                height: 28
+                radius: 7
+                color: transferArea.pressed ? root.ui.control : root.ui.controlSoft
+                border.width: 1
+                border.color: root.ui.controlBorder
+
+                Text {
+                  id: transferLabel
+                  anchors.centerIn: parent
+                  text: transferButton.modelData.label
+                  color: root.ui.text
+                  font.family: root.ui.fontFamily
+                  font.pixelSize: 12
+                }
+
+                MouseArea {
+                  id: transferArea
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: transferButton.modelData.name === "exportButton" ? root.exportRequested() : root.importRequested()
+                }
+              }
+            }
+          }
+        }
+
+        Item {
+          objectName: "transferFeedback"
+          visible: !!root.transfer.message
+          width: parent.width
+          height: visible ? feedbackText.implicitHeight : 0
+
+          StatusCircle {
+            x: 0
+            y: 1
+            diameter: 18
+            kind: root.transfer.ok ? "ok" : "err"
+          }
+
+          Column {
+            id: feedbackText
+            x: 28
+            width: parent.width - 28
+            spacing: 4
+
+            Text {
+              width: parent.width
+              text: root.transfer.message || ""
+              color: root.ui.text
+              font.family: root.ui.fontFamily
+              font.pixelSize: 13
+              font.weight: Font.Medium
+              wrapMode: Text.Wrap
+            }
+
+            Text {
+              visible: text !== ""
+              width: parent.width
+              text: root.transfer.details || ""
+              color: root.transfer.ok ? root.ui.textSecondary : root.ui.text
+              font.family: root.transfer.ok ? root.ui.fontFamily : "monospace"
+              font.pixelSize: root.transfer.ok ? 12 : 11
+              wrapMode: Text.WrapAnywhere
             }
           }
         }

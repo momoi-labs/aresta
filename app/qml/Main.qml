@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Shapes
@@ -24,6 +25,7 @@ Window {
   property string target: ""
   property string reportSheet: ""
   property string toastMessage: ""
+  property var transferResult: ({})
 
   readonly property var titleAlignOptions: [
     { value: "left", label: qsTr("Left") },
@@ -342,7 +344,11 @@ Window {
         { type: "shortcut", key: "shortcut_quake_move", label: qsTr("Move window to Quake console") }
       ] }
     ] },
-    { id: "doctor", name: qsTr("Doctor"), block: 3, groups: [] }
+    { id: "doctor", name: qsTr("Doctor"), block: 3, groups: [], terms: [
+      { label: qsTr("Export settings") },
+      { label: qsTr("Import settings") },
+      { label: qsTr("Backup & Restore") }
+    ] }
   ]
 
   readonly property var currentSection: {
@@ -366,6 +372,11 @@ Window {
           if (haystack.indexOf(needle) !== -1) hits.push({ section: section.id, sectionName: section.name, label: item.label })
         }
       }
+      var terms = section.terms || []
+      for (var t = 0; t < terms.length; t++) {
+        if ([terms[t].label, section.name].join(" ").toLowerCase().indexOf(needle) !== -1)
+          hits.push({ section: section.id, sectionName: section.name, label: terms[t].label })
+      }
     }
     return hits
   }
@@ -385,6 +396,20 @@ Window {
     copyText(command)
     toastMessage = qsTr("Command copied")
     toastTimer.restart()
+  }
+
+  function showTransfer(reply) {
+    try {
+      transferResult = JSON.parse(reply)
+    } catch (e) {
+      transferResult = { ok: false, message: qsTr("Unexpected reply"), details: reply }
+    }
+    if (transferResult.ok) {
+      toastMessage = transferResult.backup
+        ? qsTr("%1 · Backup in %2").arg(transferResult.message).arg(transferResult.backup)
+        : transferResult.message
+      toastTimer.restart()
+    }
   }
 
   function open(id) {
@@ -1014,6 +1039,25 @@ Window {
     onAccepted: store.addPhoto(window.localPath(selectedFile))
   }
 
+  FileDialog {
+    id: exportDialog
+    title: qsTr("Export Settings")
+    fileMode: FileDialog.SaveFile
+    defaultSuffix: "toml"
+    currentFolder: StandardPaths.standardLocations(StandardPaths.HomeLocation)[0]
+    selectedFile: currentFolder + "/aresta-settings.toml"
+    nameFilters: [qsTr("TOML files (*.toml)"), qsTr("All files (*)")]
+    onAccepted: window.showTransfer(store.exportSettings(window.localPath(selectedFile)))
+  }
+
+  FileDialog {
+    id: importDialog
+    title: qsTr("Import Settings")
+    fileMode: FileDialog.OpenFile
+    nameFilters: [qsTr("TOML files (*.toml)"), qsTr("All files (*)")]
+    onAccepted: window.showTransfer(store.importSettings(window.localPath(selectedFile)))
+  }
+
   FolderDialog {
     id: folderDialog
     title: qsTr("Add Folder")
@@ -1038,14 +1082,17 @@ Window {
     anchors.bottom: parent.bottom
     anchors.bottomMargin: 18
     z: 25
-    width: toastLabel.implicitWidth + 28
-    height: toastLabel.implicitHeight + 18
+    width: Math.min(toastLabel.implicitWidth + 28, parent.width - 32)
+    height: toastLabel.height + 18
     radius: 9
     color: look.text
 
     Text {
       id: toastLabel
       anchors.centerIn: parent
+      width: Math.min(implicitWidth, window.width - 60)
+      wrapMode: Text.Wrap
+      horizontalAlignment: Text.AlignHCenter
       text: window.toastMessage
       color: look.window
       font.family: look.fontFamily
@@ -1188,6 +1235,9 @@ Window {
       backend: store
       onCopyReportRequested: text => window.showReport(text)
       onCopyCommandRequested: command => window.copyCommand(command)
+      transfer: window.transferResult
+      onExportRequested: exportDialog.open()
+      onImportRequested: importDialog.open()
     }
   }
 

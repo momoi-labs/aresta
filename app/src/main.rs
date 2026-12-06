@@ -8,6 +8,7 @@ mod shadow;
 mod theme;
 mod thumbnail;
 mod toggles;
+mod transfer;
 mod wallpaper;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
