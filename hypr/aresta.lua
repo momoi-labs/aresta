@@ -257,17 +257,36 @@ local MODIFIER_KEYS = {
   CTRL = { codes = { [37] = true, [105] = true }, names = { "Control_L", "Control_R" } },
 }
 local switcher = { open = false, hold = MODIFIER_KEYS.SUPER }
+local emit_queue = {}
+
+local function flush_emits()
+  local batch = emit_queue
+  emit_queue = {}
+  for _, name in ipairs(batch) do
+    hl.dispatch(hl.dsp.global("aresta:" .. name))
+  end
+end
 
 local function emit(name)
-  hl.dispatch(hl.dsp.global("aresta:" .. name))
+  emit_queue[#emit_queue + 1] = name
+  if #emit_queue == 1 then
+    hl.timer(flush_emits, { timeout = 1, type = "oneshot" })
+  end
+end
+
+local function hold_down(hold)
+  return hl.is_key_down(hold.names[1]) or hl.is_key_down(hold.names[2])
 end
 
 local function switcher_step(name, key)
-  local hold = MODIFIER_KEYS[settings[key]:match("^(%u+) %+")] or MODIFIER_KEYS.SUPER
+  local hold = MODIFIER_KEYS[settings[key]:match("^(%u+) %+")]
   return function()
     if not switcher.open then
+      if hold and not hold_down(hold) then
+        return
+      end
       switcher.open = true
-      switcher.hold = hold
+      switcher.hold = hold or MODIFIER_KEYS.SUPER
       hl.dispatch(hl.dsp.submap(SWITCHER))
     end
     emit(name)
@@ -323,7 +342,7 @@ hl.on("input.keyboard.key", function(keycode, _, value)
     return
   end
   hl.timer(function()
-    if not hl.is_key_down(switcher.hold.names[1]) and not hl.is_key_down(switcher.hold.names[2]) then
+    if not hold_down(switcher.hold) then
       switcher_finish("commit")
     end
   end, { timeout = 1, type = "oneshot" })
