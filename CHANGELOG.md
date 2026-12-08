@@ -1,5 +1,16 @@
 # aresta
 
+## 0.5.0
+
+### Minor Changes
+
+- 3af92ad: Aresta Settings can export and import your settings. The Doctor page has a Backup & Restore card. Export writes the settings and the on or off state of the Aresta plugins to a TOML file. Import also takes a plain `settings.toml`. It checks the whole file before it changes anything and shows the line and reason of each error. It saves the current settings to `~/.config/aresta/backups/` first, then applies the file and reloads like a normal change.
+- f903f35: Panels now have frosted glass. Hyprland blurs what is behind the menu bar, the Dock, the app grid, Aresta Search, Control Center and the app switcher. Appearance > Panels has a "Blur behind panels" switch, on by default. It needs "Translucent panels". Off gives back the translucent panels without blur and leaves Hyprland's blur settings alone. Aresta also skips blur when Omarchy renders on the CPU. With blur on, Search and Control Center use a lighter background so the blur shows through, and the app switcher keeps at least 50% opacity. Doctor reports when another config turns Hyprland blur off.
+
+### Patch Changes
+
+- af7386b: Keyboard shortcuts keep working after you release Super before Tab or press Esc while holding Super+Tab on Hyprland 0.57.
+
 ## 0.4.2
 
 ### Patch Changes
