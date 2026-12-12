@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "dev.momoi-labs.aresta.polkit",
+  "name": "Aresta Authorization",
+  "version": "0.5.0",
+  "author": "Sebastian Webber",
+  "description": "Confirm system requests with the Linux account that authorizes them.",
+  "omarchy": {
+    "clonedFrom": "omarchy.polkit",
+    "capabilities": ["authentication"]
+  },
+  "kinds": ["service"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "PolkitService.qml"
+  }
+}

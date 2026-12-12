@@ -425,6 +425,14 @@ mod tests {
     }
 
     #[test]
+    fn importing_preferences_cannot_select_an_authorization_agent() {
+        let settings = "format_version = 1\n[settings]\nauthorization_ai = false\n";
+        assert!(parse(settings).unwrap().plugins.is_empty());
+        let agent = crate::authorization::AGENT;
+        assert!(parse(&format!("{settings}[plugins]\n\"{agent}\" = true\n")).is_err());
+    }
+
+    #[test]
     fn export_then_import_restores_settings_and_plugins() {
         let base = scratch("round-trip");
         let live = base.join("aresta/settings.toml");

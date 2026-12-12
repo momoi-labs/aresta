@@ -127,6 +127,9 @@ fn defaults() -> Vec<Entry> {
         ("appearance_auto_dark", Text("19:00".into())),
         ("panels_opacity", Number(70.0)),
         ("panels_align_right", Flag(true)),
+        ("authorization_original", Flag(false)),
+        ("authorization_summary", Flag(false)),
+        ("authorization_ai", Flag(true)),
         ("transitions_enabled", Flag(true)),
         ("transitions_style", Text("crossfade".into())),
         ("wallpaper_keep", Flag(true)),
@@ -293,6 +296,15 @@ pub const PAGES: &[Page] = &[
     Page {
         id: "animations",
         keys: &["transitions_enabled", "transitions_style"],
+        plugin: None,
+    },
+    Page {
+        id: "authorization",
+        keys: &[
+            "authorization_original",
+            "authorization_summary",
+            "authorization_ai",
+        ],
         plugin: None,
     },
     Page {

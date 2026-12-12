@@ -51,6 +51,7 @@ const systemTools = [
   "mkdir",
   "mktemp",
   "mv",
+  "python3",
   "readlink",
   "rm",
   "rmdir",
@@ -107,6 +108,7 @@ function createFixture({
     "package.json",
     "mise.toml",
     "scripts/build-shaders.sh",
+    "scripts/aresta-polkit",
     "hypr/aresta.lua",
     "hypr/windows/.gitignore",
     "hypr/windows/shaders/shadow.glsl",
@@ -228,6 +230,7 @@ exit 0
     join(bin, "hyprctl"),
     `#!/bin/bash
 echo "hyprctl $*" >>"${log}"
+if [[ "$*" == "-j layers" ]]; then echo '{"display":{"levels":{}}}'; fi
 if [[ \${1:-} == plugin && \${2:-} == load ]]; then
   echo ok
 fi
@@ -238,8 +241,21 @@ fi
     join(bin, "omarchy-shell"),
     `#!/bin/bash
 echo "omarchy-shell $*" >>"${log}"
+[[ ! -e $HOME/shell-down ]] || exit 1
+case "$*" in
+  "lock status") echo '{"locked":false,"pending":false,"secure":false,"requested":false,"sessionLocked":false}' ;;
+  "shell ping") echo ok ;;
+  "omarchy.polkit arestaStatus") echo ready ;;
+  "shell listPlugins")
+    jq '([.plugins[]?.id] | index("dev.momoi-labs.aresta.polkit") != null) as $a |
+      [{id:"omarchy.polkit",enabled:($a|not)},{id:"dev.momoi-labs.aresta.polkit",clonedFrom:"omarchy.polkit",enabled:$a}]' "$HOME/.config/omarchy/shell.json" ;;
+esac
 `,
   )
+
+  writeExecutable(join(bin, "omarchy-hyprland-session-locked"), "#!/bin/bash\nexit 1\n")
+  writeExecutable(join(bin, "qs"), "#!/bin/bash\necho 'omarchy polkit agent registered'\n")
+  writeExecutable(join(bin, "omarchy-plugin-validate"), "#!/bin/bash\nexit 0\n")
 
   writeExecutable(
     join(bin, "omarchy-plugin-list"),
@@ -284,6 +300,7 @@ fi
     join(bin, "omarchy-restart-shell"),
     `#!/bin/bash
 echo "omarchy-restart-shell $*" >>"${log}"
+rm -f "$HOME/shell-down"
 `,
   )
 
@@ -446,7 +463,22 @@ test("install.sh rejects unknown options", () => {
   assert.match(result.stderr, /unknown option: --bogus/)
 })
 
-test("fresh full install links all 6 plugins under plugins/ and installs aresta-settings", () => {
+test("install can restart an idle shell before it needs plugin IPC", () => {
+  const fx = createFixture()
+  try {
+    writeFileSync(join(fx.home, "shell-down"), "")
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    const calls = fx.calls()
+    const restart = calls.findIndex(line => line.startsWith("omarchy-restart-shell"))
+    assert.ok(restart >= 0 && restart < calls.indexOf("omarchy-shell shell rescanPlugins"))
+    assert.ok(calls.includes("omarchy-shell omarchy.polkit arestaStatus"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("fresh install links six plugins, activates Aresta authorization and installs Settings", () => {
   const fx = createFixture({ withCargo: true })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
@@ -463,7 +495,10 @@ test("fresh full install links all 6 plugins under plugins/ and installs aresta-
       readFileSync(join(fx.home, ".config/hypr/hyprland.lua"), "utf8"),
       'require("default.hypr.omarchy")\nrequire("hypr.aresta")\nrequire("default.hypr.toggles")\n',
     )
-    assert.equal(JSON.parse(readFileSync(join(fx.home, ".config/omarchy/shell.json"), "utf8")).bar.id, "dev.momoi-labs.aresta")
+    const shell = JSON.parse(readFileSync(join(fx.home, ".config/omarchy/shell.json"), "utf8"))
+    assert.equal(shell.bar.id, "dev.momoi-labs.aresta")
+    assert.ok(shell.plugins.some(p => p.id === "dev.momoi-labs.aresta.polkit"))
+    assert.ok(shell.disabledPlugins.includes("omarchy.polkit"))
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), true)
     assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), true)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), true)
@@ -584,6 +619,12 @@ test("foreign symlink outside repo is refused before mutating anything", () => {
     assert.equal(readFileSync(join(fx.home, ".config/hypr/hyprland.lua"), "utf8"), fx.initialHypr)
     assert.equal(readFileSync(join(fx.home, ".config/omarchy/shell.json"), "utf8"), fx.initialShell)
     assert.equal(existsSync(join(fx.home, ".config/hypr/aresta.lua")), false)
+    const authorization = join(pluginsRoot, "dev.momoi-labs.aresta.polkit")
+    symlinkSync(foreign, authorization)
+    const conflict = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.notEqual(conflict.status, 0)
+    assert.match(conflict.stderr, /unmanaged authorization plugin/)
+    assert.equal(readlinkSync(authorization), foreign)
     assert.equal(existsSync(join(pluginsRoot, "dev.momoi-labs.aresta")), false)
     assert.equal(readlinkSync(foreignLink), foreign)
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)

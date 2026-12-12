@@ -12,6 +12,7 @@ const pluginManifests = [
   "plugins/control-center/manifest.json",
   "plugins/dock/manifest.json",
   "plugins/menu/manifest.json",
+  "plugins/polkit/manifest.json",
   "plugins/switcher/manifest.json",
 ];
 
@@ -49,7 +50,7 @@ function run(cwd, ...args) {
   return spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
 }
 
-test("sync updates Cargo manifests and all 6 plugin manifests and check detects mismatches", (t) => {
+test("sync updates Cargo manifests and all 7 plugin manifests and check detects mismatches", (t) => {
   const cwd = fixture(t);
   assert.notEqual(run(cwd, "check").status, 0);
   assert.equal(run(cwd, "sync").status, 0);
