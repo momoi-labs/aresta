@@ -5,7 +5,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MEDIA="$REPO/docs/media"
 OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 PLUGIN=dev.momoi-labs.aresta
-GIFS=(menu-bar control-center search title-bars animations)
+GIFS=(menu-bar control-center search title-bars quake-console animations authorization)
 PNGS=(themes switcher settings dock)
 WIDTH=1280
 HEIGHT=720
@@ -13,10 +13,11 @@ SCALE=1.25
 GIF_FPS=25
 GIF_LIMIT=$((4 * 1024 * 1024))
 HOST_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
-DEMO_APPS=(org.gnome.Nautilus omacalc omawrite org.gnome.Evince imv mpv libreoffice-calc libreoffice-writer libreoffice-impress)
-FILES=org.gnome.Nautilus
+DEMO_APPS=(omawrite omacalc com.mitchellh.ghostty org.gnome.Papers)
+WRITER=omawrite
 SETTINGS=aresta-settings
 CALCULATOR=omacalc
+TERMINAL=com.mitchellh.ghostty
 
 WORK=""
 RECORDER=""
@@ -41,6 +42,8 @@ EOF
 }
 
 in_session() {
+  [[ -n $NESTED_DISPLAY && -S $WORK/runtime/$NESTED_DISPLAY && -S $WORK/runtime/hypr/$NESTED_SIGNATURE/.socket.sock ]] ||
+    fail "nested session sockets are unavailable"
   timeout 20 "${SANDBOX[@]}" \
     --setenv WAYLAND_DISPLAY "$NESTED_DISPLAY" \
     --setenv HYPRLAND_INSTANCE_SIGNATURE "$NESTED_SIGNATURE" \
@@ -60,14 +63,15 @@ keys() {
 }
 
 write_home() {
-  local mode=$1 cursor=$2 bar=$3 dock=$4
+  local mode=$1 cursor=$2 bar=$3 dock=$4 scale=$5
   local home="$WORK/home" repo="$WORK/repo"
   local plugins="$home/.config/omarchy/plugins" state="$home/.local/state/omarchy"
-  local next next_dark=false invisible=true app dock_plugin=""
+  local invisible=true app dock_plugin=""
 
   mkdir -p "$WORK"/{runtime,apps,repo} "$plugins" "$home/.config/aresta" "$home/.config/hypr" \
-    "$state/current" "$state/toggles/hypr" "$state/workspace-layouts" "$home/.local/state/aresta" \
-    "$home/.cache" "$home/.local/share/icons/hicolor/scalable/apps" "$home"/{Documents,Downloads,Music,Pictures,Videos}
+    "$state/current" "$state/toggles/hypr" "$state/workspace-layouts" "$home/.config/omarchy/hooks/theme-set.d" \
+    "$home/.local/lib/aresta/shaders" "$home/.cache" "$home/.local/share/icons/hicolor/scalable/apps" \
+    "$home"/{Documents,Downloads,Music,Pictures,Videos}
   chmod 700 "$WORK/runtime"
 
   ln -s "$repo/plugins/bar" "$plugins/$PLUGIN"
@@ -75,23 +79,14 @@ write_home() {
   ln -s "$repo/plugins/switcher" "$plugins/$PLUGIN.switcher"
   ln -s "$repo/plugins/animations" "$plugins/$PLUGIN.animations"
   ln -s "$repo/plugins/dock" "$plugins/$PLUGIN.dock"
+  ln -s "$repo/plugins/polkit" "$plugins/$PLUGIN.polkit"
+  ln -s "$repo/plugins/control-center" "$plugins/$PLUGIN.control-center"
   ln -s "$repo/hypr/aresta.lua" "$home/.config/hypr/aresta.lua"
-  if [[ -f $REPO/hypr/windows/aresta-windows.so ]]; then
-    mkdir -p "$home/.local/lib/aresta/shaders"
-    ln -s "$repo/hypr/windows/aresta-windows.so" "$home/.local/lib/aresta/aresta-windows.so"
-    ln -s "$repo/hypr/windows/shaders/shadow.glsl" "$home/.local/lib/aresta/shaders/shadow.glsl"
-  fi
-  cp -r "$REPO/plugins/control-center" "$plugins/$PLUGIN.control-center"
-  cat >"$plugins/$PLUGIN.control-center/data.sh" <<'EOF'
-#!/bin/bash
-cat <<'JSON'
-{"wifi":{"on":true,"ssid":"Home Wi-Fi","signal":82},"bt":{"on":true,"devices":["Keyboard","Headphones"]},"focus":{"on":false},"nightlight":{"on":false},"display":{"percent":70},"sound":{"percent":45,"muted":false,"sink":"Speakers"},"media":{"bus":"org.mpris.MediaPlayer2.demo","player":"Music","status":"Playing","title":"Morning Light","artist":"Sample Artist","art":""}}
-JSON
-EOF
-  printf '#!/bin/bash\nexit 0\n' >"$plugins/$PLUGIN.control-center/act.sh"
-  chmod +x "$plugins/$PLUGIN.control-center/data.sh" "$plugins/$PLUGIN.control-center/act.sh"
-
+  ln -s "$repo/hooks/aresta-wallpaper" "$home/.config/omarchy/hooks/theme-set.d/aresta-wallpaper"
+  ln -s "$repo/hypr/windows/aresta-windows.so" "$home/.local/lib/aresta/aresta-windows.so"
+  ln -s "$repo/hypr/windows/shaders/shadow.glsl" "$home/.local/lib/aresta/shaders/shadow.glsl"
   cp "$REPO/assets/brand/icon.svg" "$home/.local/share/icons/hicolor/scalable/apps/$PLUGIN.svg"
+  printf '# Aresta\n\nA desktop for Omarchy.\n' >"$home/Documents/Welcome.md"
   cp -r "$REPO/themes" "$home/.config/omarchy/themes"
   write_theme aresta-light
 
@@ -131,37 +126,19 @@ EOF
     }
   },
   "disabledPlugins": ["omarchy.dock", "omarchy.polkit", "omarchy.menu"],
-  "dock": { "pinned": ["$FILES", "$CALCULATOR", "omawrite", "$SETTINGS", "mpv"] },
-  "plugins": [{ "id": "$PLUGIN.switcher" }, { "id": "$PLUGIN.animations" }$dock_plugin]
+  "dock": { "pinned": ["$WRITER", "$CALCULATOR", "$SETTINGS", "org.gnome.Papers"] },
+  "plugins": [{ "id": "$PLUGIN.switcher" }, { "id": "$PLUGIN.animations" }, { "id": "$PLUGIN.polkit" }$dock_plugin]
 }
 EOF
 
   cat >"$home/.config/aresta/settings.toml" <<'EOF'
-appearance_auto = true
-appearance_auto_schedule = "custom"
-appearance_auto_light = "07:00"
-appearance_auto_dark = "19:00"
-light_theme = "aresta-light"
-dark_theme = "aresta-dark"
 panels_translucent = true
 panels_align_right = true
 control_center_enabled = true
 EOF
 
-  next=$(date -d 07:00 +%s)
-  if (( $(date +%s) >= next )); then
-    next=$(date -d 19:00 +%s)
-    next_dark=true
-  fi
-  if (( $(date +%s) >= next )); then
-    next=$(date -d "tomorrow 07:00" +%s)
-    next_dark=false
-  fi
-  printf 'next=%s\nnext_dark=%s\nschedule=custom\n' "$next" "$next_dark" \
-    >"$home/.local/state/aresta/auto-status"
-
   [[ $cursor == shown ]] && invisible=false
-  cat >"$WORK/hyprland.lua" <<EOF
+  cat >"$home/.config/hypr/hyprland.lua" <<EOF
 dofile(os.getenv("OMARCHY_PATH") .. "/default/hypr/bootstrap.lua")
 package.loaded["default.hypr.autostart"] = true
 require("default.hypr.omarchy")
@@ -176,17 +153,18 @@ hl.config({
   ecosystem = { no_update_news = true, no_donation_nag = true },
   cursor = { no_hardware_cursors = 1, invisible = $invisible },
 })
-hl.monitor({ output = "", mode = "${WIDTH}x${HEIGHT}@60", position = "0x0", scale = $SCALE })
+hl.monitor({ output = "", mode = "${WIDTH}x${HEIGHT}@60", position = "0x0", scale = $scale })
 EOF
 }
 
 write_theme() {
   local theme=$1 current="$WORK/home/.local/state/omarchy/current"
-  local themes="$WORK/home/.config/omarchy/themes"
+  local themes="$WORK/home/.config/omarchy/themes" background
 
   rm -rf "$current/theme" "$current/background"
   cp -r "$themes/$theme" "$current/theme"
-  ln -s "$(find "$themes/$theme/backgrounds" -type f | sort | head -n1)" "$current/background"
+  background=$(find "$themes/$theme/backgrounds" -type f | sort | head -n1)
+  ln -s "$HOME/${background#"$WORK/home/"}" "$current/background"
   printf '%s\n' "$theme" >"$current/theme.name"
 }
 
@@ -200,11 +178,13 @@ write_sandbox() {
     --tmpfs /run/dbus
     --bind "$WORK/runtime" "$HOST_RUNTIME"
     --bind "$WORK/home" "$HOME"
+    --bind "$WORK" "$WORK"
     --ro-bind "$REPO" "$WORK/repo"
     --ro-bind "$WORK/apps" /usr/share/applications
     --setenv HOME "$HOME"
-    --setenv USER "${USER:-$(id -un)}"
-    --setenv LOGNAME "${LOGNAME:-${USER:-$(id -un)}}"
+    --setenv USER demo
+    --setenv LOGNAME demo
+    --setenv PS1 'demo $ '
     --setenv LANG "${LANG:-C.UTF-8}"
     --setenv XDG_RUNTIME_DIR "$HOST_RUNTIME"
     --setenv XDG_DATA_DIRS /usr/share
@@ -244,20 +224,16 @@ write_sandbox() {
     printf '#!/bin/bash\necho $$ >%q\nexec ' "$WORK/pid"
     printf '%q ' "${SANDBOX[@]}" --setenv WAYLAND_DISPLAY host-wayland --unsetenv HYPRLAND_INSTANCE_SIGNATURE \
       bash -c 'dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile; exec Hyprland -c "$1"' \
-      _ "$WORK/hyprland.lua"
+      _ "$HOME/.config/hypr/hyprland.lua"
     printf '>%q 2>&1\n' "$WORK/hyprland.log"
   } >"$WORK/launch.sh"
   chmod +x "$WORK/launch.sh"
 }
 
 launch() {
-  local rules="{ workspace = 'name:aresta-media silent', float = true, size = { $WIDTH, $HEIGHT }, render_unfocused = true }"
+  local rules="{ workspace = 'name:aresta-media silent', no_initial_focus = true, float = true, size = { $WIDTH, $HEIGHT }, render_unfocused = true }"
 
-  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] &&
-    hyprctl eval "hl.exec_cmd('$WORK/launch.sh', $rules)" >/dev/null 2>&1; then
-    return
-  fi
-  "$WORK/launch.sh" &
+  hyprctl eval "hl.exec_cmd('$WORK/launch.sh', $rules)" >/dev/null
 }
 
 is_descendant() {
@@ -272,27 +248,19 @@ is_descendant() {
   return 1
 }
 
-place_host_window() {
-  local bpid candidate pid addr ws floating w h
+host_window_ready() {
+  local bpid address pid floating w h
 
-  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
   [[ -s $WORK/pid ]] || return 1
   bpid=$(<"$WORK/pid")
-  addr=""
-  while IFS=$'\t' read -r candidate pid ws floating w h; do
-    if [[ -n $candidate ]] && is_descendant "$pid" "$bpid"; then
-      addr=$candidate
-      break
+  while IFS=$'\t' read -r address pid floating w h; do
+    is_descendant "$pid" "$bpid" || continue
+    if [[ $floating == true && $w == "$WIDTH" && $h == "$HEIGHT" ]]; then
+      return 0
     fi
-  done < <(hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.class == "aquamarine") | [.address, (.pid|tostring), .workspace.name, (.floating|tostring), (.size[0]|tostring), (.size[1]|tostring)] | @tsv' 2>/dev/null)
-  [[ -n $addr ]] || return 1
-  hyprctl dispatch "hl.dsp.window.set_prop({ prop = 'render_unfocused', value = '1', window = 'address:$addr' })" >/dev/null 2>&1 || true
-  if [[ $ws == aresta-media && $floating == true && $w == "$WIDTH" && $h == "$HEIGHT" ]]; then
-    return 0
-  fi
-  [[ $ws == aresta-media ]] || hyprctl dispatch "hl.dsp.window.move({ workspace = 'name:aresta-media', follow = false, window = 'address:$addr' })" >/dev/null 2>&1 || true
-  [[ $floating == true ]] || hyprctl dispatch "hl.dsp.window.float({ action = 'on', window = 'address:$addr' })" >/dev/null 2>&1 || true
-  [[ $w == "$WIDTH" && $h == "$HEIGHT" ]] || hyprctl dispatch "hl.dsp.window.resize({ x = $WIDTH, y = $HEIGHT, relative = false, window = 'address:$addr' })" >/dev/null 2>&1 || true
+    hyprctl eval "hl.dispatch(hl.dsp.window.set_prop({ prop = 'render_unfocused', value = '1', window = 'address:$address' })); hl.dispatch(hl.dsp.window.float({ action = 'on', window = 'address:$address' })); hl.dispatch(hl.dsp.window.resize({ x = $WIDTH, y = $HEIGHT, relative = false, window = 'address:$address' }))" >/dev/null
+    break
+  done < <(hyprctl clients -j | jq -r '.[] | select(.class == "aquamarine") | [.address, .pid, .floating, .size[]] | @tsv')
   return 1
 }
 
@@ -302,8 +270,8 @@ wait_for_session() {
   for _ in $(seq 1 120); do
     NESTED_DISPLAY="$(find "$WORK/runtime" -maxdepth 1 -name 'wayland-[0-9]*' ! -name '*.lock' -printf '%f\n' | head -n1)"
     NESTED_SIGNATURE="$(find "$WORK/runtime/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | head -n1 || true)"
-    if place_host_window &&
-      [[ -n $NESTED_DISPLAY && -n $NESTED_SIGNATURE ]] &&
+    if host_window_ready &&
+      [[ -n $NESTED_DISPLAY && -S $WORK/runtime/hypr/$NESTED_SIGNATURE/.socket.sock ]] &&
       in_session hyprctl monitors -j 2>/dev/null | jq -e --argjson w "$WIDTH" --argjson h "$HEIGHT" 'any(.[]; .width == $w and .height == $h)' >/dev/null 2>&1; then
       stable=$((stable + 1))
       (( stable >= 2 )) && break
@@ -317,10 +285,18 @@ wait_for_session() {
     fail "the nested session did not start"
   fi
 
-  in_session hyprctl eval 'hl.exec_cmd("env QT_QPA_PLATFORMTHEME=gtk3 quickshell -n -p " .. os.getenv("OMARCHY_PATH") .. "/shell")' >/dev/null
+  in_session gsettings set org.gnome.desktop.interface color-scheme prefer-light
+  set_icons aresta-light
+  start_shell 2
+}
+
+start_shell() {
+  local settle=$1 icon_theme=${2:-} _
+
+  in_session hyprctl eval "hl.exec_cmd('env QT_QPA_PLATFORMTHEME=gtk3 ${icon_theme:+QS_ICON_THEME=$icon_theme }quickshell -n -p ' .. os.getenv('OMARCHY_PATH') .. '/shell')" >/dev/null
   for _ in $(seq 1 80); do
     if [[ $(in_session omarchy-shell shell ping 2>/dev/null) == ok ]]; then
-      sleep 2
+      sleep "$settle"
       return
     fi
     sleep 0.25
@@ -329,45 +305,33 @@ wait_for_session() {
   fail "omarchy-shell did not start"
 }
 
-start_session() {
-  local mode=${1:-tiled} cursor=${2:-hidden} bar=${3:-$PLUGIN} dock=${4:-off}
+restart_shell() {
+  local _
 
-  WORK="$(mktemp -d /tmp/aresta-media.XXXXXX)"
-  write_home "$mode" "$cursor" "$bar" "$dock"
+  in_session quickshell kill -p "$OMARCHY_PATH/shell" --any-display >/dev/null
+  for _ in $(seq 1 80); do
+    [[ $(in_session omarchy-shell shell ping 2>/dev/null) != ok ]] && break
+    sleep 0.05
+  done
+  start_shell 0.6 "${1:-}"
+}
+
+start_session() {
+  local mode=${1:-tiled} cursor=${2:-hidden} bar=${3:-$PLUGIN} dock=${4:-off} scale=${5:-$SCALE}
+
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/aresta-media.XXXXXX")"
+  write_home "$mode" "$cursor" "$bar" "$dock" "$scale"
   write_sandbox
   launch
   wait_for_session
-  if [[ -f $REPO/hypr/windows/aresta-windows.so ]]; then
-    in_session hyprctl reload >/dev/null
-    sleep 0.4
-  fi
-  in_session gsettings set org.gnome.desktop.interface color-scheme prefer-light
-  in_session gsettings set org.gnome.desktop.interface icon-theme "$(<"$REPO/themes/aresta-light/icons.theme")"
+  in_session hyprctl reload >/dev/null
+  in_session hyprctl plugin list | grep -q aresta-windows || fail "aresta-windows did not load"
   if [[ $cursor == shown ]]; then
     in_session gsettings set org.gnome.desktop.interface cursor-theme Adwaita
     in_session gsettings set org.gnome.desktop.interface cursor-size 48
     in_session hyprctl setcursor Adwaita 48 >/dev/null 2>&1 || true
   fi
   hypr "hl.dsp.cursor.move({ x = 620, y = 540 })"
-}
-
-restart_shell() {
-  local _
-
-  in_session quickshell kill -p "$OMARCHY_PATH/shell" --any-display >/dev/null 2>&1 || true
-  for _ in $(seq 1 80); do
-    [[ $(in_session omarchy-shell shell ping 2>/dev/null) != ok ]] && break
-    sleep 0.05
-  done
-  in_session hyprctl eval 'hl.exec_cmd("env QT_QPA_PLATFORMTHEME=gtk3 quickshell -n -p " .. os.getenv("OMARCHY_PATH") .. "/shell")' >/dev/null
-  for _ in $(seq 1 160); do
-    if [[ $(in_session omarchy-shell shell ping 2>/dev/null) == ok ]]; then
-      sleep 0.3
-      return
-    fi
-    sleep 0.1
-  done
-  fail "omarchy-shell did not restart"
 }
 
 stop_session() {
@@ -405,6 +369,14 @@ stop_session() {
   WORK=""
 }
 
+set_icons() {
+  local icons
+
+  icons=$(<"$REPO/themes/$1/icons.theme")
+  [[ -d /usr/share/icons/$icons ]] || icons=Adwaita
+  in_session gsettings set org.gnome.desktop.interface icon-theme "$icons"
+}
+
 set_theme() {
   local theme=$1 scheme=prefer-light background colors
 
@@ -415,7 +387,7 @@ set_theme() {
   shell background themeTransition "" "$background" "$background" "$colors" "" ||
     shell shell applyTheme "$colors" ""
   in_session gsettings set org.gnome.desktop.interface color-scheme "$scheme"
-  in_session gsettings set org.gnome.desktop.interface icon-theme "$(<"$REPO/themes/$theme/icons.theme")"
+  set_icons "$theme"
   in_session hyprctl reload >/dev/null
 }
 
@@ -433,8 +405,12 @@ open_app() {
   fail "$class did not open"
 }
 
-open_files() {
-  open_app "$FILES" "nautilus --new-window"
+open_writer() {
+  open_app "$WRITER" "env QT_SCALE_FACTOR=0.8 omawrite ~/Documents/Welcome.md"
+}
+
+open_terminal() {
+  open_app "$TERMINAL" "ghostty --gtk-titlebar=false --background=ffffff --foreground=272727 --shell-integration=none --cursor-style-blink=false --resize-overlay=never --window-padding-x=14 --window-padding-y=10 --font-size=15 -e bash --noprofile --norc -i"
 }
 
 open_settings() {
@@ -491,13 +467,14 @@ click() {
 
 record() {
   rm -f "$WORK/stop"
-  "${SANDBOX[@]}" \
-    --setenv WAYLAND_DISPLAY "$NESTED_DISPLAY" \
-    --setenv HYPRLAND_INSTANCE_SIGNATURE "$NESTED_SIGNATURE" \
-    bash -c '
-      while [[ ! -e $1 ]]; do
-        grim -t ppm - || break
-      done' _ "$WORK/stop" |
+  in_session bash -c '
+      while [[ ! -e $1/stop ]]; do
+        if [[ -e $1/pause ]]; then
+          sleep 0.04
+        else
+          grim -t ppm - || break
+        fi
+      done' _ "$WORK" |
     ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -framerate 1000 \
       -f image2pipe -c:v ppm -i - -fps_mode vfr \
       -c:v libx264rgb -preset ultrafast -crf 0 "$WORK/frames.mkv" &
@@ -518,12 +495,13 @@ write_gif() {
   wait "$RECORDER"
   RECORDER=""
   encode_gif "$WIDTH" "$HEIGHT"
-  if (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
+  if [[ $1 != authorization ]] && (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
     encode_gif 1024 576
   fi
-  if (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
+  if [[ $1 != authorization ]] && (( $(stat -c %s "$WORK/out.gif") > GIF_LIMIT )); then
     encode_gif 960 540
   fi
+  (( $(stat -c %s "$WORK/out.gif") <= GIF_LIMIT )) || fail "$1.gif exceeds 4 MiB"
   mv "$WORK/out.gif" "$MEDIA/$1.gif"
 }
 
@@ -547,24 +525,29 @@ write_png() {
 
 target_menu_bar() {
   start_session floating shown omarchy.bar
-  open_files
+  open_writer
   open_settings
-  place "$FILES" 60 80 600 420
+  place "$WRITER" 60 80 600 420
   place "$SETTINGS" 232 68 760 480
   focus "$SETTINGS"
-  click 316 215
+  click 316 205
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
   sleep 0.6
   record
   sleep 0.6
   glide 620 290 935 148 280
+  sleep 0.15
+  touch "$WORK/pause"
   click 935 148
   sleep 0.35
+  jq -e --arg id "$PLUGIN" '.bar.id == $id' "$WORK/home/.config/omarchy/shell.json" >/dev/null ||
+    fail "the Menu Bar toggle did not select Aresta"
   restart_shell
+  rm "$WORK/pause"
   sleep 0.9
   glide 935 148 120 440 280
   sleep 0.12
-  focus "$FILES"
+  focus "$WRITER"
   sleep 0.85
   glide 360 290 760 115 260
   sleep 0.12
@@ -575,8 +558,8 @@ target_menu_bar() {
 
 target_control_center() {
   start_session floating shown
-  open_files
-  place "$FILES" 60 90 600 420
+  open_writer
+  place "$WRITER" 235 70 660 390
   hypr "hl.dsp.cursor.move({ x = 680, y = 260 })"
   sleep 0.6
   record
@@ -617,31 +600,32 @@ target_search() {
   sleep 1.1
   keys -d 45 -k BackSpace -k BackSpace -k BackSpace -k BackSpace
   sleep 0.25
-  keys -d 75 '2^10'
+  keys -d 75 '1+1,22'
   sleep 1.25
   keys -k Escape
-  sleep 0.35
-  keys -k Escape
   sleep 0.55
+  in_session hyprctl layers -j | jq -e '[.. | objects | .namespace?] | index("omarchy-menu") == null' >/dev/null ||
+    fail "Search stayed open after Escape"
   write_gif search
 }
 
 target_title_bars() {
   start_session
   in_session hyprctl eval 'hl.config({ dwindle = { default_split_ratio = 0.5 } })' >/dev/null
-  open_files
+  open_writer
   open_settings
+  click 340 283
   sleep 0.6
   record
   sleep 0.65
   in_session hyprctl eval 'o.workspace_mode({ workspace = "1", mode = "floating" })' >/dev/null
   sleep 0.75
-  place "$FILES" 36 70 500 360
+  place "$WRITER" 36 70 500 360
   place "$SETTINGS" 250 86 760 480
   sleep 0.85
   open_calculator
   sleep 0.7
-  focus "$FILES"
+  focus "$WRITER"
   sleep 0.85
   focus "$SETTINGS"
   sleep 0.85
@@ -650,12 +634,37 @@ target_title_bars() {
   write_gif title-bars
 }
 
+target_quake_console() {
+  start_session
+  open_writer
+  hypr "hl.dsp.window.float({ action = 'on', window = 'class:$WRITER' })"
+  place "$WRITER" 75 103 630 420
+  open_terminal
+  hypr "hl.dsp.window.move({ workspace = 'special:qconsole', follow = false, window = 'class:$TERMINAL' })"
+  echo 'quake_duration = 360' >>"$WORK/home/.config/aresta/settings.toml"
+  sleep 0.6
+  record
+  sleep 0.6
+  hypr "hl.dsp.global('aresta:quake')"
+  sleep 0.8
+  in_session hyprctl monitors -j | jq -e 'any(.[]; .specialWorkspace.name == "special:qconsole")' >/dev/null ||
+    fail "the Quake console did not open"
+  keys -d 45 'echo "Aresta Quake console"'
+  keys -k Return
+  sleep 1.1
+  hypr "hl.dsp.global('aresta:quake')"
+  sleep 0.65
+  in_session hyprctl monitors -j | jq -e 'all(.[]; .specialWorkspace.name != "special:qconsole")' >/dev/null ||
+    fail "the Quake console did not close"
+  write_gif quake-console
+}
+
 target_animations() {
   start_session floating shown
   open_settings
   place "$SETTINGS" 132 58 760 508
   focus "$SETTINGS"
-  click 228 443
+  click 228 477
   hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
   sleep 0.6
   record
@@ -666,19 +675,45 @@ target_animations() {
   glide 806 476 700 525 220
   click 700 525
   sleep 1.15
+  grep -qx 'transitions_style = "wipe"' "$WORK/home/.config/aresta/settings.toml" ||
+    fail "the Omarchy wipe preview was not selected"
   glide 700 525 810 525 200
   click 810 525
   sleep 1.05
+  grep -qx 'transitions_style = "katana"' "$WORK/home/.config/aresta/settings.toml" ||
+    fail "the Katana preview was not selected"
   write_gif animations
+}
+
+target_authorization() {
+  start_session floating shown "$PLUGIN" off 1
+  open_app "$SETTINGS" "env QT_SCALE_FACTOR=0.8 $WORK/repo/app/target/release/aresta-settings"
+  place "$SETTINGS" 190 62 900 639
+  focus "$SETTINGS"
+  click 250 464
+  hypr "hl.dsp.cursor.move({ x = 540, y = 410 })"
+  sleep 0.6
+  record
+  sleep 0.5
+  glide 540 410 220 437 270
+  click 220 437
+  sleep 1.3
+  glide 220 437 1003 680 500
+  click 1003 680
+  sleep 1.4
+  grep -qx 'authorization_summary = true' "$WORK/home/.config/aresta/settings.toml" ||
+    fail "the Authorization toggle did not reveal the explanation"
+  write_gif authorization
 }
 
 target_themes() {
   start_session floating
-  open_files
+  open_writer
   open_settings
-  place "$FILES" 60 80 600 420
+  place "$WRITER" 60 80 600 420
   place "$SETTINGS" 232 68 760 480
   focus "$SETTINGS"
+  click 316 183
   sleep 1
   shot "$WORK/light.ppm"
   set_theme aresta-dark
@@ -694,10 +729,11 @@ target_themes() {
 
 target_switcher() {
   start_session floating
-  open_files
+  open_writer
   open_settings
-  place "$FILES" 36 70 500 360
+  place "$WRITER" 36 70 500 360
   place "$SETTINGS" 250 86 760 480
+  click 334 200
   open_calculator
   sleep 1
   hypr "hl.dsp.global('aresta:next')"
@@ -708,29 +744,31 @@ target_switcher() {
 }
 
 target_settings() {
-  start_session floating
+  start_session floating hidden "$PLUGIN" off 1
   open_settings
-  place "$SETTINGS" 82 68 860 488
+  place "$SETTINGS" 119 62 1040 630
   focus "$SETTINGS"
+  click 225 615
   sleep 1
   shot "$WORK/settings.ppm"
   write_png "$WORK/settings.ppm" settings
 }
 
 target_dock() {
-  local reader=org.gnome.Evince address
+  local address icons
 
   start_session floating hidden "$PLUGIN" on
-  restart_shell
-  sleep 2
-  open_files
+  icons=$(<"$REPO/themes/aresta-light/icons.theme")
+  [[ -d /usr/share/icons/$icons ]] || icons=AdwaitaLegacy
+  restart_shell "$icons"
+  open_writer
   open_calculator
-  open_app "$reader" evince
-  place "$FILES" 60 50 600 400
-  place "$CALCULATOR" 690 50 300 400
-  address="$(in_session hyprctl clients -j | jq -r --arg class "$reader" '.[] | select(.class == $class) | .address')"
+  open_terminal
+  place "$TERMINAL" 110 110 580 345
+  place "$CALCULATOR" 700 71 300 400
+  address="$(in_session hyprctl clients -j | jq -r --arg class "$WRITER" '.[] | select(.class == $class) | .address')"
   in_session omarchy-hyprland-window-minimize "$address"
-  focus "$FILES"
+  focus "$CALCULATOR"
   sleep 2
   shot "$WORK/dock.ppm"
   write_png "$WORK/dock.ppm" dock
@@ -751,7 +789,7 @@ main() {
         usage
         exit 0
         ;;
-      menu-bar | control-center | search | title-bars | animations | themes | switcher | settings | dock)
+      menu-bar | control-center | search | title-bars | quake-console | animations | authorization | themes | switcher | settings | dock)
         targets+=("$argument")
         ;;
       *)
@@ -761,21 +799,16 @@ main() {
   done
   (( ${#targets[@]} )) || targets=("${GIFS[@]}" "${PNGS[@]}")
 
-  for target in bwrap Hyprland hyprctl quickshell dbus-daemon gsettings grim wtype ffmpeg magick jq cargo nautilus omacalc; do
+  for target in bwrap Hyprland hyprctl quickshell dbus-daemon gsettings grim wtype ffmpeg magick jq cargo make g++ ghostty omawrite omacalc; do
     command -v "$target" >/dev/null || fail "$target not found"
   done
   [[ -x $OMARCHY_PATH/bin/omarchy-shell ]] || command -v omarchy-shell >/dev/null || fail "omarchy-shell not found"
   [[ -n ${WAYLAND_DISPLAY:-} ]] || fail "no Wayland session to host the nested Hyprland"
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || fail "no Hyprland instance to host the nested session"
   [[ -d $OMARCHY_PATH/shell ]] || fail "$OMARCHY_PATH/shell not found"
 
   cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
-  "$REPO/scripts/build-shaders.sh"
-  if command -v make >/dev/null && command -v g++ >/dev/null; then
-    if ! make -C "$REPO/hypr/windows" -B >/dev/null; then
-      rm -f "$REPO/hypr/windows/aresta-windows.so"
-      echo "update-readme-media.sh: aresta-windows did not build; continuing without it" >&2
-    fi
-  fi
+  make -C "$REPO/hypr/windows" -B
   mkdir -p "$MEDIA"
 
   trap stop_session EXIT
