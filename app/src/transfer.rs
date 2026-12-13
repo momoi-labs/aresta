@@ -17,7 +17,7 @@ pub const PLUGINS: [&str; 6] = [
     "dev.momoi-labs.aresta.animations",
 ];
 
-const BAR_PLUGIN: &str = "dev.momoi-labs.aresta";
+pub const BAR_PLUGIN: &str = "dev.momoi-labs.aresta";
 const BAR_FALLBACK: &str = "omarchy.bar";
 
 const CHOICES: &[(&str, &[&str])] = &[
@@ -28,6 +28,7 @@ const CHOICES: &[(&str, &[&str])] = &[
     ("bar_desktops_style", &["numbers", "dots"]),
     ("search_selection", &["gray", "accent"]),
     ("appearance_auto_schedule", &["solar", "custom"]),
+    ("quake_position", &["left", "center", "right", "free"]),
     ("transitions_style", &["crossfade", "wipe", "katana"]),
 ];
 
@@ -49,6 +50,11 @@ const RANGES: &[(&str, f64, f64)] = &[
     ("search_size", 80.0, 150.0),
     ("dock_size", 32.0, 80.0),
     ("panels_opacity", 30.0, 100.0),
+    ("quake_center", 0.0, 100.0),
+    ("quake_width", 34.0, 96.0),
+    ("quake_height", 26.0, 94.0),
+    ("quake_radius", 0.0, 36.0),
+    ("quake_duration", 160.0, 600.0),
 ];
 
 pub struct Backup {
@@ -116,6 +122,7 @@ fn check_setting(key: &str, value: &Value) -> Result<(), String> {
     }
     if let (Some((_, min, max)), Value::Number(number)) =
         (RANGES.iter().find(|(name, _, _)| *name == key), value)
+        && !(key == "quake_width" && *number == 0.0)
         && !(*min..=*max).contains(number)
     {
         return Err(format!(
@@ -439,7 +446,8 @@ mod tests {
         let file = base.join("out/aresta-settings.toml");
         let mut plugins = all_on();
         plugins[1].1 = false;
-        let source = customized(&base);
+        let mut source = customized(&base);
+        source.set("quake_width", Value::Number(0.0));
         export(&file, &source, &plugins).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("format_version = 1\n\n[settings]\n"));
@@ -472,7 +480,7 @@ mod tests {
         let raw = base.join("settings.toml");
         fs::write(
             &raw,
-            "# copied\ndock_size = 64\ntransitions_style = \"katana\"\n",
+            "# copied\ndock_size = 64\ntransitions_style = \"katana\"\nquake_width = 0\n",
         )
         .unwrap();
         fs::create_dir_all(live.parent().unwrap()).unwrap();
@@ -482,6 +490,7 @@ mod tests {
         import(&backup, &live, &base.join("backups"), &all_on(), "s").unwrap();
         let now = Settings::at(live.clone());
         assert_eq!(now.get("dock_size"), Some(&Value::Number(64.0)));
+        assert_eq!(now.get("quake_width"), Some(&Value::Number(0.0)));
         assert_eq!(
             now.get("transitions_style"),
             Some(&Value::Text("katana".into()))
@@ -533,6 +542,8 @@ mod tests {
                 "not a valid shortcut",
             ),
             ("shortcut_cycle = \"SUPER + Q\"\n", 1, "already uses"),
+            ("quake_position = \"off\"\n", 1, "must be one of"),
+            ("quake_width = 10\n", 1, "between 34 and 96"),
             ("appearance_auto_light = \"7am\"\n", 1, "a time like 07:00"),
             (
                 "format_version = 1\n[plugins]\n\"acme.weather\" = true\n",

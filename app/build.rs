@@ -26,6 +26,14 @@ fn main() {
         let asset = std::fs::canonicalize(path).expect("missing authorization preview asset");
         writeln!(qrc, "    <file alias=\"{name}\">{}</file>", escape(&asset)).unwrap();
     }
+    println!("cargo::rerun-if-changed=../plugins/bar/Quake.js");
+    let quake = std::fs::canonicalize("../plugins/bar/Quake.js").expect("missing Quake.js");
+    writeln!(
+        qrc,
+        "    <file alias=\"Quake.js\">{}</file>",
+        escape(&quake)
+    )
+    .unwrap();
     let mut shaders: Vec<PathBuf> = std::fs::read_dir("../plugins/animations/shaders")
         .expect("could not read plugins/animations/shaders")
         .map(|entry| entry.unwrap().path())
@@ -69,6 +77,7 @@ fn main() {
         "qml/AppearancePreview.qml",
         "qml/AnimationPreview.qml",
         "qml/AuthorizationPreview.qml",
+        "qml/QuakePreview.qml",
         "qml/WindowFrame.qml",
         "qml/DoctorPage.qml",
     ]))
