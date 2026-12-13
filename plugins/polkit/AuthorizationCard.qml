@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic as Controls
+import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
 import "Authorization.js" as Model
@@ -10,14 +11,12 @@ AuthorizationFrame {
   required property var strings
   property bool picking: false
   property bool revealed: false
-  property bool details: false
   property bool original: false
-  readonly property string payload: previewing && canAsk ? Model.payload(panel.request.question, strings.language) : ""
   property string explanation: ""
   property var answer: null
-  readonly property bool previewing: explanation === "ask"
-  readonly property bool eligible: !!panel.request.question && !panel.submitted
-  readonly property bool canAsk: eligible && panel.preferences.ai
+  readonly property bool hasSummary: !!panel.request.help
+  readonly property bool eligible: !!panel.request.question && !panel.submitted && panel.preferences.ai
+  readonly property bool canExplain: eligible
   readonly property string response: input.text
   readonly property color ink: foreground
   readonly property color fieldColor: Util.alpha(ink, 0.065)
@@ -42,7 +41,6 @@ AuthorizationFrame {
 
   function setExplanation(next = "") {
     loader.source = ""
-    details = false
     answer = null
     explanation = next
   }
@@ -64,35 +62,35 @@ AuthorizationFrame {
 
   function applyPreferences() {
     original = !!panel.request.command && !panel.hiddenRequest && panel.preferences.original
-    if (eligible && panel.preferences.summary) setExplanation("summary")
+    if (eligible && panel.preferences.summary) runExplanation()
   }
 
   function explain() {
-    if (!eligible) return
+    if (!canExplain) return
     picking = false
-    setExplanation(explanation ? "" : "summary")
+    if (explanation) setExplanation("")
+    else runExplanation()
     refocus()
   }
 
-  function review() {
-    if (!canAsk) return
-    setExplanation("ask")
-    refocus()
-  }
-
-  function send() {
-    if (!canAsk || !previewing) return
-    var request = payload
-    details = false
-    explanation = "loading"
-    loader.setSource(Qt.resolvedUrl("Explanation.qml"), { payload: request })
-    refocus()
+  function runExplanation() {
+    if (!canExplain || !panel.request.command) return
+    var commandText = panel.request.command.text
+    var targetUser = panel.request.command.target
+    var language = strings.language
+    setExplanation("loading")
+    loader.setSource(Qt.resolvedUrl("Explanation.qml"), {
+      language: language,
+      targetUser: targetUser,
+      commandText: commandText
+    })
   }
 
   Loader { id: loader }
   Connections {
     target: loader.item
     function onResult(text) {
+      if (card.explanation !== "loading") return
       card.answer = text
       card.explanation = text ? "ready" : "offline"
       loader.source = ""
@@ -105,7 +103,7 @@ AuthorizationFrame {
         picking = false
         refocus()
       } else panel.cancel()
-    } else if (event.key === Qt.Key_E && event.modifiers === Qt.ControlModifier && eligible) {
+    } else if (event.key === Qt.Key_E && event.modifiers === Qt.ControlModifier && canExplain) {
       if (!event.isAutoRepeat) explain()
     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       if (!event.isAutoRepeat) panel.submit()
@@ -211,9 +209,24 @@ AuthorizationFrame {
         }
       }
       Label {
-        text: panel.heading
+        text: card.original && panel.request.command ? strings.t("authorizeCommand") : panel.heading
         font.pixelSize: card.size + Style.space(3)
         font.weight: Font.DemiBold
+      }
+      TextEdit {
+        id: literal
+        visible: !panel.hiddenRequest && !panel.request.command
+        width: parent.width
+        text: visible ? panel.message : ""
+        readOnly: true
+        textFormat: TextEdit.PlainText
+        font.family: card.family
+        font.pixelSize: card.size
+        color: card.ink
+        wrapMode: TextEdit.Wrap
+        horizontalAlignment: TextEdit.AlignHCenter
+        activeFocusOnPress: false
+        selectByMouse: true
       }
       Rectangle {
         id: commandBox
@@ -258,7 +271,8 @@ AuthorizationFrame {
             }
             Action {
               id: info
-              width: Math.max(Style.space(20), card.size + Style.space(5))
+              width: Math.max(Style.space(22), card.size + Style.space(9))
+              height: width
               link: true
               anchors.verticalCenter: parent.verticalCenter
               Accessible.name: strings.t(card.original ? "hideOriginal" : "original")
@@ -269,6 +283,12 @@ AuthorizationFrame {
                 font.pixelSize: card.size + Style.space(3)
                 verticalAlignment: Text.AlignVCenter
                 color: card.linkColor
+              }
+              background: Rectangle {
+                radius: height / 2
+                color: card.original ? Util.alpha(card.linkColor, 0.16) : Util.alpha(card.ink, info.down ? 0.2 : info.hovered ? 0.15 : 0)
+                border.color: info.visualFocus ? card.linkColor : "transparent"
+                border.width: Style.space(2)
               }
               onClicked: {
                 card.original = !card.original
@@ -285,43 +305,74 @@ AuthorizationFrame {
           Label {
             visible: !!text
             horizontalAlignment: Text.AlignLeft
-            text: card.explanation === "ready" ? strings.t("answer").arg("qwen3:4b") : ""
+            text: card.explanation === "ready" ? strings.t("answer") : ""
             color: Util.alpha(card.ink, 0.78)
             font.pixelSize: card.size - 1
           }
           Section {
-            visible: !!card.explanation
-            title: card.previewing ? strings.t("preview").arg("qwen3:4b") : strings.t("effect")
-            value: {
-              if (card.previewing) return panel.request.question || ""
-              if (card.answer) return card.answer.effect
-              return panel.request.help ? strings.t(panel.request.help) : ""
-            }
+            visible: card.explanation === "ready" || (card.explanation === "offline" && card.hasSummary)
+            title: strings.t("effect")
+            value: card.answer ? card.answer.effect : panel.request.help ? strings.t(panel.request.help) : ""
           }
           Section {
-            visible: !!card.explanation && !card.previewing
+            visible: card.explanation === "ready" || (card.explanation === "offline" && card.hasSummary)
             title: strings.t("impact")
             value: card.answer ? card.answer.impact : panel.request.help ? strings.t(panel.request.help + "Impact") : ""
           }
-          Label {
-            visible: card.previewing || card.explanation === "offline" || card.explanation === "loading"
-            horizontalAlignment: Text.AlignLeft
-            text: visible ? strings.t(card.previewing ? "privacy" : card.explanation) : ""
-            font.pixelSize: card.size - 1
-            color: Util.alpha(card.ink, 0.78)
-          }
-          Action {
-            visible: card.previewing
-            link: true
-            text: strings.t(card.details ? "less" : "payload")
-            onClicked: card.details = !card.details
-          }
-          Label {
-            visible: card.details && card.previewing
-            horizontalAlignment: Text.AlignLeft
-            text: visible && card.payload ? JSON.stringify(JSON.parse(card.payload), null, 2) : ""
-            font.family: Style.fontFamily
-            font.pixelSize: card.size - 2
+          Row {
+            visible: card.explanation === "offline" || card.explanation === "loading"
+            width: parent.width
+            spacing: Style.space(7)
+            Shape {
+              id: spinner
+              visible: card.explanation === "loading"
+              width: Style.space(13)
+              height: width
+              anchors.verticalCenter: parent.verticalCenter
+              preferredRendererType: Shape.CurveRenderer
+              ShapePath {
+                strokeColor: Util.alpha(card.ink, 0.18)
+                strokeWidth: 1.8
+                fillColor: "transparent"
+                PathAngleArc {
+                  centerX: spinner.width / 2
+                  centerY: spinner.height / 2
+                  radiusX: spinner.width / 2 - 1.5
+                  radiusY: spinner.height / 2 - 1.5
+                  startAngle: 0
+                  sweepAngle: 360
+                }
+              }
+              ShapePath {
+                strokeColor: card.linkColor
+                strokeWidth: 1.8
+                capStyle: ShapePath.RoundCap
+                fillColor: "transparent"
+                PathAngleArc {
+                  centerX: spinner.width / 2
+                  centerY: spinner.height / 2
+                  radiusX: spinner.width / 2 - 1.5
+                  radiusY: spinner.height / 2 - 1.5
+                  startAngle: -90
+                  sweepAngle: 240
+                }
+              }
+              RotationAnimator on rotation {
+                from: 0
+                to: 360
+                duration: 850
+                loops: Animation.Infinite
+                running: spinner.visible
+              }
+            }
+            Label {
+              width: parent.width - (spinner.visible ? spinner.width + parent.spacing : 0)
+              anchors.verticalCenter: parent.verticalCenter
+              horizontalAlignment: Text.AlignLeft
+              text: parent.visible ? strings.t(card.explanation) : ""
+              font.pixelSize: card.size - 1
+              color: Util.alpha(card.ink, 0.78)
+            }
           }
           Row {
             visible: !!card.explanation
@@ -329,37 +380,25 @@ AuthorizationFrame {
             Action {
               width: more.visible ? parent.width / 2 : parent.width
               link: true
-              text: strings.t(card.previewing || card.answer ? "back" : "hide")
+              text: strings.t("hide")
               onClicked: {
-                card.setExplanation(card.previewing || card.answer ? "summary" : "")
+                card.setExplanation("")
                 card.refocus()
               }
             }
             Action {
               id: more
               width: parent.width / 2
-              visible: card.canAsk && card.explanation !== "loading" && !card.answer
+              visible: card.explanation === "offline" && card.canExplain
               link: true
-              text: strings.t(card.previewing ? "send" : card.explanation === "offline" ? "again" : "ask")
-              onClicked: card.previewing ? card.send() : card.review()
+              text: strings.t("again")
+              onClicked: {
+                card.runExplanation()
+                card.refocus()
+              }
             }
           }
         }
-      }
-      TextEdit {
-        id: literal
-        visible: !panel.hiddenRequest && (!panel.request.command || card.original)
-        width: parent.width
-        text: visible ? panel.message : ""
-        readOnly: true
-        textFormat: TextEdit.PlainText
-        font.family: card.family
-        font.pixelSize: card.size
-        color: card.ink
-        wrapMode: TextEdit.Wrap
-        horizontalAlignment: TextEdit.AlignHCenter
-        activeFocusOnPress: false
-        selectByMouse: true
       }
       Action {
         visible: !!panel.request.sensitive
@@ -379,13 +418,13 @@ AuthorizationFrame {
         color: Util.alpha(card.ink, 0.8)
       }
       Label {
-        visible: panel.request.icon === "terminal" && !panel.request.question
+        visible: panel.preferences.ai && panel.request.icon === "terminal" && !panel.request.question
         text: strings.t("disabled")
         font.pixelSize: card.size - 2
         color: Util.alpha(card.ink, 0.78)
       }
       Action {
-        visible: !!panel.request.question && !card.explanation
+        visible: card.canExplain && !card.explanation
         enabled: card.eligible
         link: true
         text: strings.t("explain") + "   Ctrl+E"
@@ -421,8 +460,8 @@ AuthorizationFrame {
         contentItem: Item {
           implicitHeight: username.implicitHeight
           Rectangle {
-            x: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
+            id: avatarBadge
+            anchors { left: parent.left; leftMargin: Style.space(8); verticalCenter: parent.verticalCenter }
             width: card.size + Style.space(3)
             height: width
             radius: width / 2
@@ -437,13 +476,18 @@ AuthorizationFrame {
           }
           Label {
             id: username
-            x: Style.space(17) + card.size
-            width: parent.width - x - Style.space(22)
+            anchors {
+              left: avatarBadge.right
+              leftMargin: Style.space(6)
+              right: pickerChevron.left
+              rightMargin: Style.space(4)
+              verticalCenter: parent.verticalCenter
+            }
             text: panel.account
             horizontalAlignment: Text.AlignLeft
-            anchors.verticalCenter: parent.verticalCenter
           }
           Label {
+            id: pickerChevron
             visible: panel.canSwitch
             text: card.picking ? "▴" : "▾"
             width: Style.space(22)
@@ -496,7 +540,7 @@ AuthorizationFrame {
           id: input
           anchors { fill: parent; leftMargin: Style.space(8); rightMargin: Style.space(8) }
           verticalAlignment: TextInput.AlignVCenter
-          enabled: field.visible && panel.pending && !panel.submitted && !card.previewing
+          enabled: field.visible && panel.pending && !panel.submitted
           visible: !panel.submitted
           Accessible.name: panel.placeholder
           echoMode: panel.echo ? TextInput.Normal : TextInput.Password
@@ -510,7 +554,7 @@ AuthorizationFrame {
           clip: true
           onTextEdited: scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
           Keys.onPressed: event => {
-            if (event.key === Qt.Key_E && event.modifiers === Qt.ControlModifier) {
+            if (event.key === Qt.Key_E && event.modifiers === Qt.ControlModifier && card.canExplain) {
               event.accepted = true
               if (!event.isAutoRepeat) card.explain()
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -537,7 +581,7 @@ AuthorizationFrame {
       width: (footer.width - footer.spacing) / 2
       text: panel.primaryText
       primary: true
-      opacity: panel.submitted || card.previewing ? 0.55 : 1
+      opacity: panel.submitted ? 0.55 : 1
       enabled: input.enabled && input.text.length > 0
       onClicked: panel.submit()
     }

@@ -48,7 +48,7 @@ Item {
     target: "omarchy.polkit"
 
     function expect(program: string, label: string): string {
-      if (!program || program.length > 4096 || !label || label.length > 500 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(label)) return "invalid"
+      if (!program || program.length > 4096 || !label || label.length > 500 || /[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(label)) return "invalid"
       service.expected = { program: program, label: label, until: Date.now() + 60000 }
       expiry.restart()
       return "ok"

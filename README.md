@@ -20,7 +20,7 @@ inspired by macOS.
 | [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces, rounded corners everywhere |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
 | [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
-| [Authorization](#authorization) | A system prompt with the account, command and optional local explanations |
+| [Authorization](#authorization) | A system prompt with the account, command and optional AI explanations |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
 | [Aresta Settings](#aresta-settings) | Optional app that turns each part on or off |
 
@@ -186,7 +186,8 @@ compiled Qt 6 shaders for Omarchy wipe and Katana.
 Aresta turns on its Polkit dialog at install time, including installs without
 Settings. Open **Aresta Settings > Authorization** and turn off **Use Aresta
 for authorization** to use the Omarchy dialog. Turn it back on to use Aresta.
-Finish any open requests first. Each switch restarts the Omarchy shell.
+Finish any open requests first. Switching swaps the Polkit agent live without
+restarting the Omarchy shell, falling back to a shell restart only if needed.
 Updates keep your choice. Imports and Restore Defaults leave the agent alone.
 
 Check the account and command before you enter a password. The dialog follows
@@ -197,17 +198,16 @@ value on submission. A fixed mask stays visible during verification.
 
 The three command options apply to the next request.
 
-- **Show the original system message** keeps the message below the command.
-  You can also open it with the info button. If Aresta cannot identify the
-  command, it shows the message directly.
-- **Open the summary automatically** shows what a supported command does and
-  what it changes. Ctrl+E toggles this offline summary.
-- **Offer local AI explanations** adds **Ask local AI** to the summary.
-  Turning it off keeps the offline summary. When on, review the preset
-  question and choose **Send** to ask local Ollama. Aresta sends a fixed
-  question, instructions and model settings, then asks Ollama to unload
-  qwen3:4b after the reply. Only six exact public commands have summaries
-  and questions. Private, shortened and drive requests have neither.
+- **Show the original system message** switches the heading to Omarchy's
+  wording (`Authorize running command`) while keeping the formatted command
+  box. You can also toggle it with the info button.
+- **Offer AI explanations** enables **Explain command** (`Ctrl+E`) in the
+  dialog, querying Omarchy's configured default agent (`omarchy-default-agent`)
+  in the background while keeping password entry ready. Turning it off hides
+  explanations completely. Private, shortened and drive requests are never sent
+  to AI.
+- **Explain commands automatically** (off by default, available when **Offer AI
+  explanations** is on) starts the AI explanation as soon as the dialog opens.
 
 Try the dialog with `pkexec /usr/bin/echo oi`. Without Settings, run
 `./scripts/aresta-polkit disable` or `./scripts/aresta-polkit enable`.
@@ -257,7 +257,7 @@ the app launcher.
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
-| Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, open summaries automatically and offer local AI explanations. |
+| Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
 | Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins except Authorization to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
 

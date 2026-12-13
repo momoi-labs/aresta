@@ -104,7 +104,7 @@ PanelWindow {
   Toggle { id: noAnimations; name: "no-animations" }
 
   function queueDrive(device, label) {
-    label = label.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ")
+    label = label.replace(/[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
     if ((drive && device === drive.device) || queue.some(d => d.device === device)) return "ok"
     if (queue.length >= 16) return "busy"
     queue = queue.concat([{ device: device, label: label }])
@@ -136,6 +136,7 @@ PanelWindow {
       queue = [drive].concat(queue)
     }
     clear()
+    settingsFile.reload()
     flow = agent.flow
     if (!flow) { Qt.callLater(root.advance); return }
     card.applyPreferences()
@@ -159,14 +160,19 @@ PanelWindow {
   function selectIdentity(index) {
     if (!canSwitch || index < 0 || index >= identities.length || flow !== agent.flow) return
     var choice = identities[index]
+    if (choice === identity) {
+      card.picking = false
+      Qt.callLater(card.refocus)
+      return
+    }
     card.reset()
     failed = false
-    if (choice !== identity) flow.selectedIdentity = choice
+    flow.selectedIdentity = choice
     Qt.callLater(card.refocus)
   }
 
   function submit() {
-    if (hiddenRequest || !pending || submitted || !card.response.length || card.previewing || card.picking) return
+    if (hiddenRequest || !pending || submitted || !card.response.length || card.picking) return
     submitted = true
     failed = false
     if (drive) {
@@ -194,15 +200,16 @@ PanelWindow {
     function onAuthenticationSucceeded() { root.finish() }
     function onAuthenticationRequestCancelled() { root.finish() }
     function onAuthenticationFailed() {
-      card.reset()
+      card.clearResponse()
+      card.picking = false
       root.submitted = false
       root.failed = true
       Qt.callLater(card.refocus)
     }
     function onIsResponseRequiredChanged() {
       if (root.flow && root.flow.isResponseRequired) root.submitted = false
-      card.reset()
-      if (root.pending) card.applyPreferences()
+      card.clearResponse()
+      card.picking = false
       Qt.callLater(card.refocus)
     }
     function onSelectedIdentityChanged() {
@@ -260,7 +267,10 @@ PanelWindow {
         process.command = ["/usr/bin/udisksctl", "unlock", "--no-user-interaction", "--block-device", root.drive.device, "--key-file", "/dev/stdin"]
         process.running = true
       }
-      Component.onDestruction: secret = ""
+      Component.onDestruction: {
+        secret = ""
+        process.running = false
+      }
       Timer {
         interval: 30000
         running: true

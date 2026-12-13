@@ -19,7 +19,7 @@ Item {
   readonly property bool auto: revision >= 0 && setting.type === "appearance" && backend.flag("appearance_auto")
   readonly property string hint: {
     if (setting.type === "authorization") {
-      if (backend.authorizationBusy) return qsTr("Waiting for the Omarchy shell...")
+      if (backend.authorizationBusy) return qsTr("Switching authorization dialog...")
       switch (backend.authorizationState) {
       case "retry": return qsTr("The last switch was interrupted. Retry when the session is unlocked.")
       case "external": return qsTr("Another installation manages this agent.")

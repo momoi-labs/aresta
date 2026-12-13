@@ -161,6 +161,10 @@ pub mod qobject {
         fn has_battery(&self) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "userName"]
+        fn user_name(&self) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "refreshAuthorization"]
         fn refresh_authorization(self: Pin<&mut Self>);
 
@@ -310,6 +314,7 @@ pub struct BackendRust {
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
     check_requests: Arc<AtomicU64>,
+    authorization_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
@@ -352,6 +357,7 @@ impl Default for BackendRust {
             modes: Vec::new(),
             theme_requests: Arc::default(),
             check_requests: Arc::default(),
+            authorization_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
@@ -1058,6 +1064,15 @@ impl qobject::Backend {
         })
     }
 
+    pub fn user_name(&self) -> QString {
+        let name = std::env::var("USER")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "user".to_string());
+        QString::from(&name)
+    }
+
     pub fn refresh_authorization(self: Pin<&mut Self>) {
         self.authorization_action(None);
     }
@@ -1070,7 +1085,11 @@ impl qobject::Backend {
         if *self.authorization_busy() {
             return;
         }
-        self.as_mut().set_authorization_busy(true);
+        let switching = change.is_some();
+        if switching {
+            self.as_mut().set_authorization_busy(true);
+        }
+        let newest = theme::newest(&self.authorization_requests);
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             let home = theme::home();
@@ -1082,11 +1101,14 @@ impl qobject::Backend {
             };
             let status = authorization::state(&home, &plugin_list().unwrap_or_default()).0;
             let _ = thread.queue(move |mut backend| {
+                if !newest() || (!switching && *backend.authorization_busy()) {
+                    return;
+                }
                 backend
                     .as_mut()
                     .set_authorization_state(QString::from(status));
-                backend.as_mut().set_authorization_busy(false);
-                if change.is_some() {
+                if switching {
+                    backend.as_mut().set_authorization_busy(false);
                     backend.report(result);
                 }
             });

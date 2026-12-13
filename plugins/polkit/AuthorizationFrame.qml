@@ -24,7 +24,7 @@ Item {
     }
     return foreground
   }
-  readonly property color accentText: light(accent) > 0.18 ? "#111113" : "white"
+  readonly property color accentText: light(accent) > 0.3 ? "#111113" : "white"
 
   function light(c) {
     function channel(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }

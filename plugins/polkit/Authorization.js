@@ -29,7 +29,7 @@ function literal(text) {
 }
 
 function privateText(s) {
-  return /(?:password|passwd|passphrase|token|secret|credential|api[-_]?key|private[-_]?key|authorization|bearer)\s*(?:[=:]|\s+)\S|(?:https?|ssh):\/\/[^/\s]+@|(?:^|\s)-[pP]\S+|(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]{8}/i.test(s)
+  return /(?:password|passwd|passphrase|token|secret|credential|api[-_]?key|private[-_]?key|authorization|bearer)\s*(?:[=:]|\s+)\S|(?:https?|ssh):\/\/[^/\s]+@|[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|(?:^|\s)-[pP]\S+|(?:sk-|ghp_|gho_|ghs_|github_pat_|glpat-|xox[bpas]-)[a-zA-Z0-9_-]{8}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN\s/i.test(s)
 }
 
 function describe(id, message, icon, language) {
@@ -43,10 +43,16 @@ function describe(id, message, icon, language) {
     result.command = command(message)
     if (result.command) {
       result.action = "run"
-      var entry = explanations[result.command.text]
-      if (entry && !result.sensitive) {
-        result.help = entry[0]
-        result.question = entry[language === "pt-BR" ? 2 : 1]
+      if (!result.sensitive) {
+        var entry = explanations[result.command.text]
+        if (entry) {
+          result.help = entry[0]
+          result.question = entry[language === "pt-BR" ? 2 : 1]
+        } else {
+          result.question = language === "pt-BR"
+            ? "O que " + result.command.text + " faz?"
+            : "What does " + result.command.text + " do?"
+        }
       }
     }
   } else if (Object.hasOwnProperty.call(vault, id)) {
@@ -123,28 +129,28 @@ function windowSettings(raw, sharp, rounded, noGaps, noAnimations) {
   return values
 }
 
-function payload(question, language) {
-  return JSON.stringify({
-    model: "qwen3:4b", prompt: question,
-    system: "Answer in " + (language === "pt-BR" ? "Brazilian Portuguese" : "English") +
-      ". Write one short plain sentence per field. Explain the program and its arguments in effect. Describe changes and required privileges in impact. No Markdown or advice about authorization.",
-    format: {
-      type: "object",
-      properties: { effect: { type: "string" }, impact: { type: "string" } },
-      required: ["effect", "impact"]
-    },
-    stream: false, think: false, keep_alive: 0, options: { num_predict: 130, temperature: 0 }
-  })
+function prompt(commandText, targetUser, language) {
+  return "Target user: " + (targetUser || "root") + "\n" +
+    "Command: " + commandText + "\n" +
+    "Language: " + (language === "pt-BR" ? "Brazilian Portuguese" : "English") + "\n" +
+    "Output: JSON {\"effect\", \"impact\"}"
 }
 
 function answer(raw) {
   try {
-    var reply = JSON.parse(raw)
-    if (reply.done !== true || reply.done_reason === "length") return null
-    var fields = JSON.parse(reply.response)
-    function sentence(text) {
-      if (typeof text !== "string" || text.length > 240) return ""
-      return literal(text.replace(/\s+/g, " ").trim())
+    var text = String(raw || "").trim()
+    if (!text || text.length > 32768) return null
+    var start = text.indexOf("{")
+    var end = text.lastIndexOf("}")
+    if (start < 0 || end <= start) return null
+    var fields = JSON.parse(text.slice(start, end + 1))
+    if (fields && typeof fields === "object" && !Array.isArray(fields) && typeof fields.response === "string" && fields.done !== false && fields.done_reason !== "length") {
+      fields = JSON.parse(fields.response)
+    }
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) return null
+    function sentence(value) {
+      if (typeof value !== "string" || value.length > 240) return ""
+      return literal(value.replace(/\s+/g, " ").trim())
     }
     var effect = sentence(fields.effect)
     var impact = sentence(fields.impact)
@@ -153,4 +159,4 @@ function answer(raw) {
   return null
 }
 
-if (typeof module !== "undefined") module.exports = { command, describe, literal, matches, identityName, driveAllowed, fingerprintConfigured, privateText, preferences, windowSettings, payload, answer }
+if (typeof module !== "undefined") module.exports = { command, describe, literal, matches, identityName, driveAllowed, fingerprintConfigured, privateText, preferences, windowSettings, prompt, answer }

@@ -13,6 +13,7 @@ import time
 
 STOCK = "omarchy.polkit"
 PLUGIN = "dev.momoi-labs.aresta.polkit"
+UNLOADED = "__unloaded__"
 CONFIG = Path.home() / ".config/omarchy/shell.json"
 LINK = CONFIG.parent / "plugins" / PLUGIN
 STATE = Path.home() / ".local/state/aresta/polkit"
@@ -25,11 +26,15 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def run(*args):
+def raw_run(*args):
     result = subprocess.run(args, capture_output=True, text=True,
                             timeout=100 if args[0] == "omarchy-restart-shell" else 8)
     require(result.returncode == 0, "Command failed: " + " ".join(args))
-    return result.stdout.strip()
+    return result.stdout
+
+
+def run(*args):
+    return raw_run(*args).strip()
 
 
 def shell(target, method):
@@ -81,19 +86,94 @@ def provider():
     return active[0]
 
 
-def registered(expected):
+def shell_path():
+    return (os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") + "/shell"
+
+
+def log_lines():
+    return raw_run("qs", "log", "--no-color", "--log-times", "-n", "-p", shell_path(), "-t", "500").splitlines()
+
+
+def new_log_lines(lines, after):
+    if after is None:
+        return lines
+    if not after:
+        return lines
+    window = after[-min(3, len(after)):]
+    size = len(window)
+    for index in range(len(lines) - size, -1, -1):
+        if lines[index:index + size] == window:
+            return lines[index + size:]
+    return []
+
+
+def has_polkit_ipc():
+    interfaces = run("qs", "ipc", "-p", shell_path(), "show")
+    return "target omarchy.polkit" in interfaces.splitlines()
+
+
+def registered(expected, after=None):
     if expected == PLUGIN:
         return shell(STOCK, "arestaStatus") in ("ready", "busy", "prompt")
-    path = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
-    log = run("qs", "log", "--no-color", "-n", "-p", path + "/shell", "-t", "500")
-    for line in reversed(log.splitlines()):
+    lines = new_log_lines(log_lines(), after)
+    for line in reversed(lines):
         if "omarchy polkit agent registered" in line:
             return True
         if "polkit agent is not registered" in line or "polkit: failed to register" in line:
             return False
     if expected != STOCK:
-        interfaces = run("qs", "ipc", "-p", path + "/shell", "show")
-        return "target omarchy.polkit" in interfaces.splitlines()
+        return has_polkit_ipc()
+    return False
+
+
+def hotswap(backup, prior, target):
+    if prior == target:
+        try:
+            return provider() == target and registered(target)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            return False
+    if not any(p["id"] == target for p in plugins()):
+        return False
+    idle()
+    switch_config(backup, UNLOADED, prior)
+    try:
+        shell("shell", "reloadConfig")
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + 2.0
+    unloaded = False
+    while time.monotonic() < deadline:
+        try:
+            active = [p["id"] for p in plugins() if p["enabled"] and
+                      (p["id"] == STOCK or p.get("clonedFrom") == STOCK)]
+            if not active and not has_polkit_ipc():
+                unloaded = True
+                break
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.05)
+    if not unloaded:
+        return False
+    time.sleep(0.08)
+    before_log = None
+    if target != PLUGIN:
+        try:
+            before_log = log_lines()
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return False
+    switch_config(backup, target, UNLOADED)
+    try:
+        shell("shell", "reloadConfig")
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        try:
+            if provider() == target and registered(target, after=before_log):
+                return True
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.05)
     return False
 
 
@@ -157,6 +237,12 @@ def select(config, previous):
 
 
 def selection(before, previous, target):
+    if target == UNLOADED:
+        unloaded = copy.deepcopy(before if previous == STOCK else selection(before, previous, STOCK))
+        disabled = unloaded.setdefault("disabledPlugins", [])
+        if STOCK not in disabled:
+            disabled.append(STOCK)
+        return unloaded
     if target == previous:
         return before
     if target == PLUGIN:
@@ -183,7 +269,7 @@ def switch_config(backup, target, source=None):
     def signature(data):
         return [list(filter(owned, data.get(key, []))) for key in keys]
 
-    allowed = [source] if source else [previous, STOCK, PLUGIN]
+    allowed = [source] if source else [previous, STOCK, PLUGIN, UNLOADED]
     require(any(signature(config) == signature(selection(before, previous, provider_id))
                 for provider_id in allowed), "Conflicting Polkit provider settings")
     if target == source:
@@ -278,12 +364,15 @@ def change(backup, action, prior, first=False):
     recovery = "restore" if first else "disable" if action == "enable" else action
     if prior is not None:
         pending.write_text(recovery)
-    switch_config(backup, target, prior)
     try:
+        if prior is not None and not first and hotswap(backup, prior, target):
+            finish(backup, action, target)
+            return
+        switch_config(backup, target, prior if first else None)
         restart(target, recovery=prior is None)
     except BaseException:
         if prior is not None:
-            switch_config(backup, prior, target)
+            switch_config(backup, prior)
             restart(prior, recovery=True)
             if first or action == "enable":
                 finish(backup, recovery, prior)
@@ -335,8 +424,11 @@ def main():
         if action == "install":
             require(not (backup / "pending").exists(), "Run aresta-polkit retry before updating")
             update(backup, provider())
+        elif action == "retry":
+            change(backup, action, None)
         else:
-            change(backup, action, None if action == "retry" else provider())
+            require(not (backup / "pending").exists(), "Run aresta-polkit retry to finish the previous switch")
+            change(backup, action, provider())
 
 
 try:

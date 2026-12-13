@@ -21,6 +21,31 @@ test("the registered agent releases the dialog and its helpers when idle", () =>
   assert.doesNotMatch(service, /\b(?:FileView|Process|PanelWindow)\s*\{/)
 })
 
+test("disabling AI explanations hides Explain command and blocks auto-explain", () => {
+  const card = readFileSync(new URL("../plugins/polkit/AuthorizationCard.qml", import.meta.url), "utf8")
+  const panel = readFileSync(new URL("../plugins/polkit/Authorization.qml", import.meta.url), "utf8")
+  const preview = readFileSync(new URL("../app/qml/AuthorizationPreview.qml", import.meta.url), "utf8")
+  const main = readFileSync(new URL("../app/qml/Main.qml", import.meta.url), "utf8")
+  const explanation = readFileSync(new URL("../plugins/polkit/Explanation.qml", import.meta.url), "utf8")
+  assert.match(card, /readonly property bool eligible: !!panel\.request\.question && !panel\.submitted && panel\.preferences\.ai/)
+  assert.match(card, /if \(eligible && panel\.preferences\.summary\) runExplanation\(\)/)
+  assert.match(card, /running: spinner\.visible/)
+  assert.doesNotMatch(card, /!card\.previewing/)
+  assert.match(panel, /function onIsResponseRequiredChanged\(\)\s*\{\s*if \(root\.flow && root\.flow\.isResponseRequired\) root\.submitted = false\s*card\.clearResponse\(\)/)
+  assert.match(card, /text: card\.original && panel\.request\.command \? strings\.t\("authorizeCommand"\) : panel\.heading/)
+  assert.match(card, /id: commandBox\s+visible: !!panel\.request\.command && !panel\.hiddenRequest\b/)
+  assert.match(preview, /text: preview\.original \? qsTr\("Authorize running command"\) : qsTr\("Run a command as root\?"\)/)
+  assert.doesNotMatch(preview, /visible: !preview\.original/)
+  assert.match(preview, /readonly property bool summary: ai && backend\.revision >= 0 && backend\.flag\("authorization_summary"\)/)
+  assert.match(preview, /visible: preview\.ai && !preview\.summary/)
+  assert.doesNotMatch(preview, /Ask AI/)
+  assert.match(main, /key: "authorization_summary", requires: "authorization_ai"/)
+  assert.match(card, /if \(card\.explanation !== "loading"\) return/)
+  assert.match(explanation, /decodeURIComponent\(url\.slice\(7\)\)/)
+  assert.match(explanation, /if \(!exited \|\| !streamDone\) return/)
+  assert.match(explanation, /Component\.onDestruction:\s*\{\s*settled = true/)
+})
+
 test("the checking field is disabled and shows a fixed mask independent of the response", () => {
   const card = readFileSync(new URL("../plugins/polkit/AuthorizationCard.qml", import.meta.url), "utf8")
   assert.match(card, /id: field\s+visible: panel\.submitted \|\|/)
@@ -43,15 +68,19 @@ test("pkexec separates the target from the offered identity and keeps the full p
   assert.equal(model.literal("<b>\u202e\u0007\nOK"), "<b>\\u202e\\u0007\nOK")
 })
 
-test("only fixed public commands provide local questions and only trusted icon names resolve", () => {
+test("non-sensitive commands provide AI questions, sensitive ones stay blocked, and only trusted icons resolve", () => {
   const safe = model.describe(exec, request("/usr/bin/echo oi", "user alice"))
   assert.equal(safe.icon, "terminal")
+  assert.equal(safe.help, "echo")
   assert.equal(safe.question, model.describe(exec, echo).question)
-  const body = JSON.parse(model.payload(safe.question))
-  assert.equal(body.prompt, safe.question)
-  assert.equal(body.keep_alive, 0)
-  assert.doesNotMatch(JSON.stringify(body), /alice|super user|Authentication is needed/)
-  for (const command of ["/tmp/echo oi", "/usr/bin/echo hello", "/usr/bin/echo oi ... oi", "/usr/bin/id --token=a"])
+  const preview = model.prompt(safe.command.text, safe.command.target, "en")
+  assert.match(preview, /Target user: alice/)
+  assert.match(preview, /Command: \/usr\/bin\/echo oi/)
+  assert.doesNotMatch(preview, /Authentication is needed/)
+  const custom = model.describe(exec, request("/usr/bin/systemctl restart nginx"))
+  assert.equal(custom.help, undefined)
+  assert.equal(custom.question, "What does /usr/bin/systemctl restart nginx do?")
+  for (const command of ["/usr/bin/echo oi ... oi", "/usr/bin/id --token=a"])
     assert.equal(model.describe(exec, request(command)).question, undefined)
   for (const s of ["--password=sample", "--token test", "API_KEY=sample", "https://test@example.org", "-pfake", "Authorization: Bearer demo"])
     assert.equal(model.describe(exec, request("/tmp/tool " + s)).sensitive, true, s)
@@ -68,7 +97,7 @@ test("only fixed public commands provide local questions and only trusted icon n
   assert.equal(model.describe("other", echo, "org.gnome.DiskUtility").icon, "org.gnome.DiskUtility")
 })
 
-test("each supported command has a local summary and a fixed question in both languages", () => {
+test("each built-in command has an offline summary and localized question in both languages", () => {
   for (const language of ["en", "pt-BR"]) {
     const strings = JSON.parse(readFileSync(new URL(`../plugins/polkit/i18n/${language}.json`, import.meta.url)))
     for (const name of ["echo oi", "id", "whoami", "true", "pacman -Syu", "pacman -Qu"]) {
@@ -76,11 +105,9 @@ test("each supported command has a local summary and a fixed question in both la
       const {help, question} = model.describe(exec, command, "", language)
       assert.ok(strings[help] && strings[help + "Impact"])
       assert.match(question, language === "pt-BR" ? /^(O que|Qual)/ : /^(What|Whose)/)
-      const body = JSON.parse(model.payload(question, language))
-      assert.equal(body.prompt, question)
-      assert.match(body.system, language === "pt-BR" ? /Brazilian Portuguese/ : /English/)
-      assert.deepEqual(body.format.required, ["effect", "impact"])
-      assert.doesNotMatch(JSON.stringify(body), /alice|Authentication is needed/)
+      const preview = model.prompt("/usr/bin/" + name, "alice", language)
+      assert.match(preview, language === "pt-BR" ? /Brazilian Portuguese/ : /English/)
+      assert.doesNotMatch(preview, /Authentication is needed/)
     }
   }
 })
@@ -110,14 +137,47 @@ test("dialog frame follows window preferences and Omarchy overrides", () => {
   assert.equal(model.windowSettings("[other]\nshadow_enabled=false").shadow_enabled, true)
 })
 
-test("local explanations require both plain text sections and a complete reply", () => {
-  const reply = (fields, extra = {}) => JSON.stringify({done: true, response: JSON.stringify(fields), ...extra})
+test("AI explanations require both plain text sections and handle fenced or direct JSON", () => {
   const fields = {effect: "Prints  oi.\n", impact: "No changes."}
-  assert.deepEqual(model.answer(reply(fields)), {effect: "Prints oi.", impact: "No changes."})
-  for (const bad of ["bad", "{}", reply({effect: "only"}), reply({...fields, impact: " "}),
-    reply({...fields, effect: 123}), reply({...fields, impact: "x".repeat(241)}),
-    reply(fields, {done: false}), reply(fields, {done_reason: "length"})])
+  assert.deepEqual(model.answer(JSON.stringify(fields)), {effect: "Prints oi.", impact: "No changes."})
+  assert.deepEqual(model.answer("```json\n" + JSON.stringify(fields) + "\n```"), {effect: "Prints oi.", impact: "No changes."})
+  for (const bad of ["bad", "{}", JSON.stringify({effect: "only"}), JSON.stringify({...fields, impact: " "}),
+    JSON.stringify({...fields, effect: 123}), JSON.stringify({...fields, impact: "x".repeat(241)})])
     assert.equal(model.answer(bad), null)
+})
+
+test("explain-command dispatches to Omarchy's configured default agent", t => {
+  const home = mkdtempSync(join(tmpdir(), "aresta-explain-"))
+  t.after(() => rmSync(home, {recursive: true, force: true}))
+  const bin = join(home, "bin")
+  mkdirSync(bin)
+  const script = fileURLToPath(new URL("../plugins/polkit/explain-command", import.meta.url))
+  writeFileSync(join(bin, "omarchy-default-agent"), "#!/bin/bash\necho \"$MOCK_AGENT\"\n", {mode: 0o700})
+  writeFileSync(join(bin, "omarchy-models"), "#!/bin/bash\nprintf '%s\\n%s\\n%s\\n' /tmp/ext.js ollama qwen3\n", {mode: 0o700})
+  writeFileSync(join(bin, "claude"), "#!/bin/bash\necho '{\"result\":\"{\\\"effect\\\":\\\"Restarts nginx.\\\",\\\"impact\\\":\\\"Reloads web server.\\\"}\"}'\n", {mode: 0o700})
+  writeFileSync(join(bin, "codex"), "#!/bin/bash\nwhile (($#)); do if [[ $1 == -o ]]; then out=$2; shift 2; else shift; fi; done\necho '{\"effect\":\"Lista pacotes.\",\"impact\":\"Nenhuma alteração.\"}' > \"$out\"\n", {mode: 0o700})
+  writeFileSync(join(bin, "pi"), "#!/bin/bash\nfor flag in --no-session --no-tools --no-mcp --no-extensions --no-skills --no-prompt-templates --no-context-files; do\n  printf '%s\\n' \"$@\" | grep -qx -- \"$flag\" || { echo \"missing $flag\" >&2; exit 9; }\ndone\necho '{\"effect\":\"Prints oi.\",\"impact\":\"No system changes.\"}'\n", {mode: 0o700})
+  const run = (agent, cmd, lang = "en") => spawnSync(script, [lang, "root", cmd], {
+    encoding: "utf8",
+    env: {HOME: home, PATH: `${bin}:/usr/bin:/bin`, MOCK_AGENT: agent, ...(process.env.TMPDIR ? {TMPDIR: process.env.TMPDIR} : {})},
+    timeout: 10000
+  })
+  const claudeOut = run("claude", "/usr/bin/systemctl restart nginx")
+  assert.equal(claudeOut.status, 0, claudeOut.stderr)
+  assert.deepEqual(model.answer(claudeOut.stdout), {effect: "Restarts nginx.", impact: "Reloads web server."})
+  const codexOut = run("codex", "/usr/bin/pacman -Qu", "pt-BR")
+  assert.equal(codexOut.status, 0, codexOut.stderr)
+  assert.deepEqual(model.answer(codexOut.stdout), {effect: "Lista pacotes.", impact: "Nenhuma alteração."})
+  const piOut = run("pi", "/usr/bin/echo oi")
+  assert.equal(piOut.status, 0, piOut.stderr)
+  assert.deepEqual(model.answer(piOut.stdout), {effect: "Prints oi.", impact: "No system changes."})
+  const localOut = run("local", "/usr/bin/echo oi")
+  assert.equal(localOut.status, 0, localOut.stderr)
+  assert.deepEqual(model.answer(localOut.stdout), {effect: "Prints oi.", impact: "No system changes."})
+  assert.equal(run("agy", "/usr/bin/echo oi").status, 3)
+  assert.equal(run("unsupported-cli", "/usr/bin/echo oi").status, 3)
+  assert.notEqual(run("", "/usr/bin/echo oi").status, 0)
+  assert.equal(run("claude", "/usr/bin/echo " + "a".repeat(2100)).status, 2)
 })
 
 test("hints match exact executions until expiration, and drive paths name block devices", () => {
@@ -187,7 +247,12 @@ if scenario.startswith("late-") and gate.exists() and int(gate.read_text()) > 0:
         gate.write_text(str(int(gate.read_text()) - 1))
 if cmd == "qs":
     if sys.argv[1] == "ipc":
-        print("target omarchy.polkit")
+        if scenario != "hotswap" or active or stock not in data.get("disabledPlugins", []):
+            print("target omarchy.polkit")
+    elif scenario == "hotswap":
+        log_file = pathlib.Path.home() / "qs.log"
+        if log_file.exists():
+            print(log_file.read_text(), end="")
     elif scenario == "custom":
         print("example agent connected")
     elif scenario != "unregistered":
@@ -198,11 +263,18 @@ if cmd == "omarchy-plugin-validate":
 if cmd == "hyprctl":
     print(json.dumps({"display": {"levels":{"3":[{"namespace":"omarchy-polkit"}] if scenario == "busy" else []}}}))
 elif cmd == "omarchy-restart-shell":
+    if scenario == "hotswap":
+        (pathlib.Path.home() / "restarted").touch()
     if scenario == "restart" and agent not in active:
         sys.exit(1)
     if scenario == "registration" and agent in active:
         data["changed"] = True
         config.write_text(json.dumps(data))
+elif sys.argv[-1] == "reloadConfig" and scenario == "hotswap":
+    if stock not in data.get("disabledPlugins", []) and not active:
+        with (pathlib.Path.home() / "qs.log").open("a") as log:
+            log.write("2026-12-12 18:00:00.000 INFO omarchy polkit agent registered\n")
+    print("ok")
 elif sys.argv[-1] == "status":
     print(json.dumps(dict(locked=scenario=="locked", pending=False, secure=False, requested=False, sessionLocked=False)))
 elif sys.argv[-1] == "listPlugins":
@@ -349,5 +421,28 @@ test("stock must register before the helper accepts a switch", t => {
   assert.match(result.stderr, /Could not verify omarchy.polkit/)
   assert.equal(app.read().plugins[0].id, plugin)
   assert.equal(app.run("retry").status, 0)
+  assert.deepEqual(app.read(), {plugins: []})
+})
+
+test("switching between known providers hot-swaps without restarting the shell", t => {
+  const app = setup(t, {plugins: []})
+  assert.equal(app.run("install").status, 0)
+  const helper = join(app.current, "aresta-polkit")
+  const off = app.run("disable", "hotswap", helper)
+  assert.equal(off.status, 0, off.stderr)
+  assert.deepEqual(app.read(), {plugins: []})
+  assert.equal(existsSync(join(app.home, "restarted")), false)
+  const on = app.run("enable", "hotswap", helper)
+  assert.equal(on.status, 0, on.stderr)
+  assert.equal(app.read().plugins[0].id, plugin)
+  assert.equal(existsSync(join(app.home, "restarted")), false)
+  // Interrupted hot-swap left in UNLOADED state recovers via retry
+  app.save({plugins: [], disabledPlugins: ["omarchy.polkit"]})
+  writeFileSync(join(app.current, "pending"), "disable")
+  const blocked = app.run("enable", "", helper)
+  assert.equal(blocked.status, 1)
+  assert.match(blocked.stderr, /aresta-polkit retry/)
+  const recovered = app.run("retry", "", helper)
+  assert.equal(recovered.status, 0, recovered.stderr)
   assert.deepEqual(app.read(), {plugins: []})
 })

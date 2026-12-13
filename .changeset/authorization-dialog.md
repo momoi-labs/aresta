@@ -3,6 +3,6 @@
 ---
 
 Aresta now handles Polkit requests by default. The dialog follows the theme
-and window settings. Press Ctrl+E for an offline summary of a supported
-command. In Aresta Settings > Authorization, turn off local AI explanations
-or switch back to the Omarchy dialog.
+and window settings. Press Ctrl+E to ask Omarchy's default agent to explain a
+command. In Aresta Settings > Authorization, enable automatic explanations,
+turn off AI explanations, or switch back to the Omarchy dialog.

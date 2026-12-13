@@ -330,14 +330,14 @@ Window {
     ] },
     { id: "authorization", name: qsTr("Authorization"), block: 2, groups: [
       { rows: [
-        { type: "authorization", label: qsTr("Use Aresta for authorization"), hint: qsTr("Turn off to use the Omarchy dialog. Switching restarts the shell.") },
-        { type: "authorization_preview", label: qsTr("Command preview") }
+        { type: "authorization", label: qsTr("Use Aresta for authorization"), hint: qsTr("Off brings back the Omarchy authorization dialog") },
+        { type: "authorization_preview", label: qsTr("Authorization preview") }
       ] },
       { title: qsTr("Command details"), requires: { authorization: true }, rows: [
-        { type: "toggle", key: "authorization_original", label: qsTr("Show the original system message"), hint: qsTr("Keep the system request visible below the command.") },
-        { type: "toggle", key: "authorization_summary", label: qsTr("Open the summary automatically"), hint: qsTr("Show what the command does and what changes. Ctrl+E toggles the summary.") },
-        { type: "toggle", key: "authorization_ai", label: qsTr("Offer local AI explanations"), hint: qsTr("Ask Ollama for a second explanation. You review the question before sending it.") }
-      ], note: qsTr("Summaries work offline for supported commands. Private or shortened requests have no explanation.") }
+        { type: "toggle", key: "authorization_original", label: qsTr("Show the original system message"), hint: qsTr("Use Omarchy's heading instead of naming the target account.") },
+        { type: "toggle", key: "authorization_ai", label: qsTr("Offer AI explanations"), hint: qsTr("Use Omarchy's default agent to explain commands. Ctrl+E toggles the explanation.") },
+        { type: "toggle", key: "authorization_summary", requires: "authorization_ai", label: qsTr("Explain commands automatically"), hint: qsTr("Run the AI explanation as soon as the dialog opens.") }
+      ], note: qsTr("Private or shortened requests are never sent to AI.") }
     ] },
     { id: "keyboard", name: qsTr("Shortcuts"), block: 2, groups: [
       { title: qsTr("Keyboard Shortcuts"), rows: [
@@ -914,7 +914,7 @@ Window {
             readonly property bool sources: group.modelData.kind === "sources"
             readonly property var needs: group.modelData.requires
             readonly property bool blocked: !!needs && (needs.authorization
-              ? store.authorizationState !== "on" || store.authorizationBusy
+              ? (store.authorizationState !== "on" && store.authorizationState !== "external") || store.authorizationBusy
               : !(store.revision >= 0 && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs))))
 
             Text {
@@ -1274,7 +1274,7 @@ Window {
   Component {
     id: authorizationPreviewRow
     AuthorizationPreview {
-      opacity: store.authorizationState === "on" ? 1 : 0.45
+      aresta: store.authorizationState === "on" || store.authorizationState === "external"
       ui: look
       backend: store
       wallpaperUrl: window.fileUrl(store.currentWallpaper)
