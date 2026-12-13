@@ -17,13 +17,13 @@ inspired by macOS.
 | [Dock](#dock) | A dock with pinned apps, recent apps and minimized windows |
 | [Control Center](#control-center) | Floating controls for Wi-Fi, Bluetooth, Focus, theme, Night Light, display, sound and media |
 | [Search](#search) | The Omarchy menu as one search field |
-| [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces, rounded corners everywhere |
+| [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces and rounded window corners |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
 | [Quake Console](#quake-console) | Position, size, motion and shortcuts for the drop-down console |
 | [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
 | [Authorization](#authorization) | A system prompt with the account, command and optional AI explanations |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
-| [Aresta Settings](#aresta-settings) | Optional app that turns each part on or off |
+| [Aresta Settings](#aresta-settings) | Optional app for preferences, health checks and backups |
 
 Each part has a switch. Turning one off gives back Omarchy's own behavior.
 See [Install](#install) to get started.
@@ -34,11 +34,13 @@ See [Install](#install) to get started.
 
 The menu bar replaces the Omarchy bar.
 
-- **Left:** the Omarchy menu button and the focused app's name.
-- **Right:** your status widgets, third-party ones too, and the date and time.
-- **Look:** text and icons in your theme's bar text color, dark on light themes
-  and light on dark themes, on a translucent background that blurs what is
-  behind it. It uses SF Pro when it is installed, else Inter or Noto Sans.
+- The left side shows the menu button and the focused app's name. You can
+  also show your desktops in the bar.
+- The right side shows the clock and status widgets, including third-party
+  widgets.
+- Text and icons use your theme's bar text color. The translucent bar blurs
+  the background by default. It uses SF Pro when installed, then Inter or
+  Noto Sans.
 
 ## Dock
 
@@ -55,8 +57,8 @@ frosted glass panel, light or dark with your theme.
 - **Minimized windows** each get their own item, with a picture of the window
   and its app icon. A click puts that window back on the workspace it came
   from.
-- **Downloads and Trash** stay at the right end. The first icon opens a grid
-  of every app, which `omarchy-shell omarchy.dock apps` opens too.
+- **Downloads and Trash** stay at the right end. The first icon in the dock
+  opens the app grid. You can also run `omarchy-shell omarchy.dock apps`.
 - **Autohide** tucks the dock under the screen edge and frees its space. Move
   the pointer to the bottom edge to show it.
 - **Windows stay clear of the dock.** Hyprland keeps only tiled
@@ -84,12 +86,13 @@ floating pills in the top-right corner. The pills:
 A chevron shows when you point at a pill. It opens Omarchy's own panel, such
 as the Wi-Fi or the sound panel, in the same corner.
 
-While it is on, the bar hides Omarchy's network, Bluetooth, sound, system
-monitor and battery icons, unless you keep one in the bar.
+While it is on, the bar hides Omarchy's network, Bluetooth, sound and system
+monitor icons by default. You can show those icons and control whether the
+battery icon appears in Aresta Settings.
 
 ## Search
 
-![Opening Aresta Search, then searching for an app and doing math](docs/media/search.gif)
+![Aresta Search finds the calculator, evaluates 1+1,22 and closes with Escape](docs/media/search.gif)
 
 Super+Space, the bar's menu button and `omarchy-menu` open one search field
 with a blinking cursor. Results show apps first, then menu rows with their
@@ -121,12 +124,12 @@ path.
   unfocused, icons on hover, and the title centered. The bar can show the
   title, the app icon or both. Omarchy's tile button stays hidden unless you
   turn it on, and then it is a grey light after the other three.
-- **Tiled windows** get no title bar.
+- **Tiled windows** get title bars only when **Always show title bars** is on.
 - **Every window** gets rounded corners, a blurred shadow and a thin dark
   outline instead of a colored border. The shadow is a Gaussian blur of the
   window shape, moved down, so it is strong under the window and weak above
   it. The outline follows the theme: light themes get a faint line, dark
-  themes get a strong line.
+  themes get a strong line. Tiled shadows stay in the gaps and outer margins.
 - **Under a title bar** the app's content starts with square corners, so the
   bar never shows through and no text is cut. The bottom corners stay round.
 - A small Hyprland plugin, `aresta-windows`, draws the square seam and the
@@ -147,21 +150,21 @@ title bars.
 ![Aresta Light on the left and Aresta Dark on the right](docs/media/themes.png)
 
 Every installed Omarchy theme is supported. The menu bar, Control Center,
-Aresta Search, title bars, app switcher and Aresta Settings follow your active
-theme's colors. The dock is light or dark with the theme. In Aresta Settings
-under Appearance, pick any installed
-Omarchy theme as your light theme or dark theme, and switch manually or on Auto
-(sunrise/sunset or a custom schedule).
+Aresta Search, title bars, app switcher, authorization dialog and Aresta
+Settings follow the active theme. The dock is light or dark with the theme.
+In **Aresta Settings > Appearance**, pick an installed theme for each mode.
+Switch manually or use Auto with sunrise and sunset or a custom schedule.
 
-Two themes are included: **Aresta Light** and **Aresta Dark**, each with Yaru
-blue icons and five original wallpapers in the colors of the Aresta logo: a
-soft aurora, a horizon with the sun or the moon, a ribbon of light, a tile
-floor and chamfered corners. The aurora is the default. Each wallpaper has a
-light and a dark version, and a theme switch keeps the same one. Pick the
-themes in Aresta Settings, the Omarchy theme menu or with
+The two included themes, **Aresta Light** and **Aresta Dark**, select Yaru Blue
+icons when installed. They include five wallpapers in the colors of the
+Aresta logo. The aurora is the default. Each wallpaper has a light and a dark
+version, and a theme switch keeps the same one. Pick the themes in Aresta
+Settings, the Omarchy theme menu or with
 `omarchy-theme-set "Aresta Light"`.
 
 ## Quake Console
+
+![A terminal expands from the Aresta menu bar, runs a command and retracts into the bar](docs/media/quake-console.gif)
 
 Press `` Super+Alt+` `` to toggle the console with the default shortcuts.
 With the Aresta menu bar on, the console expands from the bar and retracts
@@ -222,7 +225,7 @@ compiled Qt 6 shaders for Omarchy wipe and Katana.
 
 ## Authorization
 
-![Aresta Settings with the authorization preview and command options](docs/media/authorization.png)
+![The Authorization preview in Aresta Settings shows a command and reveals its sample explanation](docs/media/authorization.gif)
 
 Aresta turns on its Polkit dialog at install time, including installs without
 Settings. Open **Aresta Settings > Authorization** and turn off **Use Aresta
@@ -242,11 +245,10 @@ The three command options apply to the next request.
 - **Show the original system message** switches the heading to Omarchy's
   wording (`Authorize running command`) while keeping the formatted command
   box. You can also toggle it with the info button.
-- **Offer AI explanations** enables **Explain command** (`Ctrl+E`) in the
-  dialog, querying Omarchy's configured default agent (`omarchy-default-agent`)
-  in the background while keeping password entry ready. Turning it off hides
-  explanations completely. Private, shortened and drive requests are never sent
-  to AI.
+- **Offer AI explanations** is on by default. **Explain command** (`Ctrl+E`)
+  asks Omarchy's default agent (`omarchy-default-agent`) while keeping password
+  entry ready. Turning it off hides explanations. The dialog skips AI for
+  private, shortened and drive requests.
 - **Explain commands automatically** (off by default, available when **Offer AI
   explanations** is on) starts the AI explanation as soon as the dialog opens.
 
@@ -281,14 +283,14 @@ working when you switch back to the Omarchy bar.
 
 ## Aresta Settings
 
-![The Appearance section of Aresta Settings, with the theme preview and the Auto schedule](docs/media/settings.png)
+![Doctor in Aresta Settings, with health checks and Backup & Restore](docs/media/settings.png)
 
 Aresta Settings is a small app with one section for each part. Open it from
 the app launcher.
 
 | Section | What you set |
 | --- | --- |
-| Appearance | Light, Dark or Auto; the light and the dark theme from the installed Omarchy themes, in lists that follow the themes you add or remove while the window is open; translucent panel backgrounds and opacity for Control Center, Aresta Search and the app switcher; frosted glass blur behind the menu bar, the Dock, Aresta Search, Control Center and the app switcher (off keeps the panels translucent without blur, and Aresta skips blur when Omarchy renders on the CPU); aligning Control Center and hidden status panels to the top-right corner. It also shows the colors of the current theme. Auto picks the light theme at sunrise and the dark theme at sunset, or at the two times you set under Schedule, Custom. |
+| Appearance | Light, Dark or Auto, with live lists of installed themes. Auto follows sunrise and sunset or two times you set. Adjust panel transparency and opacity for Control Center, Search and App Switcher, or align Control Center and status panels to the top-right. **Blur behind panels** is on by default for the menu bar, Dock, app grid, Search, Control Center and App Switcher. It needs translucent panels and GPU rendering. |
 | Wallpaper | The current wallpaper and a switch that keeps it when the theme changes. It lists the pictures of the theme, of `~/.config/omarchy/backgrounds/<theme>` and of folders you add. Add Photo copies a picture into `~/.config/omarchy/backgrounds/<theme>`. |
 | Menu Bar | The menu bar itself (off gives back the Omarchy bar and dims the rest of the page); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
 | Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; the dots under open apps; recent apps. |
@@ -301,14 +303,11 @@ the app launcher.
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
 | Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
-| Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins except Authorization to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
+| Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file and back up current settings to `~/.config/aresta/backups/`. The selected authorization agent is managed on the Authorization page. |
 
-Each page shows a **Restore Defaults** button when any of its settings differ
-from their defaults. Turning a part off gives back Omarchy's own behavior: the
-Omarchy bar, its dock, status icons, title bars, windows, square corners,
-colored border, menu, authorization dialog, default transitions, or its
-Super+Q, `` Super+` ``, `` Super+Shift+` ``, Super+Tab and Super+Shift+Tab
-bindings.
+Turning a part off restores Omarchy's own behavior. **Restore Defaults** resets
+a page's settings and is active when a resettable setting differs from its
+default.
 
 Changes apply at once. The app saves them to
 `~/.config/aresta/settings.toml`, which the Hyprland config and shell plugins
@@ -365,8 +364,9 @@ What `./install.sh` does:
   existing install or migrating symlinks (including legacy plugin layouts) from
   another checkout. Pass `-y` / `--yes` to confirm automatically without
   prompting; your `settings.toml` and `hyprland.lua` stay intact.
-- Compiles the transition shaders in `plugins/animations/shaders/` with
-  `scripts/build-shaders.sh` (needs `qt6-shadertools` / `qsb`).
+- Uses the precompiled transition shaders in `plugins/animations/shaders/`.
+  If they are missing, `scripts/build-shaders.sh` builds them with `qsb`
+  from `qt6-shadertools`.
 - Links `hypr/aresta.lua` into `~/.config/hypr`, backs up
   `~/.config/hypr/hyprland.lua` to `$ARESTA_BACKUP_DIR/hyprland.lua.orig`
   (default `/tmp/aresta`), adds `require("hypr.aresta")` before
@@ -379,10 +379,9 @@ What `./install.sh` does:
   Aresta Search, App Switcher, Animations, Control Center and Dock (which turns
   off the Omarchy menu and dock, and disables Rafael Bertholdo's macOS Dock
   plugin when enabled).
-- Installs the [authorization dialog](#authorization) with Python 3. The
-  installer saves the original Polkit agent. It keeps a private backup for
-  each update in `~/.local/state/aresta/polkit/`, including the dialog
-  and the recovery command.
+- Installs the [authorization dialog](#authorization) from `plugins/polkit`
+  with Python 3. The installer saves the original Polkit agent and keeps a
+  private backup for each update in `~/.local/state/aresta/polkit/`.
 - Links `themes/aresta-light` and `themes/aresta-dark` into
   `~/.config/omarchy/themes`, and links `hooks/aresta-wallpaper` into
   `~/.config/omarchy/hooks/theme-set.d`, which keeps the current wallpaper on a
@@ -432,10 +431,11 @@ reloads Hyprland. It keeps your settings file, and you can remove
 
 ## Credits
 
-The title bar code and the dock are based on the
-[macOS Dock plugin](https://github.com/rafabertholdo/omarchy-macos) by Rafael Bertholdo
-(MIT), which builds on Omarchy's own dock. The app switcher is based on Renan Tonheiro's Switch Magic plugin
-(MIT). See `LICENSE`.
+The title bar code, dock and install logic draw on Rafael Bertholdo's
+[macOS Dock plugin](https://github.com/rafabertholdo/omarchy-macos) (MIT), which
+builds on Omarchy's dock. The app switcher draws on the
+[Switch Magic plugin](https://github.com/renanmt/switch-magic) by Renan
+Tonheiro (MIT). See [LICENSE](LICENSE).
 
 The wordmark uses [Urbanist](https://fonts.google.com/specimen/Urbanist) (SIL
 Open Font License 1.1).
