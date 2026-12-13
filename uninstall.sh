@@ -41,6 +41,10 @@ WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 
+if [[ -L "$HOME/.local/state/aresta/polkit/current" ]]; then
+  "$REPO/scripts/aresta-polkit" restore
+fi
+
 if [[ -f $SHELL_CONFIG && $(jq -r '.bar.id // ""' "$SHELL_CONFIG") == "$PLUGIN_ID" ]]; then
   if [[ -f $SHELL_BACKUP ]] &&
     [[ $(jq -S 'del(.bar.id)' "$SHELL_CONFIG") == "$(jq -S 'del(.bar.id)' "$SHELL_BACKUP")" ]]; then

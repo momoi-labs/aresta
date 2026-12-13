@@ -18,6 +18,16 @@ Item {
   readonly property bool missing: setting.type === "plugin" && !backend.pluginInstalled(setting.plugin)
   readonly property bool auto: revision >= 0 && setting.type === "appearance" && backend.flag("appearance_auto")
   readonly property string hint: {
+    if (setting.type === "authorization") {
+      if (backend.authorizationBusy) return qsTr("Switching authorization dialog...")
+      switch (backend.authorizationState) {
+      case "retry": return qsTr("The last switch was interrupted. Retry when the session is unlocked.")
+      case "external": return qsTr("Another installation manages this agent.")
+      case "missing": return qsTr("Update your Aresta installation to enable authorization.")
+      case "conflict": return qsTr("An earlier installation needs attention. Check the saved Polkit backup.")
+      case "unknown": return qsTr("Could not identify a single Polkit agent. Check the Omarchy shell.")
+      }
+    }
     if (missing) return qsTr("Not installed. Run install.sh to add it to ~/.config/omarchy/plugins.")
     if (recording) return qsTr("Esc cancels. Backspace removes the shortcut.")
     if (setting.type === "theme") {
@@ -89,6 +99,7 @@ Item {
       switch (row.setting.type) {
       case "toggle": return toggleControl
       case "plugin": return pluginControl
+      case "authorization": return row.backend.authorizationState === "retry" ? actionControl : authorizationControl
       case "slider": return sliderControl
       case "stepper": return stepperControl
       case "select": return selectControl
@@ -99,7 +110,7 @@ Item {
       case "segment": return segmentControl
       case "appearance": return appearanceControl
       case "theme": return themeControl
-      case "clear": return clearControl
+      case "clear": return actionControl
       }
       return null
     }
@@ -111,6 +122,18 @@ Item {
       ui: row.ui
       checked: row.revision >= 0 && row.checkRevision >= 0 && row.backend.effectiveFlag(row.setting.key)
       onToggled: value => row.backend.setFlag(row.setting.key, value)
+    }
+  }
+
+  Component {
+    id: authorizationControl
+    MacToggle {
+      ui: row.ui
+      enabled: !row.backend.authorizationBusy && ["on", "off"].includes(row.backend.authorizationState)
+      opacity: enabled ? 1 : 0.4
+      checked: ["on", "external"].includes(row.backend.authorizationState)
+      Accessible.name: row.setting.label
+      onToggled: value => row.backend.switchAuthorization(value)
     }
   }
 
@@ -276,19 +299,29 @@ Item {
   }
 
   Component {
-    id: clearControl
+    id: actionControl
     Rectangle {
+      readonly property bool retry: row.setting.type === "authorization"
+      enabled: !retry || !row.backend.authorizationBusy
+      opacity: enabled ? 1 : 0.4
+      activeFocusOnTab: true
+      function trigger() {
+        if (retry) row.backend.switchAuthorization(false)
+        else row.setting.keys.forEach(key => row.backend.clearList(key))
+      }
+      Keys.onSpacePressed: trigger()
+      Keys.onReturnPressed: trigger()
       implicitWidth: clearLabel.implicitWidth + 24
       implicitHeight: 26
       radius: 7
       color: clearArea.pressed ? row.ui.control : row.ui.controlSoft
       border.width: 1
-      border.color: row.ui.controlBorder
+      border.color: activeFocus ? row.ui.accent : row.ui.controlBorder
 
       Text {
         id: clearLabel
         anchors.centerIn: parent
-        text: row.setting.button
+        text: parent.retry ? qsTr("Retry switch") : row.setting.button
         color: row.ui.text
         font.family: row.ui.fontFamily
         font.pixelSize: 13
@@ -297,7 +330,7 @@ Item {
       MouseArea {
         id: clearArea
         anchors.fill: parent
-        onClicked: row.setting.keys.forEach(key => row.backend.clearList(key))
+        onClicked: parent.trigger()
       }
     }
   }

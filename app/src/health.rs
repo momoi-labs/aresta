@@ -894,7 +894,7 @@ mod tests {
     }
 
     #[test]
-    fn shell_plugins_constant_matches_repo_manifests() {
+    fn required_plugins_and_optional_agent_match_repo_manifests() {
         let manifests_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
         let mut ids = Vec::new();
         for entry in fs::read_dir(&manifests_root).unwrap() {
@@ -908,6 +908,7 @@ mod tests {
         }
         ids.sort();
         let mut expected: Vec<String> = SHELL_PLUGINS.iter().map(|id| (*id).to_string()).collect();
+        expected.push(crate::authorization::AGENT.to_string());
         expected.sort();
         assert_eq!(ids, expected);
     }

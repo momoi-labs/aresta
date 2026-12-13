@@ -280,6 +280,15 @@ inspect_install_targets() {
 
   local plugins_dir="$HOME/.config/omarchy/plugins"
   local themes_dir="$HOME/.config/omarchy/themes"
+  local agent="$plugins_dir/dev.momoi-labs.aresta.polkit"
+  local active="$HOME/.local/state/aresta/polkit/current"
+  if [[ -e $agent || -L $agent || -e $active || -L $active ]]; then
+    [[ -L $agent && -L $active && -d $active/plugin && -f $active/aresta-polkit &&
+      $(readlink -m "$agent") == "$(readlink -m "$active/plugin")" &&
+      $(dirname "$(readlink -m "$active")") == "$(readlink -m "$(dirname "$active")")" ]] ||
+      fail "unmanaged authorization plugin at $agent"
+    [[ ! -e $active/pending ]] || fail "unfinished authorization switch" "run $active/aresta-polkit retry"
+  fi
 
   classify_target "$HOME/.config/hypr/aresta.lua" "$target_root" "hypr/aresta.lua"
   classify_target "$plugins_dir/$menu_id" "$target_root" "plugins/menu" "menu" "$menu_id"
@@ -483,12 +492,14 @@ WINDOWS_DIR="$REPO/hypr/windows"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
 
+command -v python3 >/dev/null || fail "python3 is required for authorization setup"
 [[ -f $CONFIG ]] || fail "$CONFIG not found"
 grep -qxF "$TOGGLES" "$CONFIG" || grep -qxF "$REQUIRE" "$CONFIG" ||
   fail "can't find $TOGGLES in $CONFIG; add $REQUIRE before it by hand"
 
 inspect_install_targets "$REPO" "$REPO"
 confirm_existing_install "$REPO" false
+"$REPO/scripts/aresta-polkit" prepare
 
 START_MS="$(now_ms)"
 header
@@ -584,7 +595,7 @@ INSTALL_SETTINGS=false
 SETTINGS_BIN=""
 if [[ $WITHOUT_SETTINGS == true ]]; then
   skip "aresta-settings (--without-settings)"
-  hint "all 6 plugins and ~/.config/aresta/settings.toml work without it"
+  hint "all 7 plugins and ~/.config/aresta/settings.toml work without it"
 else
   if [[ $BUILD_FROM_SOURCE == false && $(uname -m) == x86_64 ]]; then
     APP_VERSION="$(jq -r '.version // empty' "$REPO/package.json" 2>/dev/null || true)"
@@ -651,9 +662,9 @@ else
         warn "aresta-settings failed to build; continuing without it"
         show_log_tail "$INSTALL_LOG" 15
         if [[ $VERBOSE == false ]]; then
-          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
         else
-          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work"
         fi
       fi
     elif [[ $HAS_MISE == true ]]; then
@@ -666,14 +677,14 @@ else
         warn "aresta-settings failed to build via mise; continuing without it"
         show_log_tail "$INSTALL_LOG" 15
         if [[ $VERBOSE == false ]]; then
-          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
+          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
         else
-          err_hint "all 6 plugins and ~/.config/aresta/settings.toml still work"
+          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work"
         fi
       fi
     else
       skip "aresta-settings (cargo and mise not found on PATH)"
-      hint "all 6 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
+      hint "all 7 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
     fi
   fi
 fi
@@ -848,12 +859,12 @@ fi
 
 status "Linking" "Aresta Light, Aresta Dark & wallpaper hook"
 
-if ! run_step "Restarting" "Omarchy shell" omarchy-restart-shell; then
+if ! run_step "Restarting" "Omarchy shell with authorization" "$REPO/scripts/aresta-polkit" install; then
   show_log_tail "$INSTALL_LOG" 15
   if [[ $VERBOSE == true ]]; then
-    fail "omarchy-restart-shell failed" "run omarchy-restart-shell again to load the new version"
+    fail "authorization setup failed" "check the error and run ./install.sh again"
   else
-    fail "omarchy-restart-shell failed" "run omarchy-restart-shell again to load the new version (log: $INSTALL_LOG)"
+    fail "authorization setup failed" "check the error and run ./install.sh again (log: $INSTALL_LOG)"
   fi
 fi
 

@@ -328,6 +328,17 @@ Window {
         { type: "segment", key: "transitions_style", requires: "transitions_enabled", label: qsTr("Style"), options: transitionStyles, otherwise: "crossfade" }
       ] }
     ] },
+    { id: "authorization", name: qsTr("Authorization"), block: 2, groups: [
+      { rows: [
+        { type: "authorization", label: qsTr("Use Aresta for authorization"), hint: qsTr("Off brings back the Omarchy authorization dialog") },
+        { type: "authorization_preview", label: qsTr("Authorization preview") }
+      ] },
+      { title: qsTr("Command details"), requires: { authorization: true }, rows: [
+        { type: "toggle", key: "authorization_original", label: qsTr("Show the original system message"), hint: qsTr("Use Omarchy's heading instead of naming the target account.") },
+        { type: "toggle", key: "authorization_ai", label: qsTr("Offer AI explanations"), hint: qsTr("Use Omarchy's default agent to explain commands. Ctrl+E toggles the explanation.") },
+        { type: "toggle", key: "authorization_summary", requires: "authorization_ai", label: qsTr("Explain commands automatically"), hint: qsTr("Run the AI explanation as soon as the dialog opens.") }
+      ], note: qsTr("Private or shortened requests are never sent to AI.") }
+    ] },
     { id: "keyboard", name: qsTr("Shortcuts"), block: 2, groups: [
       { title: qsTr("Keyboard Shortcuts"), rows: [
         { type: "toggle", key: "quit_enabled", label: qsTr("Use Quit app"), hint: qsTr("Off brings back Omarchy's Super+Q, which closes only the window") },
@@ -471,11 +482,15 @@ Window {
     onTriggered: store.tick()
   }
 
-  onPanelChanged: store.refreshCheck()
+  onPanelChanged: {
+    store.refreshCheck()
+    if (panel === "authorization") store.refreshAuthorization()
+  }
   onActiveChanged: {
     if (active) {
       store.refreshThemes()
       store.refreshCheck()
+      if (panel === "authorization") store.refreshAuthorization()
     } else {
       store.stopRecording()
     }
@@ -898,7 +913,9 @@ Window {
 
             readonly property bool sources: group.modelData.kind === "sources"
             readonly property var needs: group.modelData.requires
-            readonly property bool blocked: !!needs && !(store.revision >= 0 && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs)))
+            readonly property bool blocked: !!needs && (needs.authorization
+              ? (store.authorizationState !== "on" && store.authorizationState !== "external") || store.authorizationBusy
+              : !(store.revision >= 0 && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs))))
 
             Text {
               visible: !!group.modelData.title
@@ -942,6 +959,7 @@ Window {
                     onTargetedChanged: if (targeted) Qt.callLater(window.reveal, rowLoader)
                     sourceComponent: group.sources ? null
                       : modelData.type === "appearance_preview" ? appearancePreviewRow
+                      : modelData.type === "authorization_preview" ? authorizationPreviewRow
                       : modelData.type === "animation_preview" ? animationPreviewRow
                       : modelData.type === "wallpaper" ? wallpaperRow
                       : modelData.type === "bar" ? barRow
@@ -1249,6 +1267,16 @@ Window {
       ui: look
       backend: store
       themeTitle: window.themeTitle
+      wallpaperUrl: window.fileUrl(store.currentWallpaper)
+    }
+  }
+
+  Component {
+    id: authorizationPreviewRow
+    AuthorizationPreview {
+      aresta: store.authorizationState === "on" || store.authorizationState === "external"
+      ui: look
+      backend: store
       wallpaperUrl: window.fileUrl(store.currentWallpaper)
     }
   }

@@ -28,6 +28,8 @@ pub mod qobject {
         #[qproperty(i32, thumbnails)]
         #[qproperty(i32, check_revision, cxx_name = "checkRevision")]
         #[qproperty(i32, issue_count, cxx_name = "issueCount")]
+        #[qproperty(QString, authorization_state, cxx_name = "authorizationState")]
+        #[qproperty(bool, authorization_busy, cxx_name = "authorizationBusy")]
         #[qproperty(bool, checking)]
         #[qproperty(QString, checked_at, cxx_name = "checkedAt")]
         type Backend = super::BackendRust;
@@ -159,6 +161,18 @@ pub mod qobject {
         fn has_battery(&self) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "userName"]
+        fn user_name(&self) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "refreshAuthorization"]
+        fn refresh_authorization(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        #[cxx_name = "switchAuthorization"]
+        fn switch_authorization(self: Pin<&mut Self>, enable: bool);
+
+        #[qinvokable]
         #[cxx_name = "pluginInstalled"]
         fn plugin_installed(&self, id: &QString) -> bool;
 
@@ -243,6 +257,7 @@ pub mod qobject {
     impl cxx_qt::Threading for Backend {}
 }
 
+use crate::authorization;
 use crate::auto;
 use crate::check::{self, ScanResult};
 use crate::keys;
@@ -291,12 +306,15 @@ pub struct BackendRust {
     thumbnails: i32,
     check_revision: i32,
     issue_count: i32,
+    authorization_state: QString,
+    authorization_busy: bool,
     checking: bool,
     checked_at: QString,
     thumbnail_queue: thumbnail::Queue,
     modes: Vec<(String, bool)>,
     theme_requests: Arc<AtomicU64>,
     check_requests: Arc<AtomicU64>,
+    authorization_requests: Arc<AtomicU64>,
     themes_stamp: theme::Stamp,
     themes_at: Option<Instant>,
     plugins: Vec<String>,
@@ -331,12 +349,15 @@ impl Default for BackendRust {
             thumbnails: 0,
             check_revision: 0,
             issue_count: 0,
+            authorization_state: QString::from("unknown"),
+            authorization_busy: false,
             checking: false,
             checked_at: QString::default(),
             thumbnail_queue: thumbnail::Queue::default(),
             modes: Vec::new(),
             theme_requests: Arc::default(),
             check_requests: Arc::default(),
+            authorization_requests: Arc::default(),
             themes_stamp: theme::Stamp::new(),
             themes_at: None,
             plugins: Vec::new(),
@@ -383,19 +404,23 @@ fn run_detached(mut command: Command, program: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn enabled_plugins() -> Result<Vec<String>, String> {
+fn plugin_list() -> Result<Vec<serde_json::Value>, String> {
     let output = Command::new("omarchy-plugin-list")
         .arg("--json")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .map_err(|error| format!("omarchy-plugin-list: {error}"))?;
-    let list: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| "Could not read the Omarchy plugin list".to_string())?;
-    Ok(list
-        .as_array()
-        .into_iter()
-        .flatten()
+    if !output.status.success() {
+        return Err("Could not read the Omarchy plugin list".to_string());
+    }
+    serde_json::from_slice(&output.stdout)
+        .map_err(|_| "Could not read the Omarchy plugin list".to_string())
+}
+
+fn enabled_plugins() -> Result<Vec<String>, String> {
+    Ok(plugin_list()?
+        .iter()
         .filter(|plugin| plugin["enabled"].as_bool() == Some(true))
         .filter_map(|plugin| plugin["id"].as_str().map(String::from))
         .collect())
@@ -1037,6 +1062,57 @@ impl qobject::Backend {
                 |name: &str| fs::read_to_string(supply.path().join(name)).unwrap_or_default();
             read("type").trim() == "Battery" && read("scope").trim() != "Device"
         })
+    }
+
+    pub fn user_name(&self) -> QString {
+        let name = std::env::var("USER")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "user".to_string());
+        QString::from(&name)
+    }
+
+    pub fn refresh_authorization(self: Pin<&mut Self>) {
+        self.authorization_action(None);
+    }
+
+    pub fn switch_authorization(self: Pin<&mut Self>, enable: bool) {
+        self.authorization_action(Some(enable));
+    }
+
+    fn authorization_action(mut self: Pin<&mut Self>, change: Option<bool>) {
+        if *self.authorization_busy() {
+            return;
+        }
+        let switching = change.is_some();
+        if switching {
+            self.as_mut().set_authorization_busy(true);
+        }
+        let newest = theme::newest(&self.authorization_requests);
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let home = theme::home();
+            let result = match change {
+                Some(enable) => {
+                    authorization::switch(&home, &plugin_list().unwrap_or_default(), enable)
+                }
+                None => Ok(()),
+            };
+            let status = authorization::state(&home, &plugin_list().unwrap_or_default()).0;
+            let _ = thread.queue(move |mut backend| {
+                if !newest() || (!switching && *backend.authorization_busy()) {
+                    return;
+                }
+                backend
+                    .as_mut()
+                    .set_authorization_state(QString::from(status));
+                if switching {
+                    backend.as_mut().set_authorization_busy(false);
+                    backend.report(result);
+                }
+            });
+        });
     }
 
     pub fn plugin_installed(&self, id: &QString) -> bool {

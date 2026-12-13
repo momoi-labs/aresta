@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+<defs>
+ <linearGradient id="shackle" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#f7fafc"/><stop offset=".35" stop-color="#b8c1c9"/><stop offset=".63" stop-color="#ecf0f5"/><stop offset="1" stop-color="#a9b4bc"/>
+ </linearGradient>
+ <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+  <stop stop-color="#fff3ce"/><stop offset=".08" stop-color="#ffb23f"/><stop offset=".3" stop-color="#fdba59"/><stop offset=".45" stop-color="#ffda8a"/><stop offset=".76" stop-color="#ffa732"/><stop offset=".96" stop-color="#f3a134"/><stop offset="1" stop-color="#97540d"/>
+ </linearGradient>
+ <linearGradient id="bevel">
+  <stop stop-color="#b36306" stop-opacity=".8"/><stop offset=".052" stop-color="#ffaf2c"/><stop offset=".10" stop-color="#fff7af" stop-opacity=".3"/><stop offset=".5" stop-color="#fff" stop-opacity=".16"/><stop offset=".90" stop-color="#ffdc85" stop-opacity=".26"/><stop offset=".952" stop-color="#ffad21"/><stop offset="1" stop-color="#c27a06"/>
+ </linearGradient>
+</defs>
+  <path d="M21 39V27a19 19 0 0 1 38 0v12" fill="none" stroke="#8f9ba5" stroke-width="9.5"/>
+  <path d="M21 39V27a19 19 0 0 1 38 0v12" fill="none" stroke="url(#shackle)" stroke-width="8.6"/>
+  <path d="M24 36v-9a16 16 0 0 1 32 0v9" fill="none" stroke="#747e86" stroke-width="1.6" opacity=".42"/>
+  <path d="M18 36v-9a22 22 0 0 1 44 0v9" fill="none" stroke="#fff" stroke-width="1.4" opacity=".85"/>
+  <rect x="11" y="35" width="58" height="42" rx="1.8" fill="url(#brass)" stroke="#98550f" stroke-width=".55"/>
+  <rect x="11" y="35" width="58" height="42" rx="1.8" fill="url(#bevel)"/>
+  <path d="M12 36.0h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 37.6h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 39.2h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 40.8h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 42.4h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 44.0h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 45.6h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 47.2h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 48.8h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 50.4h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 52.0h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 53.6h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 55.2h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 56.8h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 58.4h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 60.0h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 61.6h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 63.2h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 64.8h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 66.4h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 68.0h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 69.6h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 71.2h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 72.8h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 74.4h56" stroke="#793b00" stroke-opacity=".25" stroke-width=".55"/>
+  <path d="M12 36h56M13 37v37m54-37v37" stroke="#ffffec" opacity=".75" stroke-width=".9"/>
+
+</svg>

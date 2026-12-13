@@ -1,3 +1,4 @@
+mod authorization;
 mod auto;
 mod backend;
 mod check;

@@ -12,6 +12,7 @@ const expectedPlugins = {
   bar: "dev.momoi-labs.aresta",
   dock: "dev.momoi-labs.aresta.dock",
   menu: "dev.momoi-labs.aresta.menu",
+  polkit: "dev.momoi-labs.aresta.polkit",
   switcher: "dev.momoi-labs.aresta.switcher",
   "control-center": "dev.momoi-labs.aresta.control-center",
   animations: "dev.momoi-labs.aresta.animations",
@@ -47,12 +48,12 @@ function findValidator() {
   return existsSync(systemPath) ? systemPath : ""
 }
 
-test("root manifest.json is removed and all 6 plugins live under plugins/", () => {
+test("root manifest.json is removed and all 7 plugins live under plugins/", () => {
   assert.equal(existsSync(join(repo, "manifest.json")), false)
   assert.deepEqual(readdirSync(pluginsDir).sort(), Object.keys(expectedPlugins).sort())
 })
 
-test("all 6 plugin manifests are valid, contain no symlinks, and pass omarchy-plugin-validate", () => {
+test("all 7 plugin manifests are valid, contain no symlinks, and pass omarchy-plugin-validate", () => {
   const validator = findValidator()
   for (const [folder, expectedId] of Object.entries(expectedPlugins)) {
     const dir = join(pluginsDir, folder)

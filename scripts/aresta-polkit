@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+
+import copy
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+STOCK = "omarchy.polkit"
+PLUGIN = "dev.momoi-labs.aresta.polkit"
+UNLOADED = "__unloaded__"
+CONFIG = Path.home() / ".config/omarchy/shell.json"
+LINK = CONFIG.parent / "plugins" / PLUGIN
+STATE = Path.home() / ".local/state/aresta/polkit"
+CURRENT = STATE / "current"
+SOURCE = Path(__file__).resolve().parents[1] / "plugins/polkit"
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def raw_run(*args):
+    result = subprocess.run(args, capture_output=True, text=True,
+                            timeout=100 if args[0] == "omarchy-restart-shell" else 8)
+    require(result.returncode == 0, "Command failed: " + " ".join(args))
+    return result.stdout
+
+
+def run(*args):
+    return raw_run(*args).strip()
+
+
+def shell(target, method):
+    return run("omarchy-shell", target, method)
+
+
+class SessionBusy(RuntimeError):
+    pass
+
+
+def idle(recovery=False):
+    layers = json.loads(run("hyprctl", "-j", "layers"))
+    require(layers and all("levels" in m for m in layers.values()), "Cannot read Hyprland layers")
+    for monitor in layers.values():
+        for group in monitor["levels"].values():
+            if any("polkit" in layer["namespace"].lower() for layer in group):
+                raise SessionBusy("Finish the current authorization first")
+    try:
+        lock = json.loads(shell("lock", "status"))
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        if not recovery:
+            raise
+        result = subprocess.run(["omarchy-hyprland-session-locked"], timeout=5)
+        require(result.returncode == 1, "Cannot confirm the session is unlocked")
+        return
+    if any(lock.get(key) is not False for key in ("secure", "requested", "locked", "pending", "sessionLocked")):
+        raise SessionBusy("Unlock the session before switching providers")
+
+
+def ensure_shell():
+    try:
+        if shell("shell", "ping") == "ok":
+            return
+    except (RuntimeError, subprocess.TimeoutExpired):
+        pass
+    idle(recovery=True)
+    run("omarchy-restart-shell")
+
+
+def plugins():
+    return json.loads(shell("shell", "listPlugins"))
+
+
+def provider():
+    entries = plugins()
+    active = [p["id"] for p in entries if p["enabled"] and
+              (p["id"] == STOCK or p.get("clonedFrom") == STOCK)]
+    require(len(active) == 1, "Expected exactly one enabled Polkit provider")
+    return active[0]
+
+
+def shell_path():
+    return (os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") + "/shell"
+
+
+def log_lines():
+    return raw_run("qs", "log", "--no-color", "--log-times", "-n", "-p", shell_path(), "-t", "500").splitlines()
+
+
+def new_log_lines(lines, after):
+    if after is None:
+        return lines
+    if not after:
+        return lines
+    window = after[-min(3, len(after)):]
+    size = len(window)
+    for index in range(len(lines) - size, -1, -1):
+        if lines[index:index + size] == window:
+            return lines[index + size:]
+    return []
+
+
+def has_polkit_ipc():
+    interfaces = run("qs", "ipc", "-p", shell_path(), "show")
+    return "target omarchy.polkit" in interfaces.splitlines()
+
+
+def registered(expected, after=None):
+    if expected == PLUGIN:
+        return shell(STOCK, "arestaStatus") in ("ready", "busy", "prompt")
+    lines = new_log_lines(log_lines(), after)
+    for line in reversed(lines):
+        if "omarchy polkit agent registered" in line:
+            return True
+        if "polkit agent is not registered" in line or "polkit: failed to register" in line:
+            return False
+    if expected != STOCK:
+        return has_polkit_ipc()
+    return False
+
+
+def hotswap(backup, prior, target):
+    if prior == target:
+        try:
+            return provider() == target and registered(target)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            return False
+    if not any(p["id"] == target for p in plugins()):
+        return False
+    idle()
+    switch_config(backup, UNLOADED, prior)
+    try:
+        shell("shell", "reloadConfig")
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + 2.0
+    unloaded = False
+    while time.monotonic() < deadline:
+        try:
+            active = [p["id"] for p in plugins() if p["enabled"] and
+                      (p["id"] == STOCK or p.get("clonedFrom") == STOCK)]
+            if not active and not has_polkit_ipc():
+                unloaded = True
+                break
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.05)
+    if not unloaded:
+        return False
+    time.sleep(0.08)
+    before_log = None
+    if target != PLUGIN:
+        try:
+            before_log = log_lines()
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return False
+    switch_config(backup, target, UNLOADED)
+    try:
+        shell("shell", "reloadConfig")
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.monotonic() + 2.5
+    while time.monotonic() < deadline:
+        try:
+            if provider() == target and registered(target, after=before_log):
+                return True
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.05)
+    return False
+
+
+def restart(expected, recovery=False):
+    deadline = time.monotonic() + 8
+    while True:
+        try:
+            idle(recovery=recovery)
+            break
+        except SessionBusy:
+            if not recovery:
+                raise
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Session busy. Run aresta-polkit retry when idle.")
+            time.sleep(0.25)
+    run("omarchy-restart-shell")
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        try:
+            if shell("shell", "ping") == "ok" and provider() == expected:
+                if registered(expected):
+                    return
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.2)
+    raise RuntimeError("Could not verify " + expected)
+
+
+def write_config(original, config, exact=None):
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as output:
+        temp = Path(output.name)
+        try:
+            output.write(exact or (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode())
+            output.flush()
+            os.fsync(output.fileno())
+            require(not CONFIG.is_symlink() and CONFIG.read_bytes() == original,
+                    "shell.json changed during the switch")
+            os.replace(temp, CONFIG)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def select(config, previous):
+    selected = copy.deepcopy(config)
+    entries = selected.setdefault("plugins", [])
+    disabled = selected.setdefault("disabledPlugins", [])
+    restores = selected.get("cloneSourceRestores", [])
+    ids = [entry["id"] for entry in entries]
+    require(PLUGIN not in ids + disabled + restores and previous not in disabled,
+            "Conflicting provider settings")
+    if previous == STOCK:
+        entries.append({"id": PLUGIN})
+        disabled.append(STOCK)
+        selected["cloneSourceRestores"] = restores + [PLUGIN]
+    else:
+        require(ids.count(previous) == 1 and STOCK in disabled, "Provider and shell.json disagree")
+        entries[ids.index(previous)] = {"id": PLUGIN}
+        if previous in restores:
+            restores[restores.index(previous)] = PLUGIN
+    return selected
+
+
+def selection(before, previous, target):
+    if target == UNLOADED:
+        unloaded = copy.deepcopy(before if previous == STOCK else selection(before, previous, STOCK))
+        disabled = unloaded.setdefault("disabledPlugins", [])
+        if STOCK not in disabled:
+            disabled.append(STOCK)
+        return unloaded
+    if target == previous:
+        return before
+    if target == PLUGIN:
+        return select(before, previous)
+    stock = copy.deepcopy(before)
+    stock["plugins"] = [e for e in stock["plugins"] if e["id"] != previous]
+    stock["disabledPlugins"].remove(STOCK)
+    if previous in stock.get("cloneSourceRestores", []):
+        stock["cloneSourceRestores"].remove(previous)
+    return stock
+
+
+def switch_config(backup, target, source=None):
+    previous = (backup / "previous").read_text()
+    saved = (backup / "shell.json").read_bytes()
+    before = json.loads(saved)
+    raw = CONFIG.read_bytes()
+    config = json.loads(raw)
+    keys = ("plugins", "disabledPlugins", "cloneSourceRestores")
+
+    def owned(entry):
+        return (entry["id"] if isinstance(entry, dict) else entry) in (PLUGIN, STOCK, previous)
+
+    def signature(data):
+        return [list(filter(owned, data.get(key, []))) for key in keys]
+
+    allowed = [source] if source else [previous, STOCK, PLUGIN, UNLOADED]
+    require(any(signature(config) == signature(selection(before, previous, provider_id))
+                for provider_id in allowed), "Conflicting Polkit provider settings")
+    if target == source:
+        return
+    desired = selection(before, previous, target)
+    for key in keys:
+        entries = [entry for entry in config.get(key, []) if not owned(entry)]
+        for index, entry in enumerate(desired.get(key, [])):
+            if owned(entry):
+                entries.insert(index, entry)
+        if entries or key in desired:
+            config[key] = entries
+        else:
+            config.pop(key, None)
+    if config != json.loads(raw):
+        write_config(raw, config, saved if config == before else None)
+
+
+def managed():
+    backup = CURRENT.resolve(strict=True)
+    require(CURRENT.is_symlink() and backup.parent == STATE.resolve()
+            and LINK.is_symlink() and LINK.resolve(strict=True) == backup / "plugin",
+            "Cannot verify ownership of the authorization plugin")
+    return backup
+
+
+def snapshot(saved, previous):
+    run("omarchy-plugin-validate", str(SOURCE))
+    backup = Path(tempfile.mkdtemp(prefix="backup-", dir=STATE))
+    (backup / "shell.json").write_bytes(saved)
+    (backup / "previous").write_text(previous)
+    shutil.copy2(__file__, backup / "aresta-polkit")
+    shutil.copytree(SOURCE, backup / "plugin")
+    run("omarchy-plugin-validate", str(backup / "plugin"))
+    print("Backup:", backup, flush=True)
+    return backup
+
+
+def replace_link(link, target):
+    with tempfile.TemporaryDirectory(dir=link.parent) as tmp:
+        staged = Path(tmp) / "link"
+        staged.symlink_to(target)
+        os.replace(staged, link)
+
+
+def update(backup, selected):
+    require(selected in (PLUGIN, STOCK), "Unexpected Polkit provider")
+    switch_config(backup, selected, selected)
+    new = snapshot((backup / "shell.json").read_bytes(), (backup / "previous").read_text())
+    idle()
+    require(provider() == selected and managed() == backup, "Provider changed before update")
+    if LINK.readlink() != CURRENT / "plugin":
+        replace_link(LINK, CURRENT / "plugin")
+    recovery = "enable" if selected == PLUGIN else "disable"
+    (new / "pending").write_text(recovery)
+    replace_link(CURRENT, new)
+    try:
+        restart(selected)
+        (new / "pending").unlink()
+    except BaseException:
+        (backup / "pending").write_text(recovery)
+        replace_link(CURRENT, backup)
+        restart(selected, recovery=True)
+        (backup / "pending").unlink()
+        raise
+
+
+def finish(backup, action, target):
+    if action == "restore":
+        require(managed() == backup, "Authorization links changed")
+        LINK.unlink()
+        CURRENT.unlink()
+    (backup / "pending").unlink(missing_ok=True)
+    print("Restored" if action == "restore" else "Registered", target)
+
+
+def change(backup, action, prior, first=False):
+    pending = backup / "pending"
+    previous = (backup / "previous").read_text()
+    if action == "retry":
+        action = pending.read_text()
+        require(action in ("restore", "disable", "enable"), "Invalid recovery state")
+    elif not first:
+        require(not pending.exists(), "Run aresta-polkit retry to finish the previous switch")
+        require(prior in (PLUGIN, STOCK), "Unexpected Polkit provider")
+        switch_config(backup, prior, prior)
+    target = {"restore": previous, "disable": STOCK, "enable": PLUGIN}[action]
+    if action == "restore" and previous != STOCK:
+        if not any(p["id"] == previous and p.get("clonedFrom") == STOCK for p in plugins()):
+            print("Previous provider is missing. Using Omarchy.", flush=True)
+            target = STOCK
+    recovery = "restore" if first else "disable" if action == "enable" else action
+    if prior is not None:
+        pending.write_text(recovery)
+    try:
+        if prior is not None and not first and hotswap(backup, prior, target):
+            finish(backup, action, target)
+            return
+        switch_config(backup, target, prior if first else None)
+        restart(target, recovery=prior is None)
+    except BaseException:
+        if prior is not None:
+            switch_config(backup, prior)
+            restart(prior, recovery=True)
+            if first or action == "enable":
+                finish(backup, recovery, prior)
+        raise
+    finish(backup, action, target)
+
+
+def install():
+    require(not os.path.lexists(LINK), "Plugin destination is occupied")
+    require(not CONFIG.is_symlink(), "Refusing to replace a symlinked shell.json")
+    raw = CONFIG.read_bytes()
+    previous = provider()
+    require(previous != PLUGIN, "Aresta authorization is already enabled")
+    select(json.loads(raw), previous)
+    backup = snapshot(raw, previous)
+    LINK.parent.mkdir(exist_ok=True)
+    idle()
+    require(provider() == previous and CONFIG.read_bytes() == raw, "Provider changed before activation")
+    (backup / "pending").write_text("restore")
+    CURRENT.symlink_to(backup)
+    try:
+        LINK.symlink_to(CURRENT / "plugin")
+        idle()
+    except BaseException:
+        if LINK.is_symlink() and LINK.readlink() == CURRENT / "plugin":
+            LINK.unlink()
+        CURRENT.unlink()
+        raise
+    change(backup, "enable", previous, first=True)
+
+
+def main():
+    require(len(sys.argv) == 2 and sys.argv[1] in ("prepare", "install", "enable", "disable", "restore", "retry"),
+            "Usage: aresta-polkit prepare|install|enable|disable|restore|retry")
+    action = sys.argv[1]
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        ensure_shell()
+        idle()
+        if action == "prepare":
+            provider()
+            return
+        if action in ("install", "enable") and not os.path.lexists(CURRENT):
+            install()
+            return
+        backup = managed()
+        if action == "install":
+            require(not (backup / "pending").exists(), "Run aresta-polkit retry before updating")
+            update(backup, provider())
+        elif action == "retry":
+            change(backup, action, None)
+        else:
+            require(not (backup / "pending").exists(), "Run aresta-polkit retry to finish the previous switch")
+            change(backup, action, provider())
+
+
+try:
+    main()
+except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+    sys.exit("aresta-polkit: " + str(error))

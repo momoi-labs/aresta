@@ -20,6 +20,7 @@ inspired by macOS.
 | [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces, rounded corners everywhere |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
 | [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
+| [Authorization](#authorization) | A system prompt with the account, command and optional AI explanations |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
 | [Aresta Settings](#aresta-settings) | Optional app that turns each part on or off |
 
@@ -178,6 +179,42 @@ Pick a style and preview it in Aresta Settings under Animations, or turn
 Animations runs as its own shell plugin (`plugins/animations`), and uses
 compiled Qt 6 shaders for Omarchy wipe and Katana.
 
+## Authorization
+
+![Aresta Settings with the authorization preview and command options](docs/media/authorization.png)
+
+Aresta turns on its Polkit dialog at install time, including installs without
+Settings. Open **Aresta Settings > Authorization** and turn off **Use Aresta
+for authorization** to use the Omarchy dialog. Turn it back on to use Aresta.
+Finish any open requests first. Switching swaps the Polkit agent live without
+restarting the Omarchy shell, falling back to a shell restart only if needed.
+Updates keep your choice. Imports and Restore Defaults leave the agent alone.
+
+Check the account and command before you enter a password. The dialog follows
+your theme and the corner, border and shadow settings in **Windows**. The app
+icon is a hint. For a 1Password system request, use your Linux password.
+Press Esc to cancel. The dialog loads only when needed and clears the typed
+value on submission. A fixed mask stays visible during verification.
+
+The three command options apply to the next request.
+
+- **Show the original system message** switches the heading to Omarchy's
+  wording (`Authorize running command`) while keeping the formatted command
+  box. You can also toggle it with the info button.
+- **Offer AI explanations** enables **Explain command** (`Ctrl+E`) in the
+  dialog, querying Omarchy's configured default agent (`omarchy-default-agent`)
+  in the background while keeping password entry ready. Turning it off hides
+  explanations completely. Private, shortened and drive requests are never sent
+  to AI.
+- **Explain commands automatically** (off by default, available when **Offer AI
+  explanations** is on) starts the AI explanation as soon as the dialog opens.
+
+Try the dialog with `pkexec /usr/bin/echo oi`. Without Settings, run
+`./scripts/aresta-polkit disable` or `./scripts/aresta-polkit enable`.
+Set `authorization_ai = false` in `~/.config/aresta/settings.toml` to hide
+the AI option. If a switch stops midway, use **Retry switch** or run
+`~/.local/state/aresta/polkit/current/aresta-polkit retry`.
+
 ## Keyboard shortcuts
 
 ![The app switcher strip in the middle of the screen, over three windows](docs/media/switcher.png)
@@ -220,13 +257,14 @@ the app launcher.
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
+| Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
 | Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
-| Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
+| Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins except Authorization to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
 
 Each page shows a **Restore Defaults** button when any of its settings differ
 from their defaults. Turning a part off gives back Omarchy's own behavior: the
 Omarchy bar, its dock, status icons, title bars, windows, square corners,
-colored border, menu, default transitions, or its
+colored border, menu, authorization dialog, default transitions, or its
 Super+Q, `` Super+` ``, `` Super+Shift+` ``, Super+Tab and Super+Shift+Tab
 bindings.
 
@@ -274,7 +312,7 @@ from source (with `cargo` or `mise`) if the download fails or on other
 architectures. Pass `--build-from-source` to skip the download and compile from
 source, or `--without-settings` to skip Aresta Settings (and its desktop entry,
 icon and Auto appearance timer). If neither the download nor `cargo`/`mise` is
-available, `./install.sh` skips Aresta Settings automatically; all six plugins,
+available, `./install.sh` skips Aresta Settings automatically. All seven plugins,
 Hyprland rules, themes and `~/.config/aresta/settings.toml` defaults work
 without it.
 
@@ -291,7 +329,7 @@ What `./install.sh` does:
   `~/.config/hypr/hyprland.lua` to `$ARESTA_BACKUP_DIR/hyprland.lua.orig`
   (default `/tmp/aresta`), adds `require("hypr.aresta")` before
   `require("default.hypr.toggles")`, and reloads Hyprland.
-- Links the six shell plugins under `plugins/` into
+- Links six shell plugins under `plugins/` into
   `~/.config/omarchy/plugins` (`plugins/bar`, `plugins/menu`,
   `plugins/switcher`, `plugins/animations`, `plugins/control-center` and
   `plugins/dock`), backs up `~/.config/omarchy/shell.json` to
@@ -299,6 +337,10 @@ What `./install.sh` does:
   Aresta Search, App Switcher, Animations, Control Center and Dock (which turns
   off the Omarchy menu and dock, and disables Rafael Bertholdo's macOS Dock
   plugin when enabled).
+- Installs the [authorization dialog](#authorization) with Python 3. The
+  installer saves the original Polkit agent. It keeps a private backup for
+  each update in `~/.local/state/aresta/polkit/`, including the dialog
+  and the recovery command.
 - Links `themes/aresta-light` and `themes/aresta-dark` into
   `~/.config/omarchy/themes`, and links `hooks/aresta-wallpaper` into
   `~/.config/omarchy/hooks/theme-set.d`, which keeps the current wallpaper on a
@@ -334,10 +376,12 @@ What `./install.sh` does:
 If you installed from a manual clone, run `./uninstall.sh` inside that
 checkout instead.
 
-It restores `shell.json` from the backup (or selects the default bar when
-the file changed since), disables Aresta Search so the Omarchy menu
+It restores the original Polkit agent, even if you used a third-party agent.
+If that agent is gone, it uses Omarchy. It then restores `shell.json` from
+the backup (or selects the default bar if the file has changed), disables
+Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
-Control Center, the app switcher and the animations, removes the six plugin
+Control Center, the app switcher and the animations, removes the seven plugin
 links (including any legacy ones), the theme links, the hook link, the
 `require` line, the Hyprland link, the Aresta Settings binary, launcher entry
 and icon, the `aresta-windows` plugin and the `aresta-auto` timer, then

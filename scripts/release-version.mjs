@@ -16,6 +16,7 @@ const pluginManifests = [
   "plugins/control-center/manifest.json",
   "plugins/dock/manifest.json",
   "plugins/menu/manifest.json",
+  "plugins/polkit/manifest.json",
   "plugins/switcher/manifest.json",
 ];
 

@@ -20,6 +20,12 @@ fn main() {
         "<RCC>\n  <qresource prefix=\"/qt/qml/Aresta/qml\">\n    <file alias=\"TransitionEffect.qml\">{}</file>\n",
         escape(&effect)
     );
+    for name in ["lock.svg", "AuthorizationFrame.qml", "Squircle.qml"] {
+        let path = format!("../plugins/polkit/{name}");
+        println!("cargo::rerun-if-changed={path}");
+        let asset = std::fs::canonicalize(path).expect("missing authorization preview asset");
+        writeln!(qrc, "    <file alias=\"{name}\">{}</file>", escape(&asset)).unwrap();
+    }
     let mut shaders: Vec<PathBuf> = std::fs::read_dir("../plugins/animations/shaders")
         .expect("could not read plugins/animations/shaders")
         .map(|entry| entry.unwrap().path())
@@ -62,6 +68,7 @@ fn main() {
         "qml/FrostedBackdrop.qml",
         "qml/AppearancePreview.qml",
         "qml/AnimationPreview.qml",
+        "qml/AuthorizationPreview.qml",
         "qml/WindowFrame.qml",
         "qml/DoctorPage.qml",
     ]))
