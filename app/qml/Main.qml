@@ -340,7 +340,8 @@ Window {
         { type: "slider", key: "quake_width", requires: "quake_expand", label: qsTr("Width"), display: () => window.consolePanel.w, min: 34, max: 96, unit: "%" },
         { type: "slider", key: "quake_height", requires: "quake_expand", label: qsTr("Height"), min: 26, max: 94, unit: "%" },
         { type: "slider", key: "quake_radius", requires: "quake_expand", label: qsTr("Corner radius"), min: 0, max: 36, unit: "px" },
-        { type: "slider", key: "quake_duration", requires: "quake_expand", label: qsTr("Duration"), min: 160, max: 600, step: 20, unit: "ms" }
+        { type: "slider", key: "quake_duration", requires: "quake_expand", label: qsTr("Duration"), min: 160, max: 600, step: 20, unit: "ms" },
+        { type: "toggle", key: "quake_match_window", requires: "quake_expand", label: qsTr("Match the bar to the window"), hint: qsTr("Paints the menu bar with the console window's color.") }
       ] },
       { title: qsTr("Shortcuts"), requires: { plugin: barPlugin, flag: "quake_expand" }, rows: [
         { type: "toggle", key: "quake_enabled", label: qsTr("Use custom shortcuts"), hint: qsTr("Off uses Super+` to toggle and Super+Shift+` to move when available. If Super+` is taken, Quake tries Super+Alt+`.") },

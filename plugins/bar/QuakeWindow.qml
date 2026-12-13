@@ -45,6 +45,9 @@ PanelWindow {
   property bool previewing: false
   property bool retracting: false
   property bool closeOnOpen: false
+  property color sampled: "transparent"
+  property var sampleSource: null
+  readonly property color fill: settings.quake_match_window && sampled.a > 0 ? sampled : paper
 
   color: "transparent"
   visible: active && !elsewhere && (!monitor?.activeWorkspace?.lastIpcObject?.hasfullscreen || expanded)
@@ -153,11 +156,20 @@ PanelWindow {
   Component.onCompleted: sync()
   onPanelChanged: if (settled && active && !drag && !retracting) refit.restart()
   onRoundingChanged: if (settled && active) refit.restart()
+  onSettledChanged: {
+    sampleSource = null
+    if (settled) sampleWindow.restart()
+  }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
       if (event.name === "configreloaded" && root.settled && root.active) refit.restart()
     }
+  }
+  Timer {
+    id: sampleWindow
+    interval: 150
+    onTriggered: if (root.settled && root.active && root.clients.length === 1 && root.settings.quake_match_window) root.sampleSource = root.clients[0].wayland
   }
   Timer { id: waitForFrame; interval: 65; onTriggered: root.apply(false) }
   Timer { id: awaitOpen; interval: 1000; onTriggered: root.sync() }
@@ -196,7 +208,7 @@ PanelWindow {
     x: frame.x
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      fillColor: root.paper
+      fillColor: root.fill
       strokeColor: "transparent"
       PathSvg {
         path: Quake.outline(surface.width, surface.height, 10 + (root.rounding - 10) * surface.frame.growth, root.settled)
@@ -225,6 +237,55 @@ PanelWindow {
     sourceItem: snapshot
     hideSource: true
     visible: false
+  }
+
+  ScreencopyView {
+    id: corner
+    captureSource: root.sampleSource
+    live: false
+    paintCursor: false
+    width: root.wide
+    height: root.tall
+    onHasContentChanged: if (hasContent) root.sample(cornerPixel)
+  }
+
+  ShaderEffectSource {
+    id: cornerPixel
+    sourceItem: corner
+    hideSource: true
+    sourceRect: Qt.rect(1, 1, 1, 1)
+    width: 1
+    height: 1
+    opacity: 0
+  }
+
+  function sample(source) {
+    Qt.callLater(() => source.grabToImage(result => probe.source = result.url))
+  }
+
+  Image {
+    id: probe
+    width: 1
+    height: 1
+    opacity: 0
+    onStatusChanged: if (status === Image.Ready) reader.requestPaint()
+  }
+
+  Canvas {
+    id: reader
+    width: 1
+    height: 1
+    opacity: 0
+    onPaint: {
+      if (probe.status !== Image.Ready) return
+      var context = getContext("2d")
+      context.clearRect(0, 0, 1, 1)
+      context.drawImage(probe, 0, 0)
+      var data = context.getImageData(0, 0, 1, 1).data
+      var color = Qt.rgba(data[0] / 255, data[1] / 255, data[2] / 255, data[3] / 255)
+      Qt.callLater(() => root.sampled = color)
+      probe.source = ""
+    }
   }
 
   Shape {

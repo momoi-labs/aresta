@@ -24,7 +24,7 @@ Item {
   readonly property string position: "top"
   readonly property bool vertical: false
   readonly property var settings: {
-    var values = { quake_expand: true, quake_position: "center", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
+    var values = { quake_expand: true, quake_position: "center", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, quake_match_window: true, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -573,8 +573,11 @@ Item {
 
         Rectangle {
           anchors.fill: parent
-          color: Qt.tint(Qt.alpha(root.background, root.settings.bar_opacity / 100),
-            Qt.alpha(Commons.Color.background, barWindow.quake?.barFill ?? 0))
+          readonly property color base: Qt.alpha(root.background, root.settings.bar_opacity / 100)
+          readonly property color fill: barWindow.quake?.fill ?? Commons.Color.background
+          readonly property real amount: barWindow.quake?.barFill ?? 0
+          color: Qt.rgba(base.r + (fill.r - base.r) * amount, base.g + (fill.g - base.g) * amount,
+            base.b + (fill.b - base.b) * amount, base.a + (fill.a - base.a) * amount)
         }
 
         RowLayout {
