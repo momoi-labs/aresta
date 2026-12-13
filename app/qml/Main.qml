@@ -331,6 +331,7 @@ Window {
     { id: "quake", name: qsTr("Quake Console"), block: 1, groups: [
       { requires: { plugin: barPlugin }, warning: qsTr("Turn on the Aresta menu bar to expand the console from it."), rows: [
         { type: "toggle", key: "quake_expand", label: qsTr("Use the Aresta Quake console"), hint: qsTr("Off restores Omarchy's layout and slide. Cycle windows keeps its shortcut.") },
+        { type: "app", key: "quake_app", requires: "quake_expand", label: qsTr("Default app"), hint: qsTr("Opens when the Aresta Quake console starts empty. Supports desktop shortcuts (.desktop) or any executable file.") },
         { type: "segment", key: "quake_position", requires: "quake_expand", label: qsTr("Console position"), options: [
           { value: "left", label: qsTr("Left") }, { value: "center", label: qsTr("Center") },
           { value: "right", label: qsTr("Right") }, { value: "free", label: qsTr("Free") }

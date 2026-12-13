@@ -19,7 +19,7 @@ inspired by macOS.
 | [Search](#search) | The Omarchy menu as one search field |
 | [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces and rounded window corners |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
-| [Quake Console](#quake-console) | Position, size, motion and shortcuts for the drop-down console |
+| [Quake Console](#quake-console) | Default app, position, size, motion and shortcuts for the drop-down console |
 | [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
 | [Authorization](#authorization) | A system prompt with the account, command and optional AI explanations |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
@@ -164,7 +164,7 @@ Settings, the Omarchy theme menu or with
 
 ## Quake Console
 
-![A terminal expands from the Aresta menu bar, runs a command and retracts into the bar](docs/media/quake-console.gif)
+![Selecting Ghostty as the Quake console default app in Aresta Settings, then expanding the console from the menu bar](docs/media/quake-console.gif)
 
 Press `` Super+Alt+` `` to toggle the console with the default shortcuts.
 With the Aresta menu bar on, the console expands from the bar and retracts
@@ -181,7 +181,14 @@ a drag. The Aresta layout applies to an empty console or one tiled window.
 Aresta restores the full-width layout if a second window enters or a window
 floats.
 
-In **Aresta Settings > Quake Console**, set **Console position** to
+In **Aresta Settings > Quake Console**, choose the **Default app** that opens
+when the console starts empty. By default it uses Omarchy's default agent
+(`omarchy-agent`). Pick an installed desktop shortcut (`.desktop`) from the
+searchable list, or click **Choose…** to pick any `.desktop` shortcut or
+executable file by path. Apps that hand off new windows to an already running
+instance may still open on their existing workspace.
+
+Set **Console position** to
 **Left**, **Center**, **Right** or **Free**.
 The preview follows the proportions of your monitor. In **Free** mode, drag
 the handle or use the arrow keys to move the console. The handle disappears
@@ -299,11 +306,11 @@ the app launcher.
 | Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
-| Quake Console | Preview the console and adjust its position, size, corners, timing and shortcuts. |
+| Quake Console | Choose the default app, preview the console and adjust its position, size, corners, timing and shortcuts. |
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
 | Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
-| Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file and back up current settings to `~/.config/aresta/backups/`. The selected authorization agent is managed on the Authorization page. |
+| Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file, back up current settings to `~/.config/aresta/backups/` and keep your local Quake default app unchanged. The selected authorization agent is managed on the Authorization page. |
 
 Turning a part off restores Omarchy's own behavior. **Restore Defaults** resets
 a page's settings and is active when a resettable setting differs from its

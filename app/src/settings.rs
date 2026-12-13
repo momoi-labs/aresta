@@ -61,6 +61,7 @@ fn defaults() -> Vec<Entry> {
         ("cycle_enabled", Flag(true)),
         ("quake_enabled", Flag(false)),
         ("quake_expand", Flag(true)),
+        ("quake_app", Text(String::new())),
         ("panels_translucent", Flag(true)),
         ("panels_blur", Flag(true)),
         ("window_rounding", Number(24.0)),
@@ -304,6 +305,7 @@ pub const PAGES: &[Page] = &[
         id: "quake",
         keys: &[
             "quake_expand",
+            "quake_app",
             "quake_position",
             "quake_center",
             "quake_width",
@@ -918,6 +920,30 @@ mod tests {
         let errors = validate_text("title_bar_content = icon\ntitle_bar_tile_button = yes\n");
         let lines: Vec<usize> = errors.iter().map(|error| error.line).collect();
         assert_eq!(lines, [1, 2]);
+    }
+
+    #[test]
+    fn quake_app_defaults_to_empty_and_refreshes_hyprland() {
+        let entry = defaults()
+            .into_iter()
+            .find(|entry| entry.key == "quake_app")
+            .unwrap();
+        assert_eq!(entry.value, Value::Text(String::new()));
+        assert!(entry.hyprland);
+        let mut settings = fresh();
+        assert_eq!(
+            settings.set(
+                "quake_app",
+                Value::Text("/usr/share/applications/foot.desktop".into())
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            settings.restores(page("quake").unwrap()),
+            [("quake_app", Value::Text(String::new()))]
+        );
+        assert!(validate_text("quake_app = \"/usr/share/applications/foot.desktop\"\n").is_empty());
+        assert_eq!(validate_text("quake_app = /usr/bin/foot\n").len(), 1);
     }
 
     #[test]

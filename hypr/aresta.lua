@@ -24,6 +24,7 @@ local settings = {
   cycle_enabled = true,
   quake_enabled = false,
   quake_expand = true,
+  quake_app = "",
   panels_translucent = true,
   panels_blur = true,
   window_rounding = 24,
@@ -450,6 +451,173 @@ function quake.apply(left, right, bottom, radius, show, monitor_id)
   layout(left, right, bottom)
 end
 
+local function shell_quote(str)
+  if str == "" then return "''" end
+  if str:match("^[%w_./:=,@%+%-]+$") then return str end
+  return "'" .. str:gsub("'", "'\\''") .. "'"
+end
+
+local function expand_home(path)
+  local home = os.getenv("HOME") or ""
+  if path == "~" then return home end
+  if path:sub(1, 2) == "~/" then return home .. path:sub(2) end
+  return path
+end
+
+local DESKTOP_LAUNCHER = [=[
+import os, shutil, stat, sys
+def fb():
+  os.execvp("omarchy-agent", ["omarchy-agent", "--pick"])
+def reg(p):
+  try: return stat.S_ISREG(os.stat(p).st_mode)
+  except OSError: return False
+def cmd_ok(p):
+  if not p: return True
+  if "/" in p: return reg(p) and os.access(p, os.X_OK)
+  return shutil.which(p) is not None
+def unesc(raw):
+  out, i, n, m = [], 0, len(raw), {"s":" ","n":"\n","t":"\t","r":"\r","\\":"\\"}
+  while i < n:
+    if raw[i] == "\\" and i + 1 < n and raw[i + 1] in m:
+      out.append(m[raw[i + 1]]); i += 2
+    else:
+      out.append(raw[i]); i += 1
+  return "".join(out)
+def split_exec(raw):
+  args, cur, tok, q, i, n = [], [], False, False, 0, len(raw)
+  while i < n:
+    c = raw[i]
+    if q:
+      if c == "\"": q = False; i += 1
+      elif c == "\\" and i + 1 < n and raw[i + 1] in "\"`$\\":
+        cur.append(raw[i + 1]); i += 2
+      else: cur.append(c); i += 1
+    else:
+      if c.isspace():
+        if tok: args.append("".join(cur)); cur, tok = [], False
+        i += 1
+      elif c == "\"": q, tok = True, True; i += 1
+      else: cur.append(c); tok = True; i += 1
+  if q: return None
+  if tok: args.append("".join(cur))
+  return args
+def expand(arg, name, icon, path):
+  if len(arg) == 2 and arg[0] == "%" and arg[1] in "fFuUdDnNvm": return []
+  if arg == "%i": return ["--icon", icon] if icon else []
+  if arg == "%c": return [name] if name else []
+  if arg == "%k": return [path]
+  out, i, n = [], 0, len(arg)
+  while i < n:
+    if arg[i] == "%" and i + 1 < n:
+      c = arg[i + 1]
+      if c == "%": out.append("%"); i += 2
+      elif c == "c": out.append(name); i += 2
+      elif c == "k": out.append(path); i += 2
+      elif c in "fFuUdDnNvmi": i += 2
+      elif c.isalpha(): return None
+      else: out.append("%"); i += 1
+    else: out.append(arg[i]); i += 1
+  return ["".join(out)]
+def find_desktop(spec):
+  if spec.startswith("/") or spec.startswith("~/"):
+    p = os.path.expanduser(spec)
+    return p if reg(p) else None
+  if "/" in spec: return None
+  home = os.environ.get("HOME", "")
+  dirs = []
+  dh = os.environ.get("XDG_DATA_HOME", "")
+  if dh.startswith("/"): dirs.append(os.path.join(dh, "applications"))
+  elif home: dirs.append(os.path.join(home, ".local/share/applications"))
+  for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+    if d.startswith("/"): dirs.append(os.path.join(d, "applications"))
+  if home: dirs.append(os.path.join(home, ".local/share/flatpak/exports/share/applications"))
+  dirs.append("/var/lib/flatpak/exports/share/applications")
+  for d in dirs:
+    cand = os.path.join(d, spec)
+    if reg(cand): return cand
+    if "-" in spec:
+      nested = os.path.join(d, spec.replace("-", "/"))
+      if reg(nested): return nested
+  return None
+path = find_desktop(sys.argv[1] if len(sys.argv) > 1 else "")
+if not path: fb()
+sec = None
+etype = exec_raw = name = icon = try_exec = workdir = ""
+terminal = hidden = False
+try:
+  with open(path, "r", encoding="utf-8", errors="replace") as f:
+    for line in f:
+      s = line.strip()
+      if not s or s.startswith("#"): continue
+      if s.startswith("[") and s.endswith("]"):
+        if sec == "Desktop Entry": break
+        sec = s[1:-1]
+      elif sec == "Desktop Entry" and "=" in s:
+        k, v = s.split("=", 1)
+        k, v = k.strip(), v.strip()
+        if k == "Type" and not etype: etype = v
+        elif k == "Exec" and not exec_raw: exec_raw = unesc(v)
+        elif k == "Name" and not name: name = unesc(v)
+        elif k == "Icon" and not icon: icon = unesc(v)
+        elif k == "TryExec" and not try_exec: try_exec = unesc(v)
+        elif k == "Terminal": terminal = v == "true"
+        elif k == "Hidden": hidden = v == "true"
+        elif k == "Path" and not workdir: workdir = unesc(v)
+except OSError:
+  fb()
+if hidden or etype != "Application" or not exec_raw or not cmd_ok(try_exec): fb()
+tokens = split_exec(exec_raw)
+if not tokens: fb()
+argv = []
+for tok in tokens:
+  exp = expand(tok, name, icon, path)
+  if exp is None: fb()
+  argv.extend(exp)
+if not argv: fb()
+if terminal: argv = ["omarchy-launch-tui"] + argv
+try:
+  if workdir: os.chdir(workdir)
+  os.execvp(argv[0], argv)
+except OSError:
+  fb()
+]=]
+
+local function resolve_quake_app(spec)
+  if type(spec) ~= "string" then return nil end
+  local trimmed = spec:match("^%s*(.-)%s*$")
+  if trimmed == "" or trimmed:find('["\r\n]') then return nil end
+
+  if trimmed:lower():sub(-8) == ".desktop" then
+    if trimmed:sub(1, 1) == "/" or trimmed:sub(1, 2) == "~/" or not trimmed:find("/", 1, true) then
+      return "exec python3 -c " .. shell_quote(DESKTOP_LAUNCHER) .. " " .. shell_quote(trimmed)
+    end
+    return nil
+  end
+
+  if trimmed:sub(1, 1) == "/" or trimmed:sub(1, 2) == "~/" then
+    local quoted = shell_quote(expand_home(trimmed))
+    return "if [ -f " .. quoted .. " ] && [ -x " .. quoted .. " ]; then exec " .. quoted .. "; else exec omarchy-agent --pick; fi"
+  end
+
+  return nil
+end
+
+quake.resolve_app = resolve_quake_app
+
+local exec_cmd = hl.exec_cmd
+if exec_cmd then
+  hl.exec_cmd = function(cmd, rules, ...)
+    if settings.quake_expand and cmd == "omarchy-agent --pick"
+        and type(rules) == "table" and rules.workspace == CONSOLE .. " silent" then
+      local custom = resolve_quake_app(settings.quake_app)
+      if custom then
+        return exec_cmd(custom, rules, ...)
+      end
+    end
+    return exec_cmd(cmd, rules, ...)
+  end
+end
+
 package.loaded["aresta.quake"] = quake
 hl.layer_rule({ match = { namespace = "^aresta-quake$" }, no_anim = true, animation = "none" })
 
@@ -531,15 +699,17 @@ end
 bind_quake(false)
 
 function quake.refresh()
-  local keys = { quake_expand = true, quake_enabled = false, shortcut_quake_toggle = alt_grave, shortcut_quake_move = shift_grave }
+  local keys = { quake_expand = true, quake_enabled = false, quake_app = "", shortcut_quake_toggle = alt_grave, shortcut_quake_move = shift_grave }
   read_settings(keys)
   keys.quake_expand = keys.quake_expand and bar_enabled
-  local changed = false
+  local bind_changed = false
+  for _, key in ipairs({ "quake_expand", "quake_enabled", "shortcut_quake_toggle", "shortcut_quake_move" }) do
+    if settings[key] ~= keys[key] then bind_changed = true end
+  end
   for key, value in pairs(keys) do
-    if settings[key] ~= value then changed = true end
     settings[key] = value
   end
-  if not changed then return end
+  if not bind_changed then return end
 
   for _, key in ipairs(bound_quake) do hl.unbind(key) end
   bound_quake = {}

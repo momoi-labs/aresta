@@ -55,6 +55,22 @@ pub mod qobject {
         fn preview_quake(self: Pin<&mut Self>);
 
         #[qinvokable]
+        #[cxx_name = "appLabel"]
+        fn app_label(&self, value: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "appDetail"]
+        fn app_detail(&self, value: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "appMissing"]
+        fn app_missing(&self, value: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "desktopApps"]
+        fn desktop_apps(&self) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "setNumber"]
         fn set_number(self: Pin<&mut Self>, key: &QString, value: f64);
 
@@ -265,6 +281,7 @@ pub mod qobject {
     impl cxx_qt::Threading for Backend {}
 }
 
+use crate::apps;
 use crate::authorization;
 use crate::auto;
 use crate::check::{self, ScanResult};
@@ -804,6 +821,35 @@ impl qobject::Backend {
         self.report(spawn("omarchy-shell", &["aresta.quake", "preview"]));
     }
 
+    pub fn app_label(&self, value: &QString) -> QString {
+        QString::from(&apps::describe(&value.to_string()).label)
+    }
+
+    pub fn app_detail(&self, value: &QString) -> QString {
+        QString::from(&apps::describe(&value.to_string()).detail)
+    }
+
+    pub fn app_missing(&self, value: &QString) -> bool {
+        apps::describe(&value.to_string()).missing
+    }
+
+    pub fn desktop_apps(&self) -> QString {
+        let home = theme::home();
+        let rows: Vec<serde_json::Value> = apps::installed()
+            .into_iter()
+            .map(|app| {
+                let short = check::short_path(&app.path, &home);
+                json!({
+                    "name": app.name,
+                    "id": app.id,
+                    "path": app.path.display().to_string(),
+                    "shortPath": short,
+                })
+            })
+            .collect();
+        QString::from(&serde_json::Value::Array(rows).to_string())
+    }
+
     pub fn set_number(self: Pin<&mut Self>, key: &QString, value: f64) {
         let rounded = (value * 10.0).round() / 10.0;
         self.store(key, Value::Number(rounded));
@@ -814,8 +860,16 @@ impl qobject::Backend {
     }
 
     pub fn set_text(mut self: Pin<&mut Self>, key: &QString, value: &QString) {
-        self.as_mut().store(key, Value::Text(value.to_string()));
-        if key.to_string().starts_with("appearance_auto_") && self.error().is_empty() {
+        let name = key.to_string();
+        let text = value.to_string();
+        if name == "quake_app"
+            && let Err(message) = apps::valid_spec(&text)
+        {
+            self.as_mut().report(Err(message));
+            return;
+        }
+        self.as_mut().store(key, Value::Text(text));
+        if name.starts_with("appearance_auto_") && self.error().is_empty() {
             self.run_auto();
         }
     }
@@ -1519,6 +1573,11 @@ impl qobject::Backend {
                 .iter()
                 .map(|folder| format!("Wallpaper folder not found: {folder}")),
         );
+        if let Some(app) = &imported.skipped_quake_app {
+            details.push(format!(
+                "Quake default app kept unchanged (re-select in Quake Console): {app}"
+            ));
+        }
         details.extend(
             failures
                 .iter()

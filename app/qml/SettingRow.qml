@@ -34,6 +34,9 @@ Item {
       let count = revision >= 0 ? Array.from(backend.themeNames(setting.dark)).length : 0
       return setting.dark ? qsTr("%n dark theme(s) installed", "", count) : qsTr("%n light theme(s) installed", "", count)
     }
+    if (setting.type === "app") {
+      return revision >= 0 ? backend.appDetail(backend.text(setting.key)) : (setting.hint || "")
+    }
     if (auto) {
       if (backend.autoError !== "") return qsTr("No location. Auto changes nothing until weather.json or the network gives one.")
       if (backend.autoNext <= 0) return backend.text("appearance_auto_schedule") === "custom" ? qsTr("Finding the next switch...") : qsTr("Finding sunrise and sunset...")
@@ -84,7 +87,8 @@ Item {
       width: parent.width
       topPadding: 1
       text: row.hint
-      color: row.ui.textSecondary
+      color: row.setting.type === "app" && row.revision >= 0 && row.backend.appMissing(row.backend.text(row.setting.key))
+        ? row.ui.record : row.ui.textSecondary
       font.family: row.ui.fontFamily
       font.pixelSize: 11
       wrapMode: Text.Wrap
@@ -111,6 +115,7 @@ Item {
       case "segment": return segmentControl
       case "appearance": return appearanceControl
       case "theme": return themeControl
+      case "app": return appControl
       case "clear": return actionControl
       }
       return null
@@ -344,6 +349,16 @@ Item {
       names: row.revision >= 0 ? row.backend.themeNames(row.setting.dark) : []
       value: row.revision >= 0 ? row.backend.text(row.setting.key) : ""
       onPicked: name => row.backend.pickTheme(row.setting.dark, name)
+    }
+  }
+
+  Component {
+    id: appControl
+    AppPicker {
+      ui: row.ui
+      backend: row.backend
+      value: row.revision >= 0 ? row.backend.text(row.setting.key) : ""
+      onPicked: value => row.backend.setText(row.setting.key, value)
     }
   }
 }
