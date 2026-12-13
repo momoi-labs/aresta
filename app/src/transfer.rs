@@ -66,6 +66,7 @@ pub struct Backup {
 pub struct Imported {
     pub backup: PathBuf,
     pub missing_folders: Vec<String>,
+    pub skipped_quake_app: Option<String>,
 }
 
 fn error(line: usize, message: impl Into<String>) -> ValidationError {
@@ -314,9 +315,21 @@ pub fn import(
     let current = Settings::at(settings_path.to_path_buf());
     let saved = unique(backups_dir, stamp);
     export(&saved, &current, current_plugins)?;
-    settings::write_atomic(settings_path, &backup.settings.serialize())
+    let mut restored = backup.settings.clone();
+    let current_app = match current.get("quake_app") {
+        Some(Value::Text(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let backup_app = match restored.get("quake_app") {
+        Some(Value::Text(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let skipped_quake_app =
+        (!backup_app.is_empty() && backup_app != current_app).then_some(backup_app);
+    restored.set("quake_app", Value::Text(current_app));
+    settings::write_atomic(settings_path, &restored.serialize())
         .map_err(|problem| format!("Could not save {}: {problem}", settings_path.display()))?;
-    let missing_folders = match backup.settings.get("wallpaper_folders") {
+    let missing_folders = match restored.get("wallpaper_folders") {
         Some(Value::List(folders)) => folders
             .iter()
             .filter(|folder| !Path::new(folder).is_dir())
@@ -327,6 +340,7 @@ pub fn import(
     Ok(Imported {
         backup: saved,
         missing_folders,
+        skipped_quake_app,
     })
 }
 
@@ -437,6 +451,34 @@ mod tests {
         assert!(parse(settings).unwrap().plugins.is_empty());
         let agent = crate::authorization::AGENT;
         assert!(parse(&format!("{settings}[plugins]\n\"{agent}\" = true\n")).is_err());
+    }
+
+    #[test]
+    fn importing_preferences_cannot_change_the_quake_default_app() {
+        let base = scratch("quake-app-import");
+        let live = base.join("aresta/settings.toml");
+        let backups = base.join("aresta/backups");
+        fs::create_dir_all(live.parent().unwrap()).unwrap();
+        fs::write(
+            &live,
+            "quake_app = \"/usr/share/applications/foot.desktop\"\n",
+        )
+        .unwrap();
+
+        let untrusted = parse("quake_app = \"/tmp/untrusted.sh\"\nquake_width = 72\n").unwrap();
+        let imported = import(&untrusted, &live, &backups, &[], "20261213-120000").unwrap();
+        assert_eq!(
+            imported.skipped_quake_app.as_deref(),
+            Some("/tmp/untrusted.sh")
+        );
+
+        let now = Settings::at(live);
+        assert_eq!(
+            now.get("quake_app"),
+            Some(&Value::Text("/usr/share/applications/foot.desktop".into()))
+        );
+        assert_eq!(now.get("quake_width"), Some(&Value::Number(72.0)));
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

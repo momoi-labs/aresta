@@ -85,12 +85,16 @@ test("remapping Cycle windows frees Omarchy's console key", () => {
   assert.ok(!list.some(event => event.includes("code:49")))
 })
 
-test("refresh leaves the current bindings alone when only geometry changes", () => {
+test("refresh leaves the current bindings alone when only geometry or app changes", () => {
   const settings = 'shortcut_quake_toggle = "SUPER + J"\n'
-  const list = events(settings, "dev.momoi-labs.aresta", [settings + "quake_width = 70\n", settings])
+  const list = events(settings, "dev.momoi-labs.aresta", [
+    settings + "quake_width = 70\n",
+    settings + 'quake_app = "/usr/share/applications/foot.desktop"\n',
+    settings,
+  ])
   assert.ok(!list.includes("bind SUPER + J"))
   assert.equal(list.filter(event => event === "bind SUPER + ALT + code:49").length, 1)
-  assert.deepEqual(list.slice(list.indexOf("refresh")), ["refresh", "refresh"])
+  assert.deepEqual(list.slice(list.indexOf("refresh")), ["refresh", "refresh", "refresh"])
 })
 
 test("refresh removes both spellings of Omarchy's move binding before taking it over", () => {

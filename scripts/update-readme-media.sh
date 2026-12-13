@@ -681,20 +681,50 @@ target_title_bars() {
 }
 
 target_quake_console() {
-  start_session
-  open_writer
-  hypr "hl.dsp.window.float({ action = 'on', window = 'class:$WRITER' })"
-  place "$WRITER" 75 103 630 420
-  open_terminal
-  hypr "hl.dsp.window.move({ workspace = 'special:qconsole', follow = false, window = 'class:$TERMINAL' })"
-  echo 'quake_duration = 360' >>"$WORK/home/.config/aresta/settings.toml"
+  start_session floating shown
+  mkdir -p "$WORK/home/.config/ghostty"
+  cat >"$WORK/home/.config/ghostty/config" <<'EOF'
+gtk-titlebar = false
+background = ffffff
+foreground = 272727
+shell-integration = none
+cursor-style-blink = false
+resize-overlay = never
+window-padding-x = 14
+window-padding-y = 10
+font-size = 15
+command = bash --noprofile --norc -i
+EOF
+  cat >>"$WORK/home/.config/aresta/settings.toml" <<'EOF'
+quake_duration = 360
+EOF
+  open_settings
+  place "$SETTINGS" 132 58 760 508
+  focus "$SETTINGS"
+  click 228 435
+  hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
   sleep 0.6
   record
-  sleep 0.6
+  sleep 0.5
+  glide 560 260 720 198 280
+  click 720 198
+  sleep 0.55
+  keys -d 55 Ghostty
+  sleep 0.55
+  keys -k Return
+  sleep 0.55
+  grep -qx 'quake_app = "/usr/share/applications/com.mitchellh.ghostty.desktop"' "$WORK/home/.config/aresta/settings.toml" ||
+    fail "the Quake Default app picker did not select Ghostty"
   hypr "hl.dsp.global('aresta:quake')"
-  sleep 0.8
-  in_session hyprctl monitors -j | jq -e 'any(.[]; .specialWorkspace.name == "special:qconsole")' >/dev/null ||
-    fail "the Quake console did not open"
+  for _ in $(seq 1 40); do
+    if in_session hyprctl clients -j | jq -e --arg class "$TERMINAL" 'any(.[]; .class == $class and .workspace.name == "special:qconsole")' >/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+  in_session hyprctl clients -j | jq -e --arg class "$TERMINAL" 'any(.[]; .class == $class and .workspace.name == "special:qconsole")' >/dev/null ||
+    fail "the configured Quake default app did not launch into special:qconsole"
+  sleep 0.5
   keys -d 45 'echo "Aresta Quake console"'
   keys -k Return
   sleep 1.1
