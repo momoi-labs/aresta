@@ -1,5 +1,15 @@
 # aresta
 
+## 0.6.0
+
+### Minor Changes
+
+- 8febdb3: Aresta now handles Polkit requests by default. The dialog follows the theme
+  and window settings. Press Ctrl+E to ask Omarchy's default agent to explain a
+  command. In Aresta Settings > Authorization, enable automatic explanations,
+  turn off AI explanations, or switch back to the Omarchy dialog.
+- f8e0a58: The Quake console expands from the menu bar and retracts completely when closed. Drag its edges and corners to resize it. The new Quake Console page in Aresta Settings lets you position the panel in a preview and adjust its corners, timing and keyboard shortcuts.
+
 ## 0.5.0
 
 ### Minor Changes
