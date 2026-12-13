@@ -25,7 +25,7 @@ inspired by macOS.
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
 | [Aresta Settings](#aresta-settings) | Optional app for preferences, health checks and backups |
 
-Use Aresta Settings to turn individual features on or off.
+Each part has a switch. Turning one off gives back Omarchy's own behavior.
 See [Install](#install) to get started.
 
 ## Menu bar
@@ -305,8 +305,9 @@ the app launcher.
 | Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
 | Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file and back up current settings to `~/.config/aresta/backups/`. The selected authorization agent is managed on the Authorization page. |
 
-**Restore Defaults** resets a page's settings. The button is active when a
-resettable setting differs from its default.
+Turning a part off restores Omarchy's own behavior. **Restore Defaults** resets
+a page's settings and is active when a resettable setting differs from its
+default.
 
 Changes apply at once. The app saves them to
 `~/.config/aresta/settings.toml`, which the Hyprland config and shell plugins
@@ -431,10 +432,10 @@ reloads Hyprland. It keeps your settings file, and you can remove
 ## Credits
 
 The title bar code, dock and install logic draw on Rafael Bertholdo's
-[macOS Dock plugin](https://github.com/rafabertholdo/omarchy-macos), which
+[macOS Dock plugin](https://github.com/rafabertholdo/omarchy-macos) (MIT), which
 builds on Omarchy's dock. The app switcher draws on the
 [Switch Magic plugin](https://github.com/renanmt/switch-magic) by Renan
-Tonheiro. See [LICENSE](LICENSE).
+Tonheiro (MIT). See [LICENSE](LICENSE).
 
 The wordmark uses [Urbanist](https://fonts.google.com/specimen/Urbanist) (SIL
 Open Font License 1.1).

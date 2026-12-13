@@ -41,9 +41,13 @@ Targets: ${GIFS[*]} ${PNGS[*]}
 EOF
 }
 
-in_session() {
+check_session() {
   [[ -n $NESTED_DISPLAY && -S $WORK/runtime/$NESTED_DISPLAY && -S $WORK/runtime/hypr/$NESTED_SIGNATURE/.socket.sock ]] ||
     fail "nested session sockets are unavailable"
+}
+
+in_session() {
+  check_session
   timeout 20 "${SANDBOX[@]}" \
     --setenv WAYLAND_DISPLAY "$NESTED_DISPLAY" \
     --setenv HYPRLAND_INSTANCE_SIGNATURE "$NESTED_SIGNATURE" \
@@ -155,6 +159,39 @@ hl.config({
 })
 hl.monitor({ output = "", mode = "${WIDTH}x${HEIGHT}@60", position = "0x0", scale = $scale })
 EOF
+}
+
+write_control_center_demo() {
+  local plugin="$WORK/home/.config/omarchy/plugins/$PLUGIN.control-center"
+
+  rm "$plugin"
+  cp -r "$REPO/plugins/control-center" "$plugin"
+  cat >"$plugin/data.sh" <<'EOF'
+#!/bin/bash
+cat <<'JSON'
+{"wifi":{"on":true,"ssid":"Home Wi-Fi","signal":82},"bt":{"on":true,"devices":["Keyboard","Headphones"]},"focus":{"on":false},"nightlight":{"on":false},"display":{"percent":70},"sound":{"percent":45,"muted":false,"sink":"Speakers"},"media":{"bus":"org.mpris.MediaPlayer2.demo","player":"Music","status":"Playing","title":"Morning Light","artist":"Sample Artist","art":""}}
+JSON
+EOF
+  printf '#!/bin/bash\nexit 0\n' >"$plugin/act.sh"
+  chmod +x "$plugin/data.sh" "$plugin/act.sh"
+}
+
+write_authorization_demo() {
+  local config="$WORK/home/.config/omarchy" state=".local/state/aresta/polkit"
+  local backup="$WORK/home/$state/backup-demo" agent="$PLUGIN.polkit"
+
+  mkdir -p "$backup"
+  cp -r "$REPO/plugins/polkit" "$backup/plugin"
+  cp "$REPO/scripts/aresta-polkit" "$backup/aresta-polkit"
+  printf 'omarchy.polkit' >"$backup/previous"
+  jq --arg agent "$agent" '
+    .plugins |= map(select(.id != $agent))
+    | .disabledPlugins -= ["omarchy.polkit"]
+  ' "$config/shell.json" >"$backup/shell.json"
+  jq --arg agent "$agent" '.cloneSourceRestores = [$agent]' "$config/shell.json" >"$config/shell.json.demo"
+  mv "$config/shell.json.demo" "$config/shell.json"
+  ln -s backup-demo "$WORK/home/$state/current"
+  ln -sfn "$HOME/$state/current/plugin" "$config/plugins/$agent"
 }
 
 write_theme() {
@@ -318,9 +355,14 @@ restart_shell() {
 
 start_session() {
   local mode=${1:-tiled} cursor=${2:-hidden} bar=${3:-$PLUGIN} dock=${4:-off} scale=${5:-$SCALE}
+  local demo=${6:-}
 
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/aresta-media.XXXXXX")"
   write_home "$mode" "$cursor" "$bar" "$dock" "$scale"
+  case $demo in
+    control-center) write_control_center_demo ;;
+    authorization) write_authorization_demo ;;
+  esac
   write_sandbox
   launch
   wait_for_session
@@ -466,8 +508,12 @@ click() {
 }
 
 record() {
+  check_session
   rm -f "$WORK/stop"
-  in_session bash -c '
+  "${SANDBOX[@]}" \
+    --setenv WAYLAND_DISPLAY "$NESTED_DISPLAY" \
+    --setenv HYPRLAND_INSTANCE_SIGNATURE "$NESTED_SIGNATURE" \
+    bash -c '
       while [[ ! -e $1/stop ]]; do
         if [[ -e $1/pause ]]; then
           sleep 0.04
@@ -557,7 +603,7 @@ target_menu_bar() {
 }
 
 target_control_center() {
-  start_session floating shown
+  start_session floating shown "$PLUGIN" off "$SCALE" control-center
   open_writer
   place "$WRITER" 235 70 660 390
   hypr "hl.dsp.cursor.move({ x = 680, y = 260 })"
@@ -686,7 +732,7 @@ target_animations() {
 }
 
 target_authorization() {
-  start_session floating shown "$PLUGIN" off 1
+  start_session floating shown "$PLUGIN" off 1 authorization
   open_app "$SETTINGS" "env QT_SCALE_FACTOR=0.8 $WORK/repo/app/target/release/aresta-settings"
   place "$SETTINGS" 190 62 900 639
   focus "$SETTINGS"
