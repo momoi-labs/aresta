@@ -24,7 +24,7 @@ Item {
   readonly property string position: "top"
   readonly property bool vertical: false
   readonly property var settings: {
-    var values = { bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
+    var values = { quake_expand: true, quake_position: "center", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -504,6 +504,53 @@ Item {
     }
   }
 
+  function saveQuake(values) {
+    var text = settingsFile.text()
+    for (var key in values) {
+      var line = key + " = " + Number(values[key].toFixed(2))
+      var pattern = new RegExp("^\\s*" + key + "\\s*=.*$", "m")
+      if (pattern.test(text)) text = text.replace(pattern, line)
+      else text += (text && !text.endsWith("\n") ? "\n" : "") + line + "\n"
+    }
+    settingsFile.setText(text)
+  }
+
+  function toggleQuake(preview) {
+    var windows = consoles.instances
+    var current = windows.find(w => w.opened) || windows.find(w => w.expanded) || windows.find(w => w.monitor && w.monitor.focused)
+    if (current) current.toggle(preview)
+  }
+
+  GlobalShortcut { appid: "aresta"; name: "quake"; description: "Toggle Quake console"; onPressed: root.toggleQuake(false) }
+
+  IpcHandler {
+    target: "aresta.quake"
+    function preview(): void { root.toggleQuake(true) }
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name === "activespecial" || event.name === "activespecialv2" || event.name === "configreloaded") {
+        Hyprland.refreshMonitors()
+        Hyprland.refreshToplevels()
+      }
+    }
+  }
+
+  Variants {
+    id: consoles
+    model: Quickshell.screens
+    delegate: QuakeWindow {
+      required property var modelData
+      screen: modelData
+      settings: root.settings
+      paper: Qt.alpha(Commons.Color.background, 1)
+      ink: root.foreground
+      onResized: values => root.saveQuake(values)
+    }
+  }
+
   Variants {
     model: Quickshell.screens
 
@@ -512,6 +559,7 @@ Item {
         id: barWindow
 
         required property var modelData
+        readonly property var quake: consoles.instances.find(w => w.modelData === barWindow.modelData)
 
         screen: modelData
         anchors { top: true; left: true; right: true }
@@ -523,7 +571,8 @@ Item {
 
         Rectangle {
           anchors.fill: parent
-          color: Qt.rgba(root.background.r, root.background.g, root.background.b, root.settings.bar_opacity / 100)
+          color: Qt.tint(Qt.alpha(root.background, root.settings.bar_opacity / 100),
+            Qt.alpha(Commons.Color.background, barWindow.quake?.barFill ?? 0))
         }
 
         RowLayout {

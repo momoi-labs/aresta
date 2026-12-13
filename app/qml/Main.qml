@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import QtQuick.Shapes
 import QtQuick.Window
 import Aresta as App
+import "Quake.js" as Quake
 
 Window {
   id: window
@@ -17,6 +18,12 @@ Window {
   visible: true
   title: qsTr("Aresta Settings")
   color: look.window
+
+  readonly property int reservedHeight: panel === "quake" ? store.reservedHeight(screen.name) : 0
+  readonly property int consoleArea: Math.max(1, screen.height - (reservedHeight || store.number("bar_height")))
+  readonly property bool quakeActive: store.revision >= 0 && store.pluginEnabled(barPlugin) && store.flag("quake_expand")
+  readonly property var consolePanel: store.revision >= 0 ? Quake.panel(screen.width, consoleArea,
+    store.text("quake_position"), store.number("quake_width"), store.number("quake_height"), store.number("quake_center")) : null
 
   property string panel: "appearance"
   property var back: []
@@ -321,6 +328,25 @@ Window {
         { type: "shortcut", key: "shortcut_switcher_previous", label: qsTr("Switch apps backwards") }
       ] }
     ] },
+    { id: "quake", name: qsTr("Quake Console"), block: 1, groups: [
+      { requires: { plugin: barPlugin }, warning: qsTr("Turn on the Aresta menu bar to expand the console from it."), rows: [
+        { type: "toggle", key: "quake_expand", label: qsTr("Use the Aresta Quake console"), hint: qsTr("Off restores Omarchy's layout and slide. Cycle windows keeps its shortcut.") },
+        { type: "segment", key: "quake_position", requires: "quake_expand", label: qsTr("Console position"), options: [
+          { value: "left", label: qsTr("Left") }, { value: "center", label: qsTr("Center") },
+          { value: "right", label: qsTr("Right") }, { value: "free", label: qsTr("Free") }
+        ], otherwise: "center" },
+        { type: "quake_preview", key: "quake_center", label: qsTr("Quake preview") },
+        { type: "slider", key: "quake_width", requires: "quake_expand", label: qsTr("Width"), display: () => window.consolePanel.w, min: 34, max: 96, unit: "%" },
+        { type: "slider", key: "quake_height", requires: "quake_expand", label: qsTr("Height"), min: 26, max: 94, unit: "%" },
+        { type: "slider", key: "quake_radius", requires: "quake_expand", label: qsTr("Corner radius"), min: 0, max: 36, unit: "px" },
+        { type: "slider", key: "quake_duration", requires: "quake_expand", label: qsTr("Duration"), min: 160, max: 600, step: 20, unit: "ms" }
+      ] },
+      { title: qsTr("Shortcuts"), requires: { plugin: barPlugin, flag: "quake_expand" }, rows: [
+        { type: "toggle", key: "quake_enabled", label: qsTr("Use custom shortcuts"), hint: qsTr("Off uses Super+` to toggle and Super+Shift+` to move when available. If Super+` is taken, Quake tries Super+Alt+`.") },
+        { type: "shortcut", key: "shortcut_quake_toggle", requires: "quake_enabled", label: qsTr("Toggle Quake console") },
+        { type: "shortcut", key: "shortcut_quake_move", requires: "quake_enabled", label: qsTr("Move window to Quake console") }
+      ] }
+    ] },
     { id: "animations", name: qsTr("Animations"), block: 1, groups: [
       { rows: [
         { type: "toggle", key: "transitions_enabled", label: qsTr("Use Aresta transitions"), hint: qsTr("Plays the style below when the theme, the wallpaper or a window setting changes. Off brings back Omarchy's default transitions.") },
@@ -343,18 +369,13 @@ Window {
       { title: qsTr("Keyboard Shortcuts"), rows: [
         { type: "toggle", key: "quit_enabled", label: qsTr("Use Quit app"), hint: qsTr("Off brings back Omarchy's Super+Q, which closes only the window") },
         { type: "shortcut", key: "shortcut_quit", label: qsTr("Quit app"), hint: qsTr("Closes every window of the app, on all workspaces") },
-        { type: "toggle", key: "cycle_enabled", label: qsTr("Use Cycle windows"), hint: qsTr("Off brings back Omarchy's Super+`, which toggles the Quake console") },
+        { type: "toggle", key: "cycle_enabled", label: qsTr("Use Cycle windows"), hint: qsTr("Off frees the shortcut. Set the Quake keys in Quake Console.") },
         { type: "shortcut", key: "shortcut_cycle", label: qsTr("Cycle windows of the same app"), hint: qsTr("Skips minimized windows") }
       ] },
       { title: qsTr("Windows"), rows: [
         { type: "omarchy", label: qsTr("Close window"), keys: ["Super", "W"] },
         { type: "omarchy", label: qsTr("Minimize to the Dock"), keys: ["Super", "M"] }
-      ], note: qsTr("Omarchy owns these two. Change them in the Omarchy keybindings.") },
-      { title: qsTr("Quake Console"), rows: [
-        { type: "toggle", key: "quake_enabled", label: qsTr("Use Aresta Quake console keys"), hint: qsTr("Off brings back Omarchy's Super+Shift+`. Super+` toggles the console while Cycle windows is off.") },
-        { type: "shortcut", key: "shortcut_quake_toggle", label: qsTr("Toggle Quake console") },
-        { type: "shortcut", key: "shortcut_quake_move", label: qsTr("Move window to Quake console") }
-      ] }
+      ], note: qsTr("Omarchy owns these two. Change them in the Omarchy keybindings.") }
     ] },
     { id: "doctor", name: qsTr("Doctor"), block: 3, groups: [], terms: [
       { label: qsTr("Export settings") },
@@ -915,7 +936,9 @@ Window {
             readonly property var needs: group.modelData.requires
             readonly property bool blocked: !!needs && (needs.authorization
               ? (store.authorizationState !== "on" && store.authorizationState !== "external") || store.authorizationBusy
-              : !(store.revision >= 0 && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs))))
+              : !(store.revision >= 0
+                && (needs.plugin ? store.pluginEnabled(needs.plugin) : store.flag(needs))
+                && (!needs.flag || store.flag(needs.flag))))
 
             Text {
               visible: !!group.modelData.title
@@ -955,12 +978,13 @@ Window {
                     readonly property bool targeted: window.target !== "" && window.target === modelData.label
                     width: rows.width
                     visible: !modelData.shown || (store.revision >= 0 && modelData.shown())
-                    opacity: group.blocked && sourceComponent !== settingRow ? 0.4 : 1
+                    opacity: group.blocked && sourceComponent !== settingRow && sourceComponent !== quakePreviewRow ? 0.4 : 1
                     onTargetedChanged: if (targeted) Qt.callLater(window.reveal, rowLoader)
                     sourceComponent: group.sources ? null
                       : modelData.type === "appearance_preview" ? appearancePreviewRow
                       : modelData.type === "authorization_preview" ? authorizationPreviewRow
                       : modelData.type === "animation_preview" ? animationPreviewRow
+                      : modelData.type === "quake_preview" ? quakePreviewRow
                       : modelData.type === "wallpaper" ? wallpaperRow
                       : modelData.type === "bar" ? barRow
                       : modelData.type === "dock" ? dockRow
@@ -1017,8 +1041,40 @@ Window {
           height: restoreButton.height
 
           Rectangle {
+            visible: window.currentSection.id === "quake"
+            enabled: window.quakeActive
+            opacity: enabled ? 1 : 0.4
+            anchors.right: restoreButton.left
+            anchors.rightMargin: 10
+            width: playLabel.implicitWidth + 24
+            height: 26
+            radius: 7
+            color: playArea.pressed ? look.control : look.controlSoft
+            border.width: 1
+            border.color: look.controlBorder
+            activeFocusOnTab: true
+            Keys.onReturnPressed: store.previewQuake()
+            Keys.onSpacePressed: store.previewQuake()
+
+            Text {
+              id: playLabel
+              anchors.centerIn: parent
+              text: qsTr("Preview Quake")
+              color: look.text
+              font.family: look.fontFamily
+              font.pixelSize: 13
+            }
+            MouseArea {
+              id: playArea
+              anchors.fill: parent
+              onClicked: store.previewQuake()
+            }
+          }
+
+          Rectangle {
             id: restoreButton
             readonly property bool active: store.revision >= 0 && store.currentWallpaper.length >= 0 && store.themeName.length >= 0
+              && (window.currentSection.id !== "quake" || window.quakeActive)
               && !store.pageDefault(window.currentSection.id)
               && !window.currentSection.groups.every(group => !!group.requires && !store.pluginEnabled(group.requires.plugin))
             anchors.right: parent.right
@@ -1287,6 +1343,19 @@ Window {
     AnimationPreview {
       ui: look
       backend: store
+    }
+  }
+
+  Component {
+    id: quakePreviewRow
+
+    QuakePreview {
+      active: window.quakeActive
+      nativeWidth: Math.min(1, 2 * Math.floor(window.consoleArea / 2) / window.screen.width)
+      ui: look
+      backend: store
+      wallpaper: window.fileUrl(store.currentWallpaper)
+      panel: window.consolePanel
     }
   }
 

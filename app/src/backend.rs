@@ -47,6 +47,14 @@ pub mod qobject {
         fn text(&self, key: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "reservedHeight"]
+        fn reserved_height(&self, name: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "previewQuake"]
+        fn preview_quake(self: Pin<&mut Self>);
+
+        #[qinvokable]
         #[cxx_name = "setNumber"]
         fn set_number(self: Pin<&mut Self>, key: &QString, value: f64);
 
@@ -657,22 +665,26 @@ impl qobject::Backend {
     fn store(mut self: Pin<&mut Self>, key: &QString, value: Value) {
         let folders = self.folders();
         let live = matches!(value, Value::Number(_));
-        let Some(hyprland) = self
-            .as_mut()
-            .rust_mut()
-            .settings
-            .set(&key.to_string(), value)
-        else {
+        let key = key.to_string();
+        let Some(hyprland) = self.as_mut().rust_mut().settings.set(&key, value) else {
             return;
         };
-        let saved = self
+        let mut saved = self
             .settings
             .save()
             .map_err(|error| format!("Could not save {}: {error}", Settings::path().display()));
         if saved.is_ok() {
             let stamp = modified(&Settings::path());
             self.as_mut().rust_mut().settings_stamp = stamp;
-            if hyprland {
+            if hyprland && (key.starts_with("quake_") || key.starts_with("shortcut_quake_")) {
+                saved = spawn(
+                    "hyprctl",
+                    &[
+                        "eval",
+                        r#"local q = package.loaded["aresta.quake"]; if q and q.refresh then q.refresh() else hl.reload_config() end"#,
+                    ],
+                );
+            } else if hyprland {
                 self.as_mut().rust_mut().reload_at = Some(Instant::now() + RELOAD_DELAY);
                 if !live && self.smooth() {
                     freeze_reload();
@@ -771,6 +783,25 @@ impl qobject::Backend {
             Some(Value::Text(text)) => QString::from(text),
             _ => QString::default(),
         }
+    }
+
+    pub fn reserved_height(&self, name: &QString) -> i32 {
+        let name = name.to_string();
+        Command::new("hyprctl")
+            .args(["-j", "monitors"])
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .and_then(|output| {
+                serde_json::from_slice::<Vec<serde_json::Value>>(&output.stdout).ok()
+            })
+            .and_then(|monitors| monitors.into_iter().find(|m| m["name"] == name))
+            .and_then(|m| Some(m["reserved"][1].as_i64()? + m["reserved"][3].as_i64()?))
+            .unwrap_or_default() as i32
+    }
+
+    pub fn preview_quake(self: Pin<&mut Self>) {
+        self.report(spawn("omarchy-shell", &["aresta.quake", "preview"]));
     }
 
     pub fn set_number(self: Pin<&mut Self>, key: &QString, value: f64) {
@@ -1148,6 +1179,9 @@ impl qobject::Backend {
                 true => Ok(()),
                 false => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
             });
+        if result.is_ok() && id.to_string() == transfer::BAR_PLUGIN {
+            self.as_mut().rust_mut().reload_at = Some(Instant::now() + RELOAD_DELAY);
+        }
         self.as_mut().report(result);
         self.as_mut().refresh_plugins();
         self.bump();
@@ -1505,7 +1539,8 @@ impl qobject::Backend {
     }
 
     pub fn row_disabled(&self, key: &QString) -> bool {
-        self.scan.row_disabled(&key.to_string())
+        let key = key.to_string();
+        self.scan.row_disabled(&key) || (key == "quake_duration" && self.reduce_motion())
     }
 
     pub fn effective_flag(&self, key: &QString) -> bool {

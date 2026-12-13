@@ -28,6 +28,7 @@
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
+#include <hyprland/src/state/WorkspaceState.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
 using STextureRenderData     = Render::GL::CHyprOpenGLImpl::STextureRenderData;
@@ -61,6 +62,7 @@ static bool                               g_inWorkspaceTiledPass = false;
 static std::string                        g_shaderFolder;
 static CBox                               g_box;
 static double                             g_rows = 0;
+static bool                               g_quake = false;
 
 static bool hasTitleBar(const PHLWINDOW& window, double height) {
     for (const auto& decoration : window->presentation().decorations()) {
@@ -90,6 +92,9 @@ static bool underTitleBar(CSurfacePassElement& element, CBox& box) {
     const double top = std::round((data.pos.y - monitor->m_position.y) * monitor->m_scale);
     if (std::abs(box.y - top) >= 1 || box.height < 2.0 * data.rounding)
         return false;
+
+    if (data.pWindow->m_workspace && data.pWindow->m_workspace->addressableName() == "special:qconsole" && g_quake)
+        return true;
 
     return hasTitleBar(data.pWindow, data.rounding / monitor->m_scale);
 }
@@ -430,6 +435,24 @@ static bool useShaders(const std::string& folder) {
     return loaded;
 }
 
+static int luaQuake(lua_State*) {
+    g_quake = true;
+    for (const auto& ref : State::workspaceState()->workspaceRefs()) {
+        const auto ws = ref.lock();
+        if (ws && ws->addressableName() == "special:qconsole") {
+            ws->m_renderOffset->warp();
+            ws->m_alpha->warp();
+            break;
+        }
+    }
+    return 0;
+}
+
+static int luaResetQuake(lua_State*) {
+    g_quake = false;
+    return 0;
+}
+
 static int luaBlurredShadow(lua_State*) {
     useShaders(shaderFolder());
     return 0;
@@ -462,9 +485,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     hookTiledShadows(handle);
 
-    if (!HyprlandAPI::addLuaFunction(handle, "aresta_windows", "blurred_shadow", &luaBlurredShadow) ||
+    if (!HyprlandAPI::addLuaFunction(handle, "aresta_windows", "quake", &luaQuake) ||
+        !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "reset_quake", &luaResetQuake) ||
+        !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "blurred_shadow", &luaBlurredShadow) ||
         !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "stock_shadow", &luaStockShadow))
-        throw std::runtime_error("aresta-windows: could not add the shadow switch to the config");
+        throw std::runtime_error("aresta-windows: could not add the window controls to the config");
 
     const auto folder = shaderFolder();
     if (folder.empty() || !useShaders(folder))

@@ -52,6 +52,7 @@ Item {
     && (setting.requires.plugin ? backend.pluginEnabled(setting.requires.plugin) : backend.flag(setting.requires))))
 
   enabled: available
+  onAvailableChanged: if (!available && recording) backend.stopRecording()
   opacity: available ? 1 : 0.4
   implicitHeight: Math.max(42, labels.implicitHeight + 14, control.implicitHeight + 14)
 
@@ -156,7 +157,7 @@ Item {
       to: row.setting.max
       stepSize: row.setting.step || 1
       unit: row.setting.unit || ""
-      value: row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
+      value: row.setting.display ? row.setting.display() : row.revision >= 0 && row.checkRevision >= 0 ? row.backend.effectiveNumber(row.setting.key) : 0
       onMoved: value => row.backend.setNumber(row.setting.key, value)
     }
   }

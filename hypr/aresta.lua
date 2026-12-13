@@ -22,7 +22,8 @@ local settings = {
   switcher_enabled = true,
   quit_enabled = true,
   cycle_enabled = true,
-  quake_enabled = true,
+  quake_enabled = false,
+  quake_expand = true,
   panels_translucent = true,
   panels_blur = true,
   window_rounding = 24,
@@ -51,11 +52,12 @@ local settings = {
   shortcut_quake_move = "SUPER + SHIFT + code:49",
 }
 
-local settings_file = io.open(os.getenv("HOME") .. "/.config/aresta/settings.toml", "r")
-if settings_file then
+local function read_settings(values)
+  local settings_file = io.open(os.getenv("HOME") .. "/.config/aresta/settings.toml", "r")
+  if not settings_file then return end
   for line in settings_file:lines() do
     local key, raw = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
-    local current = key and settings[key]
+    local current = key and values[key]
     if current ~= nil then
       local value
       if type(current) == "string" then
@@ -66,12 +68,14 @@ if settings_file then
         value = tonumber(raw)
       end
       if value ~= nil then
-        settings[key] = value
+        values[key] = value
       end
     end
   end
   settings_file:close()
 end
+
+read_settings(settings)
 
 local function bind(key, description, action, options)
   if settings[key] ~= "" then
@@ -350,29 +354,173 @@ end)
 
 hl.layer_rule({ match = { namespace = "^" .. SWITCHER .. "$" }, no_anim = true, animation = "none" })
 
+local CONSOLE = "special:qconsole"
+local toggle_console = hl.dsp.workspace.toggle_special("qconsole")
+local quake = {}
+
+local bar_enabled = true
+local shell = io.open(os.getenv("HOME") .. "/.config/omarchy/shell.json", "r")
+if shell then
+  local bar = shell:read("*a"):match('"bar"%s*:%s*(%b{})') or ""
+  shell:close()
+  bar_enabled = bar:find('"id"%s*:%s*"dev%.momoi%-labs%.aresta"') ~= nil
+end
+
+settings.quake_expand = settings.quake_expand and bar_enabled
+
+local function alone()
+  local count = 0
+  for _, window in ipairs(hl.get_workspace_windows(CONSOLE)) do
+    if not window.floating then count = count + 1 end
+  end
+  return count <= 1
+end
+
+local function toggle_quake()
+  if settings.quake_expand and alone() and #hl.get_layers({ namespace = "aresta-quake" }) > 0 then
+    emit("quake")
+  else
+    hl.dispatch(toggle_console)
+  end
+end
+
+local function layout(left, right, bottom)
+  hl.workspace_rule({
+    workspace = CONSOLE,
+    gaps_in = 0,
+    gaps_out = { top = 0, left = left, right = right, bottom = bottom },
+    no_border = true,
+  })
+  hl.exec_scheduled_prop_refresh_immediately()
+end
+
+local function restore_layout()
+  local ws = hl.get_workspace(CONSOLE)
+  local monitor = ws and ws.visible and ws.monitor or hl.get_active_monitor()
+  if not monitor or not monitor.scale or monitor.scale <= 0 then return end
+  local width, height = monitor.width, monitor.height
+  if monitor.transform % 2 == 1 then width, height = height, width end
+  local reserved = monitor.reserved
+  width = width / monitor.scale - reserved.left - reserved.right
+  height = height / monitor.scale - reserved.top - reserved.bottom
+  local tall = math.floor(height / 2)
+  local side = alone() and math.max(0, math.floor(width / 2 - tall)) or 0
+  layout(side, side, math.floor(height - tall))
+end
+
+function quake.apply(left, right, bottom, radius, show, monitor_id)
+  local ws = hl.get_workspace(CONSOLE)
+  local open = ws and ws.visible or false
+  if show ~= nil and show ~= open then
+    local monitor = hl.get_monitor(monitor_id)
+    if not monitor then return end
+    monitor:set_special_workspace(show and "qconsole" or nil)
+  end
+  local plugin = hl.plugin.aresta_windows
+  if not settings.quake_expand or not alone() then
+    if quake.radius then
+      hl.window_rule({ name = "aresta-quake", enabled = false })
+      quake.radius = nil
+      if not settings.quake_expand then restore_layout() end
+      if plugin and plugin.reset_quake then plugin.reset_quake() end
+    end
+    return
+  end
+  if plugin and plugin.quake and (show ~= nil or not quake.radius) then plugin.quake() end
+  if show == false or (show == nil and not open) then return end
+  if quake.radius ~= radius then
+    hl.window_rule({
+      name = "aresta-quake",
+      enabled = true,
+      match = { workspace = CONSOLE, float = false },
+      rounding = radius,
+      rounding_power = 2,
+      no_anim = true,
+    })
+    quake.radius = radius
+  end
+  layout(left, right, bottom)
+end
+
+package.loaded["aresta.quake"] = quake
+hl.layer_rule({ match = { namespace = "^aresta-quake$" }, no_anim = true, animation = "none" })
+
+local custom_quake_keys = settings.quake_expand and settings.quake_enabled
+local grave = "SUPER + code:49"
+local alt_grave = "SUPER + ALT + code:49"
+local shift_grave = "SUPER + SHIFT + code:49"
+local taken = {}
+local function reserve(key)
+  taken[settings[key]:gsub("grave$", "code:49")] = true
+end
+
 if settings.switcher_enabled then
   hl.unbind("SUPER + TAB")
   hl.unbind("SUPER + SHIFT + TAB")
+  reserve("shortcut_switcher_next")
+  reserve("shortcut_switcher_previous")
+end
+if settings.quit_enabled then
+  hl.unbind("SUPER + Q")
+  reserve("shortcut_quit")
+end
+if settings.cycle_enabled then reserve("shortcut_cycle") end
+
+if settings.quake_expand or taken[grave] then
+  hl.unbind("SUPER + grave")
+  hl.unbind(grave)
+end
+if custom_quake_keys or taken[shift_grave] then
+  hl.unbind("SUPER + SHIFT + grave")
+  hl.unbind(shift_grave)
+end
+
+if settings.switcher_enabled then
   bind("shortcut_switcher_next", "Switch apps", switcher_step("next", "shortcut_switcher_next"), { repeating = true })
   bind("shortcut_switcher_previous", "Switch apps backwards", switcher_step("previous", "shortcut_switcher_previous"), { repeating = true })
 end
-
 if settings.quit_enabled then
-  hl.unbind("SUPER + Q")
   bind("shortcut_quit", "Quit app (close all its windows)", apps.quit)
 end
-
 if settings.cycle_enabled then
-  hl.unbind("SUPER + grave")
-  hl.unbind("SUPER + code:49")
   bind("shortcut_cycle", "Cycle windows of the same app", apps.cycle)
 end
+local move_console = hl.dsp.window.move({ workspace = CONSOLE, follow = false })
 
-if settings.quake_enabled then
-  hl.unbind("SUPER + SHIFT + grave")
-  hl.unbind("SUPER + SHIFT + code:49")
-  bind("shortcut_quake_toggle", "Toggle Quake console", hl.dsp.workspace.toggle_special("qconsole"))
-  bind("shortcut_quake_move", "Move window to Quake console", hl.dsp.window.move({ workspace = "special:qconsole", follow = false }))
+local function bind_quake(refresh)
+  if custom_quake_keys then
+    bind("shortcut_quake_toggle", "Toggle Quake console", toggle_quake)
+    bind("shortcut_quake_move", "Move window to Quake console", move_console)
+  else
+    if taken[grave] then
+      if not taken[alt_grave] then o.bind(alt_grave, "Toggle Quake console", toggle_quake) end
+    elseif settings.quake_expand or refresh then
+      o.bind(grave, "Toggle Quake console", toggle_quake)
+    end
+    if refresh and not taken[shift_grave] then
+      o.bind(shift_grave, "Move window to Quake console", move_console)
+    end
+  end
+end
+
+bind_quake(false)
+
+function quake.refresh()
+  local keys = { quake_expand = true, quake_enabled = false, shortcut_quake_toggle = alt_grave, shortcut_quake_move = shift_grave }
+  read_settings(keys)
+  if custom_quake_keys then
+    if settings.shortcut_quake_toggle ~= "" then hl.unbind(settings.shortcut_quake_toggle) end
+    if settings.shortcut_quake_move ~= "" then hl.unbind(settings.shortcut_quake_move) end
+  else
+    local toggle = taken[grave] and alt_grave or grave
+    if not taken[toggle] then hl.unbind(toggle) end
+    if not taken[shift_grave] then hl.unbind(shift_grave) end
+  end
+  for key, value in pairs(keys) do settings[key] = value end
+  settings.quake_expand = settings.quake_expand and bar_enabled
+  custom_quake_keys = settings.quake_expand and settings.quake_enabled
+  bind_quake(true)
+  if not settings.quake_expand then quake.apply() end
 end
 
 hl.layer_rule({ match = { namespace = "^aresta-bar$" }, no_anim = true, animation = "none" })
@@ -392,6 +540,7 @@ if installed(WINDOWS) then
   hl.plugin.load(WINDOWS)
   local shadow = hl.plugin.aresta_windows
   if shadow then
+    if shadow.reset_quake then shadow.reset_quake() end
     if settings.windows_enabled then shadow.blurred_shadow() else shadow.stock_shadow() end
   end
 end

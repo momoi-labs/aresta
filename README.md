@@ -19,6 +19,7 @@ inspired by macOS.
 | [Search](#search) | The Omarchy menu as one search field |
 | [Title bars](#title-bars-and-windows) | Traffic lights on floating workspaces, rounded corners everywhere |
 | [Themes](#themes) | Works with every Omarchy theme, plus Aresta Light and Aresta Dark |
+| [Quake Console](#quake-console) | Position, size, motion and shortcuts for the drop-down console |
 | [Animations](#animations) | Crossfade, Omarchy wipe and Katana transitions for theme, wallpaper and window changes |
 | [Authorization](#authorization) | A system prompt with the account, command and optional AI explanations |
 | [Shortcuts](#keyboard-shortcuts) | Super+Tab, Super+Q and other app keys on Super |
@@ -160,6 +161,44 @@ light and a dark version, and a theme switch keeps the same one. Pick the
 themes in Aresta Settings, the Omarchy theme menu or with
 `omarchy-theme-set "Aresta Light"`.
 
+## Quake Console
+
+Press `` Super+Alt+` `` to toggle the console with the default shortcuts.
+With the Aresta menu bar on, the console expands from the bar and retracts
+completely when closed. That bar takes the console's background color while
+the console is open and returns to its configured opacity when it closes.
+
+By default, the console opens in the center at 60% of the screen width
+and 60% of the available height. It has a 24 px corner radius and a
+180 ms animation. Custom shortcuts are off by default.
+
+Click outside, click the middle of the bottom edge or pull it up to close.
+Drag an edge to resize, or a corner to change both dimensions. Escape cancels
+a drag. Omarchy keeps its full-width layout for multiple tiled windows.
+
+In **Aresta Settings > Quake Console**, set **Console position** to
+**Left**, **Center**, **Right** or **Free**.
+The preview follows the proportions of your monitor. In **Free** mode, drag
+the handle or use the arrow keys to move the console. The handle disappears
+at maximum width. Select **Center** under **Console position** to recenter it.
+The preview plays the opening animation when you enable the console or
+change the duration. With system animations off, the preview opens
+immediately and the duration slider is unavailable. **Preview Quake** opens
+the actual workspace briefly.
+
+Turn off **Use the Aresta Quake console** to restore Omarchy's slide and
+layout without reloading Hyprland. The preview shows the standard centered
+console at half the usable screen height. The other controls stay disabled
+until you turn it back on. Aresta keeps your settings.
+
+Turning off either the console customization or **Use custom shortcuts**
+disables the saved Quake bindings. Other active shortcuts take priority.
+Quake uses `` Super+Shift+` `` to move a window and `` Super+` `` to toggle
+the console when those keys are free. If Cycle windows or another command
+uses `` Super+` ``, Quake tries `` Super+Alt+` ``. If both are in use, turn on
+**Use custom shortcuts** and pick a free toggle key. Clearing a custom
+shortcut leaves that action unbound.
+
 ## Animations
 
 ![Previewing the Crossfade, Omarchy wipe and Katana transition styles in Aresta Settings](docs/media/animations.gif)
@@ -226,7 +265,7 @@ the AI option. If a switch stops midway, use **Retry switch** or run
 | Super+W | Close only the window (unchanged) |
 | Super+M | Minimize the window to the dock (Omarchy's binding, unchanged) |
 | `` Super+` `` | Cycle between windows of the same app, skipping minimized ones |
-| `` Super+Alt+` `` | Quake console, moved from `` Super+` `` |
+| `` Super+Alt+` `` | Toggle the Quake console with Cycle windows on. See [Quake Console](#quake-console) for other bindings. |
 
 The app switcher shows one icon per app in most-recently-used order, in a
 rounded strip in the middle of the screen. Hold Super, press Tab or Shift+Tab
@@ -256,9 +295,10 @@ the app launcher.
 | Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
+| Quake Console | Preview the console and adjust its position, size, corners, timing and shortcuts. |
 | Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
-| Shortcuts | Quit app, Cycle windows and the Quake console keys on or off, and new shortcuts for them. Omarchy's own bindings show as read-only. |
+| Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
 | Doctor | Checks that the Aresta parts run as set and lists any issue with a fix. Backup & Restore exports your settings and the on or off state of the Aresta plugins except Authorization to a TOML file, and imports one back. Import checks the whole file first and names the line of any error. Before it changes anything, it saves your current settings to `~/.config/aresta/backups/`. |
 
 Each page shows a **Restore Defaults** button when any of its settings differ
