@@ -85,11 +85,48 @@ test("remapping Cycle windows frees Omarchy's console key", () => {
   assert.ok(!list.some(event => event.includes("code:49")))
 })
 
-test("Quake ignores saved custom keys by default on startup and refresh", () => {
+test("refresh leaves the current bindings alone when only geometry changes", () => {
   const settings = 'shortcut_quake_toggle = "SUPER + J"\n'
-  const list = events(settings, "dev.momoi-labs.aresta", [settings])
+  const list = events(settings, "dev.momoi-labs.aresta", [settings + "quake_width = 70\n", settings])
   assert.ok(!list.includes("bind SUPER + J"))
-  assert.equal(list.filter(event => event === "bind SUPER + ALT + code:49").length, 2)
+  assert.equal(list.filter(event => event === "bind SUPER + ALT + code:49").length, 1)
+  assert.deepEqual(list.slice(list.indexOf("refresh")), ["refresh", "refresh"])
+})
+
+test("refresh removes both spellings of Omarchy's move binding before taking it over", () => {
+  const settings = "quake_expand = true\nquake_enabled = false\ncycle_enabled = true\n"
+  const list = events(settings, "dev.momoi-labs.aresta", [settings + 'shortcut_quake_move = "SUPER + K"\n'])
+  const refresh = list.slice(list.indexOf("refresh"))
+  assert.ok(!list.slice(0, list.indexOf("refresh")).includes("unbind SUPER + SHIFT + grave"))
+  assert.deepEqual(refresh, [
+    "refresh", "unbind SUPER + ALT + code:49", "bind SUPER + ALT + code:49",
+    "unbind SUPER + SHIFT + grave", "unbind SUPER + SHIFT + code:49", "bind SUPER + SHIFT + code:49",
+  ])
+})
+
+test("enabling expansion live removes both spellings of Omarchy's toggle binding", () => {
+  const settings = "cycle_enabled = false\n"
+  const list = events(settings + "quake_expand = false\n", "dev.momoi-labs.aresta", [settings + "quake_expand = true\n"])
+  assert.deepEqual(list.slice(list.indexOf("refresh")), [
+    "refresh", "unbind SUPER + grave", "unbind SUPER + code:49", "bind SUPER + code:49",
+    "unbind SUPER + SHIFT + grave", "unbind SUPER + SHIFT + code:49", "bind SUPER + SHIFT + code:49",
+  ])
+})
+
+test("refresh leaves Omarchy's stock bindings alone while expansion stays off", () => {
+  const settings = "quake_expand = false\ncycle_enabled = false\n"
+  const list = events(settings, "dev.momoi-labs.aresta", [settings + 'quake_enabled = true\nshortcut_quake_toggle = "SUPER + J"\n'])
+  assert.deepEqual(list.slice(list.indexOf("refresh")), ["refresh"])
+})
+
+test("enabling custom Quake keys live keeps active shortcuts in the stock slots", () => {
+  const settings = 'shortcut_quit = "SUPER + SHIFT + grave"\n'
+  const list = events(settings + "quake_expand = false\n", "dev.momoi-labs.aresta", [
+    settings + 'quake_enabled = true\nshortcut_quake_toggle = "SUPER + J"\nshortcut_quake_move = "SUPER + K"\n',
+  ])
+  assert.deepEqual(list.slice(list.indexOf("refresh")), [
+    "refresh", "unbind SUPER + ALT + code:49", "bind SUPER + J", "bind SUPER + K",
+  ])
 })
 
 test("custom Quake bindings require the Aresta bar", () => {

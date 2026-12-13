@@ -18,11 +18,11 @@ PanelWindow {
   signal resized(var values)
 
   readonly property var monitor: screen ? Hyprland.monitorFor(screen) : null
-  readonly property var info: monitor ? monitor.lastIpcObject : ({})
+  readonly property var info: monitor?.lastIpcObject ?? ({})
   readonly property bool opened: info.specialWorkspace?.name === "special:qconsole"
   readonly property bool elsewhere: Hyprland.monitors.values.some(m => m !== monitor && m.lastIpcObject?.specialWorkspace?.name === "special:qconsole")
   readonly property var clients: Hyprland.toplevels.values.filter(w => w.workspace?.name === "special:qconsole")
-  readonly property bool single: clients.length === 0 || (clients.length === 1 && !clients[0].lastIpcObject.floating)
+  readonly property bool single: clients.length === 0 || (clients.length === 1 && !clients[0].lastIpcObject?.floating)
   readonly property bool active: settings.quake_expand && single
   readonly property real barFill: active && !elsewhere ? surface.frame.barFill : 0
   readonly property string position: settings.quake_position
@@ -47,13 +47,13 @@ PanelWindow {
   property bool closeOnOpen: false
 
   color: "transparent"
-  visible: active && !elsewhere && (!monitor?.activeWorkspace?.lastIpcObject.hasfullscreen || expanded)
+  visible: active && !elsewhere && (!monitor?.activeWorkspace?.lastIpcObject?.hasfullscreen || expanded)
   anchors { top: true; left: true; right: true }
   implicitHeight: expanded ? area : 21
   exclusionMode: ExclusionMode.Normal
   WlrLayershell.namespace: "aresta-quake"
   WlrLayershell.layer: WlrLayer.Top
-  WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+  WlrLayershell.keyboardFocus: root.drag ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   mask: Region {
     width: root.expanded ? root.extent : 0
     height: root.expanded ? root.area : 0
@@ -67,8 +67,7 @@ PanelWindow {
   }
 
   function apply(show) {
-    var args = [panel.left, panel.right, panel.bottom, rounding]
-    if (show !== undefined) args.push(show, info.id ?? -1)
+    var args = [panel.left, panel.right, panel.bottom, rounding, show === undefined ? "nil" : show, info.id ?? -1]
     Quickshell.execDetached(["hyprctl", "eval", 'package.loaded["aresta.quake"].apply(' + args.join(",") + ")"])
   }
 
@@ -111,7 +110,22 @@ PanelWindow {
     if (drag || motion.running) return
     goal = opened
     progress = opened ? 1 : 0
-    if (opened && active) apply()
+    if (opened) apply()
+  }
+
+  function resetInteraction() {
+    motion.stop()
+    awaitOpen.stop()
+    waitForFrame.stop()
+    closePreview.stop()
+    refit.stop()
+    closeOnOpen = false
+    retracting = false
+    previewing = false
+    drag = null
+    draft = null
+    goal = false
+    progress = 0
   }
 
   onOpenedChanged: {
@@ -122,27 +136,19 @@ PanelWindow {
     } else if (retracting && !opened) {
       retracting = false
       waitForFrame.stop()
-      move(goal)
+      if (!drag) move(goal)
     } else {
       sync()
     }
   }
-  onElsewhereChanged: if (elsewhere) {
-    motion.stop()
-    awaitOpen.stop()
-    closeOnOpen = false
-    waitForFrame.stop()
-    closePreview.stop()
-    retracting = false
-    previewing = false
-    drag = null
-    draft = null
-    goal = false
-    progress = 0
-  }
+  onElsewhereChanged: if (elsewhere) resetInteraction()
   onActiveChanged: {
-    if (opened && !single) apply()
-    sync()
+    if (!active) {
+      resetInteraction()
+      if (opened) apply()
+    } else {
+      sync()
+    }
   }
   Component.onCompleted: sync()
   onPanelChanged: if (settled && active && !drag && !retracting) refit.restart()
@@ -259,7 +265,9 @@ PanelWindow {
     var action = drag
     drag = null
     if (action.side === "retract") {
-      move(cancel ? action.open : action.moved ? progress > 0.5 : !action.open)
+      var target = cancel ? action.open : action.moved ? progress > 0.5 : !action.open
+      if (retracting) goal = target
+      else move(target)
     } else if (draft) {
       if (!cancel) {
         var values = {}
@@ -315,7 +323,10 @@ PanelWindow {
       var dy = mouse.y - press.y
       if (press.side === "retract") {
         if (!press.moved && Math.abs(dy) <= 3) return
-        if (!press.moved && root.opened) root.apply(false)
+        if (!press.moved && root.opened) {
+          root.retracting = true
+          root.apply(false)
+        }
         press.moved = true
         root.progress = Quake.clamp(press.start + dy / root.tall, 0, 1)
       } else {

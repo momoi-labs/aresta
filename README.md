@@ -174,7 +174,9 @@ and 60% of the available height. It has a 24 px corner radius and a
 
 Click outside, click the middle of the bottom edge or pull it up to close.
 Drag an edge to resize, or a corner to change both dimensions. Escape cancels
-a drag. Omarchy keeps its full-width layout for multiple tiled windows.
+a drag. The Aresta layout applies to an empty console or one tiled window.
+Aresta restores the full-width layout if a second window enters or a window
+floats.
 
 In **Aresta Settings > Quake Console**, set **Console position** to
 **Left**, **Center**, **Right** or **Free**.
@@ -183,8 +185,8 @@ the handle or use the arrow keys to move the console. The handle disappears
 at maximum width. Select **Center** under **Console position** to recenter it.
 The preview plays the opening animation when you enable the console or
 change the duration. With system animations off, the preview opens
-immediately and the duration slider is unavailable. **Preview Quake** opens
-the actual workspace briefly.
+immediately and the duration slider is unavailable. When the Aresta layout
+is available, **Preview Quake** briefly opens a closed console.
 
 Turn off **Use the Aresta Quake console** to restore Omarchy's slide and
 layout without reloading Hyprland. The preview shows the standard centered
@@ -265,7 +267,7 @@ the AI option. If a switch stops midway, use **Retry switch** or run
 | Super+W | Close only the window (unchanged) |
 | Super+M | Minimize the window to the dock (Omarchy's binding, unchanged) |
 | `` Super+` `` | Cycle between windows of the same app, skipping minimized ones |
-| `` Super+Alt+` `` | Toggle the Quake console with Cycle windows on. See [Quake Console](#quake-console) for other bindings. |
+| `` Super+Alt+` `` | Toggle the Quake console with the default Cycle windows binding. See [Quake Console](#quake-console) for other bindings. |
 
 The app switcher shows one icon per app in most-recently-used order, in a
 rounded strip in the middle of the screen. Hold Super, press Tab or Shift+Tab

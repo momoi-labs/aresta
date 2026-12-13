@@ -369,19 +369,8 @@ end
 settings.quake_expand = settings.quake_expand and bar_enabled
 
 local function alone()
-  local count = 0
-  for _, window in ipairs(hl.get_workspace_windows(CONSOLE)) do
-    if not window.floating then count = count + 1 end
-  end
-  return count <= 1
-end
-
-local function toggle_quake()
-  if settings.quake_expand and alone() and #hl.get_layers({ namespace = "aresta-quake" }) > 0 then
-    emit("quake")
-  else
-    hl.dispatch(toggle_console)
-  end
+  local windows = hl.get_workspace_windows(CONSOLE)
+  return #windows == 0 or (#windows == 1 and not windows[1].floating)
 end
 
 local function layout(left, right, bottom)
@@ -408,24 +397,43 @@ local function restore_layout()
   layout(side, side, math.floor(height - tall))
 end
 
+local function reset_quake()
+  if not quake.radius then return end
+  hl.window_rule({ name = "aresta-quake", enabled = false })
+  quake.radius = nil
+  restore_layout()
+  local plugin = hl.plugin.aresta_windows
+  if plugin and plugin.reset_quake then plugin.reset_quake() end
+end
+
+local function toggle_quake()
+  if settings.quake_expand and alone() and #hl.get_layers({ namespace = "aresta-quake" }) > 0 then
+    emit("quake")
+  else
+    reset_quake()
+    hl.dispatch(toggle_console)
+  end
+end
+
 function quake.apply(left, right, bottom, radius, show, monitor_id)
   local ws = hl.get_workspace(CONSOLE)
-  local open = ws and ws.visible or false
-  if show ~= nil and show ~= open then
+  local open = ws and ws.visible
+  local owner = open and ws.monitor
+  if owner and monitor_id ~= nil and owner.id ~= monitor_id then return end
+  if show == false and (not owner or owner.id ~= monitor_id) then return end
+
+  local eligible = settings.quake_expand and alone()
+  if not eligible then reset_quake() end
+  if show == false then
+    owner:set_special_workspace(nil)
+  elseif show == true and eligible and not open then
     local monitor = hl.get_monitor(monitor_id)
     if not monitor then return end
-    monitor:set_special_workspace(show and "qconsole" or nil)
+    monitor:set_special_workspace("qconsole")
   end
+  if not eligible then return end
+
   local plugin = hl.plugin.aresta_windows
-  if not settings.quake_expand or not alone() then
-    if quake.radius then
-      hl.window_rule({ name = "aresta-quake", enabled = false })
-      quake.radius = nil
-      if not settings.quake_expand then restore_layout() end
-      if plugin and plugin.reset_quake then plugin.reset_quake() end
-    end
-    return
-  end
   if plugin and plugin.quake and (show ~= nil or not quake.radius) then plugin.quake() end
   if show == false or (show == nil and not open) then return end
   if quake.radius ~= radius then
@@ -445,13 +453,22 @@ end
 package.loaded["aresta.quake"] = quake
 hl.layer_rule({ match = { namespace = "^aresta-quake$" }, no_anim = true, animation = "none" })
 
-local custom_quake_keys = settings.quake_expand and settings.quake_enabled
 local grave = "SUPER + code:49"
 local alt_grave = "SUPER + ALT + code:49"
 local shift_grave = "SUPER + SHIFT + code:49"
 local taken = {}
+local cleared_stock = {}
+local bound_quake = {}
+
 local function reserve(key)
   taken[settings[key]:gsub("grave$", "code:49")] = true
+end
+
+local function clear_stock(key)
+  if cleared_stock[key] then return end
+  hl.unbind((key:gsub("code:49$", "grave")))
+  hl.unbind(key)
+  cleared_stock[key] = true
 end
 
 if settings.switcher_enabled then
@@ -467,12 +484,10 @@ end
 if settings.cycle_enabled then reserve("shortcut_cycle") end
 
 if settings.quake_expand or taken[grave] then
-  hl.unbind("SUPER + grave")
-  hl.unbind(grave)
+  clear_stock(grave)
 end
-if custom_quake_keys or taken[shift_grave] then
-  hl.unbind("SUPER + SHIFT + grave")
-  hl.unbind(shift_grave)
+if (settings.quake_expand and settings.quake_enabled) or taken[shift_grave] then
+  clear_stock(shift_grave)
 end
 
 if settings.switcher_enabled then
@@ -487,18 +502,28 @@ if settings.cycle_enabled then
 end
 local move_console = hl.dsp.window.move({ workspace = CONSOLE, follow = false })
 
+local function bind_quake_key(key, description, action)
+  if key == "" or taken[key:gsub("grave$", "code:49")] then return end
+  o.bind(key, description, action)
+  bound_quake[#bound_quake + 1] = key
+end
+
 local function bind_quake(refresh)
-  if custom_quake_keys then
-    bind("shortcut_quake_toggle", "Toggle Quake console", toggle_quake)
-    bind("shortcut_quake_move", "Move window to Quake console", move_console)
+  if settings.quake_expand and settings.quake_enabled then
+    if not taken[grave] then clear_stock(grave) end
+    if not taken[shift_grave] then clear_stock(shift_grave) end
+    bind_quake_key(settings.shortcut_quake_toggle, "Toggle Quake console", toggle_quake)
+    bind_quake_key(settings.shortcut_quake_move, "Move window to Quake console", move_console)
   else
     if taken[grave] then
-      if not taken[alt_grave] then o.bind(alt_grave, "Toggle Quake console", toggle_quake) end
-    elseif settings.quake_expand or refresh then
-      o.bind(grave, "Toggle Quake console", toggle_quake)
+      bind_quake_key(alt_grave, "Toggle Quake console", toggle_quake)
+    elseif settings.quake_expand or cleared_stock[grave] then
+      clear_stock(grave)
+      bind_quake_key(grave, "Toggle Quake console", toggle_quake)
     end
-    if refresh and not taken[shift_grave] then
-      o.bind(shift_grave, "Move window to Quake console", move_console)
+    if refresh and not taken[shift_grave] and (settings.quake_expand or cleared_stock[shift_grave]) then
+      clear_stock(shift_grave)
+      bind_quake_key(shift_grave, "Move window to Quake console", move_console)
     end
   end
 end
@@ -508,19 +533,18 @@ bind_quake(false)
 function quake.refresh()
   local keys = { quake_expand = true, quake_enabled = false, shortcut_quake_toggle = alt_grave, shortcut_quake_move = shift_grave }
   read_settings(keys)
-  if custom_quake_keys then
-    if settings.shortcut_quake_toggle ~= "" then hl.unbind(settings.shortcut_quake_toggle) end
-    if settings.shortcut_quake_move ~= "" then hl.unbind(settings.shortcut_quake_move) end
-  else
-    local toggle = taken[grave] and alt_grave or grave
-    if not taken[toggle] then hl.unbind(toggle) end
-    if not taken[shift_grave] then hl.unbind(shift_grave) end
+  keys.quake_expand = keys.quake_expand and bar_enabled
+  local changed = false
+  for key, value in pairs(keys) do
+    if settings[key] ~= value then changed = true end
+    settings[key] = value
   end
-  for key, value in pairs(keys) do settings[key] = value end
-  settings.quake_expand = settings.quake_expand and bar_enabled
-  custom_quake_keys = settings.quake_expand and settings.quake_enabled
+  if not changed then return end
+
+  for _, key in ipairs(bound_quake) do hl.unbind(key) end
+  bound_quake = {}
   bind_quake(true)
-  if not settings.quake_expand then quake.apply() end
+  if not settings.quake_expand then reset_quake() end
 end
 
 hl.layer_rule({ match = { namespace = "^aresta-bar$" }, no_anim = true, animation = "none" })

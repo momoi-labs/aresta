@@ -518,7 +518,7 @@ Item {
   function toggleQuake(preview) {
     var windows = consoles.instances
     var current = windows.find(w => w.opened) || windows.find(w => w.expanded) || windows.find(w => w.monitor && w.monitor.focused)
-    if (current) current.toggle(preview)
+    if (current && (!preview || !current.opened)) current.toggle(preview)
   }
 
   GlobalShortcut { appid: "aresta"; name: "quake"; description: "Toggle Quake console"; onPressed: root.toggleQuake(false) }
@@ -533,6 +533,8 @@ Item {
     function onRawEvent(event) {
       if (event.name === "activespecial" || event.name === "activespecialv2" || event.name === "configreloaded") {
         Hyprland.refreshMonitors()
+        Hyprland.refreshToplevels()
+      } else if (event.name === "changefloatingmode") {
         Hyprland.refreshToplevels()
       }
     }

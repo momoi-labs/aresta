@@ -93,7 +93,7 @@ static bool underTitleBar(CSurfacePassElement& element, CBox& box) {
     if (std::abs(box.y - top) >= 1 || box.height < 2.0 * data.rounding)
         return false;
 
-    if (data.pWindow->m_workspace && data.pWindow->m_workspace->addressableName() == "special:qconsole" && g_quake)
+    if (g_quake && !data.pWindow->isFloating() && data.pWindow->m_workspace && data.pWindow->m_workspace->addressableName() == "special:qconsole")
         return true;
 
     return hasTitleBar(data.pWindow, data.rounding / monitor->m_scale);

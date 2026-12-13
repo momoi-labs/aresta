@@ -446,7 +446,8 @@ mod tests {
         let file = base.join("out/aresta-settings.toml");
         let mut plugins = all_on();
         plugins[1].1 = false;
-        let source = customized(&base);
+        let mut source = customized(&base);
+        source.set("quake_width", Value::Number(0.0));
         export(&file, &source, &plugins).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("format_version = 1\n\n[settings]\n"));
@@ -479,7 +480,7 @@ mod tests {
         let raw = base.join("settings.toml");
         fs::write(
             &raw,
-            "# copied\ndock_size = 64\ntransitions_style = \"katana\"\n",
+            "# copied\ndock_size = 64\ntransitions_style = \"katana\"\nquake_width = 0\n",
         )
         .unwrap();
         fs::create_dir_all(live.parent().unwrap()).unwrap();
@@ -489,6 +490,7 @@ mod tests {
         import(&backup, &live, &base.join("backups"), &all_on(), "s").unwrap();
         let now = Settings::at(live.clone());
         assert_eq!(now.get("dock_size"), Some(&Value::Number(64.0)));
+        assert_eq!(now.get("quake_width"), Some(&Value::Number(0.0)));
         assert_eq!(
             now.get("transitions_style"),
             Some(&Value::Text("katana".into()))
