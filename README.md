@@ -168,8 +168,10 @@ Settings, the Omarchy theme menu or with
 
 Press `` Super+Alt+` `` to toggle the console with the default shortcuts.
 With the Aresta menu bar on, the console expands from the bar and retracts
-completely when closed. That bar takes the console's background color while
-the console is open and returns to its configured opacity when it closes.
+completely when closed. While the console is open, the bar takes the color of
+the console window, read from its top-left corner. Turn off **Match the bar to
+the window** to use the theme background instead. The bar returns to its
+configured opacity when the console closes.
 
 By default, the console opens in the center at 60% of the screen width
 and 60% of the available height. It has a 24 px corner radius and a
