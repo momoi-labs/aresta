@@ -47,6 +47,8 @@ PanelWindow {
   property bool closeOnOpen: false
   property color sampled: "transparent"
   property var sampleSource: null
+  property int capture: 0
+  readonly property var sampleTarget: settled && active && settings.quake_match_window && clients.length === 1 ? clients[0].wayland : null
   readonly property color fill: settings.quake_match_window && sampled.a > 0 ? sampled : paper
 
   color: "transparent"
@@ -156,9 +158,11 @@ PanelWindow {
   Component.onCompleted: sync()
   onPanelChanged: if (settled && active && !drag && !retracting) refit.restart()
   onRoundingChanged: if (settled && active) refit.restart()
-  onSettledChanged: {
+  onSampleTargetChanged: {
     sampleSource = null
-    if (settled) sampleWindow.restart()
+    capture++
+    if (sampleTarget) sampleWindow.restart()
+    else sampleWindow.stop()
   }
   Connections {
     target: Hyprland
@@ -169,7 +173,7 @@ PanelWindow {
   Timer {
     id: sampleWindow
     interval: 150
-    onTriggered: if (root.settled && root.active && root.clients.length === 1 && root.settings.quake_match_window) root.sampleSource = root.clients[0].wayland
+    onTriggered: root.sampleSource = root.sampleTarget
   }
   Timer { id: waitForFrame; interval: 65; onTriggered: root.apply(false) }
   Timer { id: awaitOpen; interval: 1000; onTriggered: root.sync() }
@@ -260,7 +264,15 @@ PanelWindow {
   }
 
   function sample(source) {
-    Qt.callLater(() => source.grabToImage(result => probe.source = result.url))
+    var id = capture
+    Qt.callLater(() => {
+      if (id !== capture) return
+      source.grabToImage(result => {
+        if (id !== capture) return
+        reader.capture = id
+        probe.source = result.url
+      })
+    })
   }
 
   Image {
@@ -276,6 +288,7 @@ PanelWindow {
     width: 1
     height: 1
     opacity: 0
+    property int capture: 0
     onPaint: {
       if (probe.status !== Image.Ready) return
       var context = getContext("2d")
@@ -283,7 +296,10 @@ PanelWindow {
       context.drawImage(probe, 0, 0)
       var data = context.getImageData(0, 0, 1, 1).data
       var color = Qt.rgba(data[0] / 255, data[1] / 255, data[2] / 255, data[3] / 255)
-      Qt.callLater(() => root.sampled = color)
+      var id = capture
+      Qt.callLater(() => {
+        if (id === root.capture && color.a > 0) root.sampled = color
+      })
       probe.source = ""
     }
   }
