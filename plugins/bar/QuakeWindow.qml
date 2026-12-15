@@ -298,7 +298,7 @@ PanelWindow {
 
   ScreencopyView {
     id: snapshot
-    readonly property bool moving: root.retracting || (!root.opened && (root.progress > 0 || root.goal)) || root.drag?.side === "retract"
+    readonly property bool moving: root.retracting || (!root.opened && (root.progress > 0 || root.goal)) || root.drag?.side === "retract" || (root.opened && root.specialDim < 1)
     captureSource: moving && root.duration && root.active && root.clients.length === 1 ? root.clients[0].wayland : null
     live: false
     paintCursor: false
@@ -382,7 +382,7 @@ PanelWindow {
 
   Shape {
     id: content
-    visible: !root.settled && snapshot.captureSource !== null && snapshot.hasContent
+    visible: !(root.settled && root.specialDim === 1) && snapshot.captureSource !== null && snapshot.hasContent
     opacity: Quake.ramp(surface.frame.growth, 0.34, 0.91)
     x: surface.x
     width: surface.width
