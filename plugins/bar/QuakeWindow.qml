@@ -24,7 +24,7 @@ PanelWindow {
   readonly property var clients: Hyprland.toplevels.values.filter(w => w.workspace?.name === "special:qconsole")
   readonly property bool single: clients.length === 0 || (clients.length === 1 && !clients[0].lastIpcObject?.floating)
   readonly property bool active: settings.quake_expand && single
-  readonly property real barFill: active && !elsewhere ? surface.frame.barFill : 0
+  readonly property real barFill: active && !elsewhere ? (holdBar ? 1 : surface.frame.barFill) : 0
   readonly property string position: settings.quake_position
   readonly property int rounding: Quake.clamp(Math.round(settings.quake_radius), 0, 36)
   readonly property int duration: Style.reduceMotion ? 0 : Quake.clamp(settings.quake_duration, 160, 600)
@@ -39,6 +39,7 @@ PanelWindow {
   readonly property bool settled: opened && progress === 1 && !motion.running
   readonly property bool expanded: opened || progress > 0 || motion.running || drag !== null
   property real progress: 0
+  property bool holdBar: false
   property bool goal: false
   property var draft: null
   property var drag: null
@@ -91,6 +92,7 @@ PanelWindow {
 
   function move(show) {
     motion.stop()
+    if (!show && surface.frame.barFill === 1) holdBar = true
     goal = show
     closeOnOpen = awaitOpen.running && !show
     if (awaitOpen.running) return
@@ -149,6 +151,7 @@ PanelWindow {
       sync()
     }
   }
+  onProgressChanged: if (progress === 0) holdBar = false
   onElsewhereChanged: if (elsewhere) resetInteraction()
   onActiveChanged: {
     if (!active) {
@@ -475,6 +478,7 @@ PanelWindow {
         if (!press.moved && Math.abs(dy) <= 3) return
         if (!press.moved && root.opened) {
           root.retracting = true
+          root.holdBar = true
           root.apply(false)
         }
         press.moved = true

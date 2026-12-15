@@ -8,3 +8,6 @@ bar with its startup color.
 
 The Quake console no longer flashes the screen bright when it opens. The menu
 bar keeps its own dim around the console until the Hyprland dim fades in.
+
+The menu bar keeps the console color while the Quake console closes and returns
+to its own color only after the console is gone.
