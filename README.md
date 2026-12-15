@@ -195,8 +195,13 @@ Set **Console position** to
 The preview follows the proportions of your monitor. In **Free** mode, drag
 the handle or use the arrow keys to move the console. The handle disappears
 at maximum width. Select **Center** under **Console position** to recenter it.
+Set **Animation** to **Slide**, **Fade**, **Curtain** or **Dynamic**. Slide
+moves the whole console down from the bar, Fade shows it in place, Curtain
+reveals it from the top, and Dynamic grows it out of the bar. Dynamic is the
+default. **Duration** sets the speed of every style, and the new style applies
+the next time the console opens or closes.
 The preview plays the opening animation when you enable the console or
-change the duration. With system animations off, the preview opens
+change the style or the duration. With system animations off, the preview opens
 immediately and the duration slider is unavailable. When the Aresta layout
 is available, **Preview Quake** briefly opens a closed console.
 

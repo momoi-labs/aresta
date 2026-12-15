@@ -26,6 +26,7 @@ PanelWindow {
   readonly property bool active: settings.quake_expand && single
   readonly property real barFill: active && !elsewhere ? (holdBar ? 1 : surface.frame.barFill) : 0
   readonly property string position: settings.quake_position
+  readonly property string style: settings.quake_style
   readonly property int rounding: Quake.clamp(Math.round(settings.quake_radius), 0, 36)
   readonly property int duration: Style.reduceMotion ? 0 : Quake.clamp(settings.quake_duration, 160, 600)
   readonly property var reserved: info.reserved || [0, settings.bar_height, 0, 0]
@@ -73,7 +74,6 @@ PanelWindow {
   }
 
   function apply(show) {
-    if (show === true && !opened) fadeSpecialDim()
     var args = [panel.left, panel.right, panel.bottom, rounding, show === undefined ? "nil" : show, info.id ?? -1]
     Quickshell.execDetached(["hyprctl", "eval", 'package.loaded["aresta.quake"].apply(' + args.join(",") + ")"])
   }
@@ -137,7 +137,8 @@ PanelWindow {
   }
 
   onOpenedChanged: {
-    if (!opened) dimFade.stop()
+    if (opened) fadeSpecialDim()
+    else dimFade.stop()
     if (!dimFade.running) specialDim = opened ? 1 : 0
     if (opened && (awaitOpen.running || closeOnOpen)) {
       awaitOpen.stop()
@@ -217,6 +218,8 @@ PanelWindow {
 
   property real specialDim: 0
   property var specialMotion: ({})
+  property var hyprOptions: ({})
+  readonly property real dimStrength: hyprOptions["decoration:dim_special"] ?? 0.6
   function fadeSpecialDim() {
     var motion = specialMotion.in
     dimFade.stop()
@@ -241,15 +244,26 @@ PanelWindow {
     stdout: StdioCollector {
       onStreamFinished: {
         try {
-          root.specialMotion = Quake.specialMotion(JSON.parse(text))
+          root.specialMotion = Quake.specialMotion(JSON.parse(text), root.hyprOptions["animations:enabled"])
         } catch (error) {}
+      }
+    }
+  }
+  Process {
+    id: options
+    running: true
+    command: ["hyprctl", "-j", "--batch", "getoption decoration:dim_special; getoption animations:enabled"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        root.hyprOptions = Quake.options(text)
+        animations.running = true
       }
     }
   }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (event.name === "configreloaded") animations.running = true
+      if (event.name === "configreloaded") options.running = true
     }
   }
 
@@ -257,13 +271,13 @@ PanelWindow {
     anchors.fill: parent
     visible: root.specialDim === 0
     color: "#000000"
-    opacity: 0.6 * Quake.ramp(root.progress, 0, 1)
+    opacity: root.dimStrength * Quake.ramp(root.progress, 0, 1)
   }
 
   Shape {
     anchors.fill: parent
     visible: opacity > 0
-    opacity: root.specialDim > 0 ? Quake.backdrop(0.6, 0.6 * root.specialDim) : 0
+    opacity: root.specialDim > 0 ? Quake.backdrop(root.dimStrength, root.dimStrength * root.specialDim) : 0
     ShapePath {
       fillColor: "#000000"
       fillRule: ShapePath.OddEvenFill
@@ -281,17 +295,19 @@ PanelWindow {
 
   Shape {
     id: surface
-    readonly property var frame: Quake.frame(root.progress, root.center, root.wide, root.tall, 70, 11)
-    visible: height > 0
+    readonly property var frame: Quake.motion(root.style, root.progress, root.center, root.wide, root.tall, 70, 11)
+    visible: height > 0 && opacity > 0
     width: frame.width
     height: frame.height
     x: frame.x
+    y: frame.y
+    opacity: frame.opacity
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       fillColor: root.fill
       strokeColor: "transparent"
       PathSvg {
-        path: Quake.outline(surface.width, surface.height, 10 + (root.rounding - 10) * surface.frame.growth, root.settled && root.specialDim === 1)
+        path: Quake.outline(surface.width, surface.height, 10 + (root.rounding - 10) * surface.frame.growth, root.settled && (root.specialDim === 1 || !content.visible))
       }
     }
   }
@@ -383,15 +399,16 @@ PanelWindow {
   Shape {
     id: content
     visible: !(root.settled && root.specialDim === 1) && snapshot.captureSource !== null && snapshot.hasContent
-    opacity: Quake.ramp(surface.frame.growth, 0.34, 0.91)
+    opacity: surface.frame.content * surface.opacity
     x: surface.x
+    y: surface.y
     width: surface.width
     height: surface.height
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       strokeColor: "transparent"
       fillItem: texture
-      fillTransform: PlanarTransform.fromAffineMatrix(content.width / snapshot.width, 0, 0, content.height / snapshot.height, 0, 0)
+      fillTransform: PlanarTransform.fromAffineMatrix(surface.frame.stretch ? content.width / snapshot.width : 1, 0, 0, surface.frame.stretch ? content.height / snapshot.height : 1, 0, 0)
       PathRectangle {
         width: content.width
         height: content.height

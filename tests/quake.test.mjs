@@ -83,6 +83,30 @@ test("the console retracts completely and expands below its configured center", 
   }
 })
 
+test("each style closes fully, keeps the bar filled while visible and settles on the panel", () => {
+  for (const style of ["slide", "fade", "curtain", "dynamic"]) {
+    const closed = quake.motion(style, 0, 700, 400, 300, 70, 11)
+    assert.equal(closed.barFill, 0, style)
+    assert.ok(closed.height === 0 || closed.opacity === 0 || closed.y <= -closed.height, style)
+    const open = quake.motion(style, 1, 700, 400, 300, 70, 11)
+    assert.deepEqual([open.x, open.y, open.width, open.height, open.opacity, open.barFill], [500, 0, 400, 300, 1, 1], style)
+    assert.equal(quake.motion(style, 0.01, 700, 400, 300, 70, 11).barFill > 0, true, style)
+  }
+  assert.equal(quake.motion("slide", 0.5, 700, 400, 300, 70, 11).height, 300)
+  assert.equal(quake.motion("fade", 0.5, 700, 400, 300, 70, 11).y, 0)
+  assert.equal(quake.motion("curtain", 0.5, 700, 400, 300, 70, 11).stretch, false)
+  assert.deepEqual(quake.motion("other", 0.5, 700, 400, 300, 70, 11).width, quake.frame(0.5, 700, 400, 300, 70, 11).width)
+})
+
+test("compositor options set the dim strength and turn off the special motion", () => {
+  const values = quake.options('{"option": "decoration:dim_special", "float": 0.350000, "set": true }\n\n{"option": "animations:enabled", "bool": false, "set": true }\n')
+  assert.equal(values["decoration:dim_special"], 0.35)
+  assert.equal(values["animations:enabled"], false)
+  const data = [[{ name: "global", enabled: true, speed: 4, bezier: "default", overridden: true }], []]
+  assert.equal(quake.specialMotion(data, true).in.duration, 400)
+  assert.equal(quake.specialMotion(data, false).in.duration, 0)
+})
+
 test("automatic size uses the available height and keeps a two to one console", () => {
   const box = quake.panel(2000, 1100, "center", 0, 50, 70)
   assert.equal(box.left, 450)

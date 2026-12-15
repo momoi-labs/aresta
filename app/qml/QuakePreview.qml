@@ -19,6 +19,7 @@ Item {
   readonly property string position: backend.revision >= 0 ? backend.text("quake_position") : "center"
   readonly property real previewScale: Math.min(Math.max(0, width - 24) / Math.max(1, Screen.width), 256 / Math.max(1, Screen.height))
   readonly property int duration: backend.revision >= 0 ? backend.number("quake_duration") : 180
+  readonly property string style: backend.revision >= 0 ? backend.text("quake_style") : "dynamic"
   readonly property real barOpacity: backend.revision >= 0 ? backend.number("bar_opacity") / 100 : 0.5
   readonly property real rounding: backend.revision >= 0 ? backend.number("quake_radius") * previewScale : 0
   readonly property real nativeRadius: backend.revision >= 0 && backend.checkRevision >= 0
@@ -44,6 +45,7 @@ Item {
   Component.onCompleted: ready = true
   onActiveChanged: if (ready) play()
   onDurationChanged: if (ready && active) replay.restart()
+  onStyleChanged: if (ready && active) replay.restart()
 
   Timer { id: replay; interval: 180; onTriggered: root.play() }
   NumberAnimation {
@@ -68,6 +70,7 @@ Item {
     height: Math.round(Screen.height * root.previewScale)
     radius: 9
     color: root.ui.control
+    clip: true
 
     RoundedImage {
       anchors.fill: parent
@@ -85,6 +88,7 @@ Item {
 
     Rectangle {
       id: bar
+      z: 1
       width: parent.width
       height: 17
       topLeftRadius: desktop.radius
@@ -120,11 +124,12 @@ Item {
       id: shape
       visible: root.active
       readonly property real targetHeight: (desktop.height - bar.height) * (root.active ? root.panel.h : 50) / 100
-      readonly property var frame: Quake.frame(root.progress, desktop.width * root.center / 100,
+      readonly property var frame: Quake.motion(root.active ? root.style : "dynamic", root.progress, desktop.width * root.center / 100,
         desktop.width * root.panel.w / 100, targetHeight,
         70 * root.previewScale, 11 * root.previewScale)
       x: root.active ? frame.x : (desktop.width - width) / 2
-      y: bar.height - 1
+      y: bar.height - 1 + frame.y
+      opacity: frame.opacity
       width: root.active ? frame.width : desktop.width * root.nativeWidth
       height: frame.height
       preferredRendererType: Shape.CurveRenderer
@@ -137,7 +142,7 @@ Item {
 
     Text {
       anchors.centerIn: shape
-      opacity: Quake.ramp(shape.frame.growth, 0.34, 0.91)
+      opacity: shape.frame.content * shape.opacity
       text: ">_"
       color: root.ui.text
       font.family: "monospace"

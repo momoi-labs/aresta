@@ -29,6 +29,7 @@ const CHOICES: &[(&str, &[&str])] = &[
     ("search_selection", &["gray", "accent"]),
     ("appearance_auto_schedule", &["solar", "custom"]),
     ("quake_position", &["left", "center", "right", "free"]),
+    ("quake_style", &["slide", "fade", "curtain", "dynamic"]),
     ("transitions_style", &["crossfade", "wipe", "katana"]),
 ];
 
