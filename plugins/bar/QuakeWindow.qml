@@ -288,7 +288,7 @@ PanelWindow {
       fillColor: root.fill
       strokeColor: "transparent"
       PathSvg {
-        path: Quake.outline(surface.width, surface.height, 10 + (root.rounding - 10) * surface.frame.growth, root.settled)
+        path: Quake.outline(surface.width, surface.height, 10 + (root.rounding - 10) * surface.frame.growth, root.settled && root.specialDim === 1)
       }
     }
   }
