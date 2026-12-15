@@ -1062,8 +1062,9 @@ impl qobject::Backend {
             .stderr(Stdio::null())
             .output()
             .ok()
-            .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
-            .is_some_and(|option| option["bool"] == serde_json::Value::Bool(false))
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .and_then(|raw| check::parse_getoption(check::ValueKind::Bool, &raw))
+            == Some(check::OptionValue::Bool(false))
     }
 
     pub fn thumbnail(&self, path: &QString, size: i32) -> QString {
