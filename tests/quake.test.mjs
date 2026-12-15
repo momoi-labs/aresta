@@ -84,7 +84,7 @@ test("the console retracts completely and expands below its configured center", 
 })
 
 test("each style closes fully, keeps the bar filled while visible and settles on the panel", () => {
-  for (const style of ["slide", "fade", "curtain", "dynamic"]) {
+  for (const style of ["slide", "fade", "curtain", "dynamic", "none"]) {
     const closed = quake.motion(style, 0, 700, 400, 300, 70, 11)
     assert.equal(closed.barFill, 0, style)
     assert.ok(closed.height === 0 || closed.opacity === 0 || closed.y <= -closed.height, style)
@@ -92,10 +92,34 @@ test("each style closes fully, keeps the bar filled while visible and settles on
     assert.deepEqual([open.x, open.y, open.width, open.height, open.opacity, open.barFill], [500, 0, 400, 300, 1, 1], style)
     assert.equal(quake.motion(style, 0.01, 700, 400, 300, 70, 11).barFill > 0, true, style)
   }
-  assert.equal(quake.motion("slide", 0.5, 700, 400, 300, 70, 11).height, 300)
+  for (const progress of [0.05, 0.5, 0.95]) {
+    const slide = quake.motion("slide", progress, 700, 400, 300, 70, 11)
+    assert.equal(slide.y, 0)
+    assert.ok(slide.shift < 0 && slide.height === Math.max(0, 300 + slide.shift) && slide.height > 0)
+  }
+  assert.equal(quake.motion("slide", 0.01, 700, 400, 140, 70, 11).height > 0, true)
+  assert.equal(quake.radius(24, 0, 10), 10)
+  assert.equal(quake.radius(24, 0.5, 10), 17)
+  assert.equal(quake.radius(24, 1, 10), 24)
+  assert.equal(quake.radius(0, 1, 10), 0)
+  assert.equal(quake.radius(4.8, 0, 2), 2)
+  assert.equal(quake.radius(4.8, 1, 2), 4.8)
   assert.equal(quake.motion("fade", 0.5, 700, 400, 300, 70, 11).y, 0)
-  assert.equal(quake.motion("curtain", 0.5, 700, 400, 300, 70, 11).stretch, false)
+  for (const style of ["curtain", "dynamic"]) assert.equal(quake.motion(style, 0.5, 700, 400, 300, 70, 11).shift, 0)
+  const none = quake.motion("none", 0.01, 700, 400, 300, 70, 11)
+  assert.deepEqual([none.y, none.height, none.opacity, none.barFill], [0, 300, 1, 1])
   assert.deepEqual(quake.motion("other", 0.5, 700, 400, 300, 70, 11).width, quake.frame(0.5, 700, 400, 300, 70, 11).width)
+  const hollow = [0.7, 0.9, 0.95, 1].map(p => quake.motion("dynamic", p, 700, 400, 300, 70, 11))
+  assert.equal(hollow[0].hollow, 0)
+  assert.ok(hollow[1].content === 1 && hollow[1].hollow > 0 && hollow[1].hollow < hollow[2].hollow && hollow[2].hollow < 1)
+  assert.equal(hollow[3].hollow, 1)
+  assert.equal(quake.motion("slide", 0.5, 700, 400, 300, 70, 11).hollow, 1)
+})
+
+test("the compositor owns the console dim only when its plugin has the dim functions", () => {
+  assert.equal(quake.pluginDims("ok\n"), true)
+  assert.equal(quake.pluginDims('error: [string "return package.loaded..."]:1: aresta-windows has no quake dim'), false)
+  assert.equal(quake.pluginDims(""), false)
 })
 
 test("compositor options set the dim strength and turn off the special motion", () => {
@@ -305,5 +329,681 @@ test("quake_app supports desktop shortcuts, Terminal=true, Path=, field codes, a
     assert.equal(calls[15].cmd, "omarchy-agent --pick")
   } finally {
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+const DISPATCH_HARNESS = `
+local function stub()
+  return setmetatable({}, {
+    __index = function(self, key)
+      local value = stub()
+      rawset(self, key, value)
+      return value
+    end,
+    __call = function() return stub() end,
+  })
+end
+hl = stub()
+o = stub()
+hl.get_loaded_plugins = function() return {} end
+local log = {}
+local special = {}
+local monitors = {}
+for id = 1, 2 do
+  monitors[id] = {
+    id = id,
+    set_special_workspace = function(self, name)
+      if id == 1 or not name then special[id] = name and "special:" .. name or nil end
+    end,
+  }
+end
+local closing = arg[2] == "open"
+special[1] = closing and "special:qconsole" or arg[2] == "hidden" and "special:other" or nil
+hl.get_monitor = function(id) return monitors[id] end
+hl.get_workspace = function() return { visible = closing, monitor = monitors[1] } end
+hl.get_active_special_workspace = function(m) return special[m.id] and { name = special[m.id] } end
+hl.get_config = function() return 0.6 end
+hl.plugin.aresta_windows = {
+  quake = function() end,
+  quake_instant = function(id, still) log[#log + 1] = "instant " .. tostring(id) .. " " .. tostring(still) end,
+  quake_dim = function(id, value, strength) log[#log + 1] = "dim " .. id .. " " .. value .. " " .. strength end,
+}
+dofile(arg[1])
+local q = package.loaded["aresta.quake"]
+q.apply(0, 0, 0, 10, not closing, tonumber(arg[3]), true, false)
+if not closing then q.dim(tonumber(arg[3]), 0) end
+io.write(table.concat(log, "\\n"))
+`
+
+function runDispatch(hidden, monitor) {
+  const home = mkdtempSync(join(tmpdir(), "aresta-quake-dispatch-"))
+  try {
+    mkdirSync(join(home, ".config/omarchy"), { recursive: true })
+    writeFileSync(join(home, ".config/omarchy/shell.json"), JSON.stringify({ bar: { id: "dev.momoi-labs.aresta" } }))
+    const result = spawnSync("lua", ["-", arestaLua, hidden, String(monitor)], {
+      input: DISPATCH_HARNESS,
+      env: { ...process.env, HOME: home, XDG_DATA_HOME: join(home, ".local/share") },
+      encoding: "utf8",
+    })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.split("\n")
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+test("quake instant finish targets the monitor that opened and skips a failed open", () => {
+  assert.deepEqual(runDispatch("hidden", 1), ["instant 1 false", "dim 1 0 0.6"])
+  assert.deepEqual(runDispatch("hidden", 2), ["dim 2 0 0.6"])
+  assert.deepEqual(runDispatch("open", 1), ["instant 1 false"])
+})
+
+test("quake command queue coalesces latest intent and preserves priority over refits", () => {
+  assert.deepEqual({ ...quake.queueCommand(null, undefined) }, { show: undefined })
+  assert.deepEqual({ ...quake.queueCommand({ show: undefined }, false) }, { show: false })
+  assert.deepEqual({ ...quake.queueCommand({ show: false }, undefined) }, { show: false })
+  assert.deepEqual({ ...quake.queueCommand({ show: false }, true) }, { show: true })
+  assert.deepEqual({ ...quake.queueCommand({ show: true }, undefined) }, { show: true })
+  assert.deepEqual({ ...quake.queueCommand({ show: true }, false) }, { show: false })
+})
+
+test("serialized command finish keeps latest reopen intent across recovery and second close/reopen", () => {
+  const closeA = { show: false, handoff: true, closeSeq: 1, afterClose: false, aborted: false, canceled: false }
+  let queued = null
+  queued = quake.queueCommand(queued, true)
+  queued = quake.queueCommand(queued, false)
+  queued = quake.queueCommand(queued, true)
+
+  for (const opened of [true, false]) {
+    const step = quake.finishCommand(closeA, queued, true, {
+      active: true,
+      opened,
+      goal: true,
+      retracting: false,
+      closeSeq: 4,
+      awaitOpen: false,
+      pluginDims: true,
+    })
+    assert.deepEqual({ ...step }, {
+      launch: true,
+      afterClose: true,
+      stopClose: true,
+      reassertDim: true,
+    })
+  }
+
+  const reopenB = { show: true, handoff: true, closeSeq: 0, afterClose: true, aborted: false, canceled: false }
+  const afterReopen = quake.finishCommand(reopenB, null, true, {
+    active: true,
+    opened: false,
+    goal: true,
+    retracting: false,
+    closeSeq: 4,
+    awaitOpen: true,
+    pluginDims: true,
+  })
+  assert.deepEqual({ ...afterReopen }, {
+    setSpecialDim: true,
+    reassertDim: true,
+    refreshMonitors: true,
+  })
+})
+
+test("serialized command finish preserves queued close and open past timeout UI recovery", () => {
+  const hungCloseA = { show: false, handoff: true, closeSeq: 1, afterClose: false, aborted: true, canceled: false }
+  let queued = quake.queueCommand(null, true)
+  queued = quake.queueCommand(queued, false)
+
+  for (const retracting of [true, false]) {
+    const step = quake.finishCommand(hungCloseA, queued, false, {
+      active: true,
+      opened: true,
+      goal: !retracting,
+      retracting,
+      closeSeq: 2,
+      awaitOpen: false,
+      pluginDims: true,
+    })
+    assert.deepEqual({ ...step }, {
+      launch: false,
+      startClose: true,
+    })
+  }
+
+  const hungOpenA = { show: true, handoff: true, closeSeq: 0, afterClose: false, aborted: true, canceled: false }
+  for (const goal of [true, false]) {
+    const step = quake.finishCommand(hungOpenA, { show: true }, false, {
+      active: true,
+      opened: false,
+      goal,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    })
+    assert.deepEqual({ ...step }, {
+      launch: true,
+      afterClose: false,
+      stopClose: true,
+      reassertDim: false,
+    })
+  }
+
+  const slowOpenA = { show: true, handoff: true, closeSeq: 0, afterClose: false, aborted: false, canceled: false }
+  assert.deepEqual(
+    { ...quake.finishCommand(slowOpenA, { show: true }, true, {
+      active: true,
+      opened: true,
+      goal: true,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    {},
+  )
+})
+
+test("serialized command finish distinguishes slow open timeout recovery from explicit cancellation", () => {
+  const slowOpen = { show: true, handoff: true, closeSeq: 0, afterClose: false, aborted: false, canceled: false }
+
+  assert.deepEqual(
+    { ...quake.finishCommand(slowOpen, null, true, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { setSpecialDim: false, reassertDim: false, refreshMonitors: true },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(slowOpen, null, true, {
+      active: true,
+      opened: true,
+      goal: true,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { setSpecialDim: false, reassertDim: false, refreshMonitors: false },
+  )
+
+  const canceledOpen = { show: true, handoff: true, closeSeq: 0, afterClose: false, aborted: false, canceled: true }
+
+  assert.deepEqual(
+    { ...quake.finishCommand(canceledOpen, null, true, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { clearCloseOnOpen: true, launch: false, refreshMonitors: false },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(canceledOpen, null, true, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: true,
+      pluginDims: true,
+    }) },
+    { clearCloseOnOpen: false, launch: false, refreshMonitors: true },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(canceledOpen, { show: false }, true, {
+      active: true,
+      opened: true,
+      goal: false,
+      retracting: true,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { launch: false, startClose: true },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(canceledOpen, null, false, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { clearCloseOnOpen: true, refreshMonitors: false, shortenOpen: 0 },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(canceledOpen, null, false, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: true,
+      pluginDims: true,
+    }) },
+    { clearCloseOnOpen: true, refreshMonitors: true, shortenOpen: 100 },
+  )
+})
+
+test("serialized command finish handles queued close, no-op, failure, late exit, stuck abort, and late cancelled open", () => {
+  const closeA = { show: false, handoff: true, closeSeq: 1, afterClose: false, aborted: false, canceled: false }
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, { show: false }, true, {
+      active: true,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 3,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    {},
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, { show: false }, false, {
+      active: true,
+      opened: true,
+      goal: false,
+      retracting: true,
+      closeSeq: 3,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { launch: false, startClose: true },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, null, true, {
+      active: true,
+      opened: true,
+      goal: false,
+      retracting: true,
+      closeSeq: 1,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { refreshMonitors: true, shortenClose: 250 },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, null, false, {
+      active: true,
+      opened: true,
+      goal: false,
+      retracting: true,
+      closeSeq: 1,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { refreshMonitors: true, shortenClose: 100 },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, null, false, {
+      active: true,
+      opened: true,
+      goal: true,
+      retracting: false,
+      closeSeq: 2,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    {},
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, { show: undefined }, true, {
+      active: true,
+      opened: true,
+      goal: false,
+      retracting: true,
+      closeSeq: 1,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { refreshMonitors: true, shortenClose: 250 },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(closeA, { show: undefined }, true, {
+      active: false,
+      opened: true,
+      goal: false,
+      retracting: false,
+      closeSeq: 2,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { launch: undefined },
+  )
+
+  const stuckClose = { show: false, handoff: true, closeSeq: 1, afterClose: false, aborted: true, canceled: false }
+  assert.deepEqual(
+    { ...quake.finishCommand(stuckClose, { show: true }, false, {
+      active: true,
+      opened: true,
+      goal: true,
+      retracting: false,
+      closeSeq: 2,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    {
+      launch: true,
+      afterClose: true,
+      stopClose: true,
+      reassertDim: true,
+    },
+  )
+
+  const openA = { show: true, handoff: true, closeSeq: 0, afterClose: false, aborted: false, canceled: false }
+  assert.deepEqual(
+    { ...quake.finishCommand(openA, null, false, {
+      active: true,
+      opened: false,
+      goal: true,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: true,
+      pluginDims: true,
+    }) },
+    { clearCloseOnOpen: true, refreshMonitors: true, shortenOpen: 100 },
+  )
+
+  assert.deepEqual(
+    { ...quake.finishCommand(openA, null, true, {
+      active: false,
+      opened: false,
+      goal: false,
+      retracting: false,
+      closeSeq: 0,
+      awaitOpen: false,
+      pluginDims: true,
+    }) },
+    { setSpecialDim: false, reassertDim: false, refreshMonitors: false },
+  )
+})
+
+test("QuakeWindow starts command await timers on actual launch and preserves queued intent across UI recovery", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  assert.doesNotMatch(qml, /execDetached/)
+  assert.doesNotMatch(qml, /reopenGrace/)
+  assert.doesNotMatch(qml, /reopenSeq/)
+  assert.match(qml, /Quake\.queueCommand/)
+  assert.match(qml, /Quake\.finishCommand/)
+  assert.match(qml, /id:\s*applierTimeout/)
+  assert.match(qml, /function apply\(show\)\s*\{\s*applier\.enqueue\(show\)\s*\}/)
+  const restoreOpenBody = qml.match(/function restoreOpen\(\)\s*\{[\s\S]*?\n  \}/)?.[0] ?? ""
+  assert.ok(restoreOpenBody.length > 0)
+  assert.doesNotMatch(restoreOpenBody, /applier\.queued/)
+  const launchBody = qml.match(/function launch\(show, afterClose\)\s*\{[\s\S]*?\n    \}/)?.[0] ?? ""
+  assert.ok(launchBody.length > 0)
+  assert.match(launchBody, /startAwaitOpen\(1000\)/)
+  assert.match(launchBody, /startAwaitClose\(1000\)/)
+  assert.match(qml, /applier\.setCanceled\(true\)/)
+  assert.match(qml, /applier\.setCanceled\(false\)/)
+})
+
+test("QuakeWindow stages animated close with pre-present settled composite, bounded fallback, and cleanup safeguards", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  assert.match(qml, /property int closeStage:\s*0/)
+  assert.match(qml, /property bool closeInstant:\s*false/)
+  assert.match(qml, /readonly property int closeNeed:\s*2/)
+  assert.match(qml, /id:\s*closeShot[\s\S]*?captureSource:\s*root\.closeStage > 0 && root\.screen \? root\.screen : null/)
+  assert.match(qml, /id:\s*closeTexture[\s\S]*?sourceRect:\s*Qt\.rect\(root\.reserved\[0\] \+ root\.panel\.left,\s*root\.reserved\[1\],\s*root\.wide,\s*root\.tall\)/)
+  assert.match(qml, /id:\s*closeCover[\s\S]*?visible:\s*root\.closeStage >= 2 && root\.opened && closeShot\.hasContent/)
+  assert.match(qml, /id:\s*content[\s\S]*?visible:\s*!closeCover\.visible && !\(root\.settled && root\.specialDim === 1\)/)
+  assert.match(qml, /id:\s*waitForFrame;\s*interval:\s*65;\s*onTriggered:\s*root\.commitCloseStage\(false\)/)
+  assert.match(qml, /id:\s*closeStageTimeout;\s*interval:\s*65;\s*onTriggered:\s*root\.commitCloseStage\(false\)/)
+  assert.match(qml, /function onAfterAnimating\(\)[\s\S]*?if \(root\.closeStage === 2\) root\.closeSynced = true/)
+  assert.match(qml, /else if \(root\.closeStage === 2\)[\s\S]*?\+\+root\.closeSwaps >= root\.closeNeed[\s\S]*?root\.commitCloseStage\(true\)/)
+  assert.match(qml, /onClientsChanged:[\s\S]*?clients\.length !== 1\) commitCloseStage\(false\)/)
+  const restoreOpenBody = qml.match(/function restoreOpen\(\)\s*\{[\s\S]*?\n  \}/)?.[0] ?? ""
+  assert.match(restoreOpenBody, /cancelCloseStage\(\)/)
+  const resetBody = qml.match(/function resetInteraction\(\)\s*\{[\s\S]*?\n  \}/)?.[0] ?? ""
+  assert.match(resetBody, /cancelCloseStage\(\)/)
+  const goalBody = qml.match(/onGoalChanged:\s*\{[\s\S]*?\n  \}/)?.[0] ?? ""
+  assert.match(goalBody, /closeStage !== 1 && closeStage !== 2 && !closeInstant/)
+  const launchBody = qml.match(/function launch\(show, afterClose\)\s*\{[\s\S]*?\n    \}/)?.[0] ?? ""
+  assert.match(launchBody, /var instantClose = show === false && root\.closeInstant/)
+  assert.match(launchBody, /var still = root\.style === "none" \|\| instantClose/)
+  const dragMoveBody = qml.match(/onPositionChanged:\s*mouse => \{[\s\S]*?\n    \}/)?.[0] ?? ""
+  assert.match(dragMoveBody, /root\.beginCloseHandoff\(\)/)
+  assert.match(dragMoveBody, /if \(!root\.opened \|\| !root\.duration\) root\.progress = nextProgress/)
+})
+
+test("QuakeWindow close handoff falls back to None instant close when capture or swaps miss the 65ms bound", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  const extractFn = name => {
+    const match = qml.match(new RegExp(`  function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n  \\}`))
+    assert.ok(match, `missing function ${name}`)
+    return match[0]
+  }
+  const launchMatch = qml.match(/    function launch\(show, afterClose\)\s*\{[\s\S]*?\n    \}/)
+  assert.ok(launchMatch, "missing applier.launch")
+  const openedMatch = qml.match(/  onOpenedChanged:\s*\{([\s\S]*?)\n  \}/)
+  assert.ok(openedMatch, "missing onOpenedChanged")
+
+  function makeHarness(overrides = {}) {
+    const log = []
+    const timer = name => ({
+      running: false,
+      interval: 0,
+      restart() { this.running = true; log.push(`timer:${name}:restart`) },
+      stop() { this.running = false; log.push(`timer:${name}:stop`) },
+    })
+    const waitForFrame = timer("waitForFrame")
+    const closeStageTimeout = timer("closeStageTimeout")
+    const awaitOpen = timer("awaitOpen")
+    const awaitClose = timer("awaitClose")
+    const stageTimeout = timer("stageTimeout")
+    const closePreview = timer("closePreview")
+    const applierTimeout = timer("applierTimeout")
+    const applierKill = timer("applierKill")
+    const motion = {
+      running: false,
+      stop() { this.running = false; log.push("motion:stop") },
+      start() { this.running = true; log.push("motion:start") },
+    }
+    const dimFade = { running: false, stop() { this.running = false } }
+    const surface = { Window: { window: { update() { log.push("window:update") } } }, frame: { barFill: 1 } }
+    const closeShot = { hasContent: false }
+    const snapshot = { hasContent: false }
+    const dimmer = { sent: 0.6 }
+    const Hyprland = { refreshMonitors() { log.push("refreshMonitors") } }
+    const state = {
+      style: "slide",
+      duration: 320,
+      instant: true,
+      active: true,
+      opened: true,
+      goal: false,
+      progress: 1,
+      retracting: true,
+      holdBar: true,
+      closeOnOpen: false,
+      nativeClose: false,
+      previewing: false,
+      pluginDims: true,
+      dimStrength: 0.6,
+      dimWanted: 0.6,
+      specialDim: 1,
+      closeSeq: 0,
+      stage: 0,
+      stageSwaps: 0,
+      panelReady: false,
+      barReady: false,
+      closeStage: 0,
+      closeSwaps: 0,
+      closeSynced: false,
+      closeInstant: false,
+      closeNeed: 2,
+      wantOpenInFlight: false,
+      drag: null,
+      screen: { width: 2400, height: 1350 },
+      clients: [{ wayland: {} }],
+      panel: { left: 480, right: 480, bottom: 529 },
+      rounding: 24,
+      info: { id: 2 },
+      ...overrides,
+    }
+    const applier = {
+      active: null,
+      queued: null,
+      running: false,
+      setCanceled(v) { if (this.active) this.active.canceled = v },
+      enqueue(show) { this.launch(show, false) },
+      exec(command) { log.push(`exec:${command[2]}`) },
+    }
+    const ctx = vm.createContext({
+      ...state,
+      log,
+      waitForFrame,
+      closeStageTimeout,
+      awaitOpen,
+      awaitClose,
+      stageTimeout,
+      closePreview,
+      applierTimeout,
+      applierKill,
+      motion,
+      dimFade,
+      surface,
+      closeShot,
+      snapshot,
+      dimmer,
+      applier,
+      Hyprland,
+      exec(command) { applier.exec(command) },
+      dimTo(v) { ctx.dimWanted = v; log.push(`dimTo:${v}`) },
+      fadeSpecialDim() { log.push("fadeSpecialDim") },
+      startAwaitOpen(ms) { awaitOpen.interval = ms; awaitOpen.restart() },
+      startAwaitClose(ms) { awaitClose.interval = ms; awaitClose.restart() },
+      apply(show) { applier.enqueue(show) },
+      move(show) { log.push(`move:${show}`) },
+      sync() { log.push("sync") },
+      endDrag(c) { ctx.drag = null; log.push(`endDrag:${c}`) },
+    })
+    ctx.root = ctx
+    const launchBody = launchMatch[0].replace(/^\s*function launch\(show, afterClose\)\s*\{/, "").replace(/\n    \}$/, "")
+    const src = [
+      extractFn("cancelStage"),
+      extractFn("cancelCloseStage"),
+      extractFn("beginCloseHandoff"),
+      extractFn("advanceCloseStage"),
+      extractFn("commitCloseStage"),
+      extractFn("restoreOpen"),
+      `function triggerOpenedChanged() {\n${openedMatch[1]}\n}`,
+      `applier.launch = function(show, afterClose) { with (applier) {\n${launchBody}\n} };`,
+    ].join("\n")
+    vm.runInContext(src, ctx)
+    return ctx
+  }
+
+  // 1. Missing capture (65ms waitForFrame timeout) -> instant None close, no dimTo(0) pre-apply, no animated reappearance
+  {
+    const h = makeHarness()
+    h.beginCloseHandoff()
+    assert.equal(h.closeStage, 1)
+    assert.equal(h.waitForFrame.running, true)
+    h.commitCloseStage(false)
+    assert.equal(h.closeStage, 0)
+    assert.equal(h.closeInstant, true)
+    assert.ok(!h.log.includes("dimTo:0"), "must not animate dimTo(0) before instant apply(false)")
+    assert.ok(h.log.some(e => e.includes("apply(480,480,529,24,false,2,true,true)")), `expected handoff=true,still=true: ${h.log}`)
+    h.opened = false
+    h.triggerOpenedChanged()
+    assert.equal(h.closeInstant, false)
+    assert.equal(h.progress, 0)
+    assert.equal(h.retracting, false)
+    assert.equal(h.holdBar, true, "bar hold stays armed until rest swaps / 150ms fallback")
+    assert.ok(!h.log.includes("move:false"), "must not start animated close reappearance")
+    assert.ok(!h.log.includes("motion:start"))
+  }
+
+  // 2. Stalled swaps (65ms closeStageTimeout with 0 or 1 swaps despite captures ready) -> instant None close, no reappearance
+  for (const swaps of [0, 1]) {
+    const h = makeHarness()
+    h.beginCloseHandoff()
+    h.closeShot.hasContent = true
+    h.snapshot.hasContent = true
+    h.advanceCloseStage()
+    assert.equal(h.closeStage, 2)
+    assert.equal(h.closeStageTimeout.running, true)
+    h.closeSynced = swaps > 0
+    h.closeSwaps = swaps
+    h.commitCloseStage(false)
+    assert.equal(h.closeStage, 0)
+    assert.equal(h.closeInstant, true)
+    assert.ok(!h.log.includes("dimTo:0"))
+    assert.ok(h.log.some(e => e.includes("apply(480,480,529,24,false,2,true,true)")))
+    h.opened = false
+    h.triggerOpenedChanged()
+    assert.equal(h.closeInstant, false)
+    assert.equal(h.progress, 0)
+    assert.ok(!h.log.includes("move:false"))
+  }
+
+  // 3. Ready cover (both captures + synced + 2 swaps) -> normal animated close preserved
+  {
+    const h = makeHarness()
+    h.beginCloseHandoff()
+    h.closeShot.hasContent = true
+    h.snapshot.hasContent = true
+    h.advanceCloseStage()
+    h.closeSynced = true
+    h.closeSwaps = 2
+    h.commitCloseStage(true)
+    assert.equal(h.closeStage, 3)
+    assert.equal(h.closeInstant, false)
+    assert.ok(h.log.includes("dimTo:0"))
+    assert.ok(h.log.some(e => e.includes("apply(480,480,529,24,false,2,false,false)")))
+    h.opened = false
+    h.triggerOpenedChanged()
+    assert.equal(h.closeStage, 0)
+    assert.equal(h.progress, 1)
+    assert.ok(h.log.includes("move:false"), "normal animated close proceeds via move(false)")
+  }
+
+  // 4. Close failure after instant fallback -> restoreOpen clears closeInstant and keeps next close animated
+  {
+    const h = makeHarness()
+    h.beginCloseHandoff()
+    h.commitCloseStage(false)
+    assert.equal(h.closeInstant, true)
+    h.restoreOpen()
+    assert.equal(h.closeInstant, false)
+    assert.equal(h.closeStage, 0)
+    assert.equal(h.retracting, false)
+    assert.equal(h.goal, true)
+    assert.equal(h.progress, 1)
+    assert.equal(h.holdBar, false)
+  }
+
+  // 5. Real None style remains untouched (no closeStage, no closeInstant)
+  {
+    const h = makeHarness({ style: "none", duration: 0 })
+    h.beginCloseHandoff()
+    assert.equal(h.closeStage, 0)
+    assert.equal(h.closeInstant, false)
+    assert.ok(h.log.some(e => e.includes("apply(480,480,529,24,false,2,true,true)")))
   }
 })

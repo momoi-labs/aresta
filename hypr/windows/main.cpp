@@ -7,7 +7,9 @@
 #include <vector>
 
 #include <dlfcn.h>
+#include <lua.hpp>
 
+#include <hyprland/src/config/shared/animation/AnimationTree.hpp>
 #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -448,6 +450,40 @@ static int luaQuake(lua_State*) {
     return 0;
 }
 
+static int luaQuakeInstant(lua_State* L) {
+    const auto id  = sc<MONITORID>(lua_tointeger(L, 1));
+    const bool dim = lua_toboolean(L, 2);
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        if (monitor->m_id != id)
+            continue;
+        monitor->m_specialFade->warp();
+        monitor->m_specialBlur->warp();
+        if (dim)
+            monitor->m_specialDim->warp();
+        break;
+    }
+    return 0;
+}
+
+static std::vector<MONITORID> g_dimmed;
+static float                  g_dimSpecial = 0;
+
+static int luaQuakeDim(lua_State* L) {
+    const auto id  = sc<MONITORID>(lua_tointeger(L, 1));
+    const auto dim = sc<float>(lua_tonumber(L, 2));
+    g_dimSpecial   = sc<float>(lua_tonumber(L, 3));
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        if (monitor->m_id != id)
+            continue;
+        monitor->m_specialDim->setConfig(Config::animationTree()->getAnimationPropertyConfig(dim > 0 ? "specialWorkspaceIn" : "specialWorkspaceOut"));
+        *monitor->m_specialDim = dim;
+        if (std::ranges::find(g_dimmed, id) == g_dimmed.end())
+            g_dimmed.push_back(id);
+        break;
+    }
+    return 0;
+}
+
 static int luaResetQuake(lua_State*) {
     g_quake = false;
     return 0;
@@ -486,6 +522,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     hookTiledShadows(handle);
 
     if (!HyprlandAPI::addLuaFunction(handle, "aresta_windows", "quake", &luaQuake) ||
+        !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "quake_instant", &luaQuakeInstant) ||
+        !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "quake_dim", &luaQuakeDim) ||
         !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "reset_quake", &luaResetQuake) ||
         !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "blurred_shadow", &luaBlurredShadow) ||
         !HyprlandAPI::addLuaFunction(handle, "aresta_windows", "stock_shadow", &luaStockShadow))
@@ -506,4 +544,9 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_workspaceHook = g_shadowDecoHook = g_shadowHook = nullptr;
     g_elementHook = g_textureHook = g_shaderHook = nullptr;
     g_rows = 0;
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        if (std::ranges::find(g_dimmed, monitor->m_id) != g_dimmed.end())
+            *monitor->m_specialDim = monitor->m_activeSpecialWorkspace ? g_dimSpecial : 0.F;
+    }
+    g_dimmed.clear();
 }

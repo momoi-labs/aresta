@@ -29,7 +29,10 @@ const CHOICES: &[(&str, &[&str])] = &[
     ("search_selection", &["gray", "accent"]),
     ("appearance_auto_schedule", &["solar", "custom"]),
     ("quake_position", &["left", "center", "right", "free"]),
-    ("quake_style", &["slide", "fade", "curtain", "dynamic"]),
+    (
+        "quake_style",
+        &["slide", "fade", "curtain", "dynamic", "none"],
+    ),
     ("transitions_style", &["crossfade", "wipe", "katana"]),
 ];
 
@@ -587,6 +590,7 @@ mod tests {
             ("shortcut_cycle = \"SUPER + Q\"\n", 1, "already uses"),
             ("quake_position = \"off\"\n", 1, "must be one of"),
             ("quake_width = 10\n", 1, "between 34 and 96"),
+            ("quake_style = \"off\"\n", 1, "must be one of"),
             ("appearance_auto_light = \"7am\"\n", 1, "a time like 07:00"),
             (
                 "format_version = 1\n[plugins]\n\"acme.weather\" = true\n",

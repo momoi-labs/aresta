@@ -342,9 +342,10 @@ Window {
         { type: "slider", key: "quake_radius", requires: "quake_expand", label: qsTr("Corner radius"), min: 0, max: 36, unit: "px" },
         { type: "segment", key: "quake_style", requires: "quake_expand", label: qsTr("Animation"), options: [
           { value: "slide", label: qsTr("Slide") }, { value: "fade", label: qsTr("Fade") },
-          { value: "curtain", label: qsTr("Curtain") }, { value: "dynamic", label: qsTr("Dynamic") }
+          { value: "curtain", label: qsTr("Curtain") }, { value: "dynamic", label: qsTr("Dynamic") },
+          { value: "none", label: qsTr("None") }
         ], otherwise: "dynamic" },
-        { type: "slider", key: "quake_duration", requires: "quake_expand", label: qsTr("Duration"), min: 160, max: 600, step: 20, unit: "ms" },
+        { type: "slider", key: "quake_duration", requires: "quake_expand", unless: ["quake_style", "none"], label: qsTr("Duration"), min: 160, max: 600, step: 20, unit: "ms" },
         { type: "toggle", key: "quake_match_window", requires: "quake_expand", label: qsTr("Match the bar to the window"), hint: qsTr("Paints the menu bar with the console window's color.") }
       ] },
       { title: qsTr("Shortcuts"), requires: { plugin: barPlugin, flag: "quake_expand" }, rows: [

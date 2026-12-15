@@ -571,7 +571,15 @@ Item {
         WlrLayershell.namespace: "aresta-bar"
         WlrLayershell.layer: WlrLayer.Top
 
+        Binding {
+          target: barWindow.quake
+          property: "barSurface"
+          value: barBackground.Window.window
+          when: !!barWindow.quake
+        }
+
         Rectangle {
+          id: barBackground
           anchors.fill: parent
           readonly property color base: Qt.alpha(root.background, root.settings.bar_opacity / 100)
           readonly property color fill: barWindow.quake?.fill ?? Commons.Color.background

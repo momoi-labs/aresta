@@ -53,6 +53,7 @@ Item {
   readonly property bool toggleBlocked: !!setting.key && checkRevision >= 0 && backend.rowDisabled(setting.key)
   readonly property bool available: !blocked && !toggleBlocked && !setting.locked && (!setting.requires || (revision >= 0
     && (setting.requires.plugin ? backend.pluginEnabled(setting.requires.plugin) : backend.flag(setting.requires))))
+    && (!setting.unless || (revision >= 0 && backend.text(setting.unless[0]) !== setting.unless[1]))
 
   enabled: available
   onAvailableChanged: if (!available && recording) backend.stopRecording()

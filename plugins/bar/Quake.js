@@ -46,18 +46,24 @@ function frame(progress, center, width, height, startWidth, startHeight) {
 }
 
 function motion(style, progress, center, width, height, startWidth, startHeight) {
-  if (style !== "slide" && style !== "fade" && style !== "curtain") {
+  if (style !== "slide" && style !== "fade" && style !== "curtain" && style !== "none") {
     var f = frame(progress, center, width, height, startWidth, startHeight)
     f.y = 0
     f.opacity = 1
     f.content = ramp(f.growth, 0.34, 0.91)
-    f.stretch = true
+    f.hollow = ramp(f.growth, 0.91, 1)
+    f.shift = 0
     return f
   }
-  var e = style === "fade" ? 1 - Math.pow(1 - progress, 2) : 1 - Math.pow(1 - progress, 3)
-  return { x: center - width / 2, y: style === "slide" ? (e - 1) * (height + 30) : 0, width: width,
-    height: style === "curtain" ? height * e : height, opacity: style === "fade" ? e : 1,
-    growth: 1, barFill: progress > 0 ? 1 : 0, content: 1, stretch: false }
+  var e = style === "none" ? (progress > 0 ? 1 : 0) : style === "fade" ? 1 - Math.pow(1 - progress, 2) : 1 - Math.pow(1 - progress, 3)
+  var shift = style === "slide" ? (e - 1) * height : 0
+  return { x: center - width / 2, y: 0, width: width, shift: shift,
+    height: style === "curtain" ? height * e : Math.max(0, height + shift), opacity: style === "fade" || style === "none" ? e : 1,
+    growth: 1, barFill: progress > 0 ? 1 : 0, content: 1, hollow: 1 }
+}
+
+function radius(rounding, growth, start) {
+  return start + (rounding - start) * growth
 }
 
 function outline(width, height, radius, shoulders) {
@@ -85,6 +91,10 @@ function specialMotion(data, enabled) {
   return { in: resolve(["specialWorkspaceIn", "specialWorkspace", "workspaces"]) }
 }
 
+function pluginDims(text) {
+  return text.trim() === "ok"
+}
+
 function options(text) {
   var values = {}
   text.split(/\n\s*\n/).forEach(part => {
@@ -94,4 +104,64 @@ function options(text) {
     } catch (error) {}
   })
   return values
+}
+
+function queueCommand(queued, show) {
+  return !queued || show !== undefined ? { show: show } : queued
+}
+
+function finishCommand(active, queued, ok, state) {
+  if (queued) {
+    if (queued.show === true) {
+      if (state.opened && !!active && active.show === true && ok) return {}
+      var afterClose = !!active && active.show === false
+      return {
+        launch: true,
+        afterClose: afterClose,
+        stopClose: true,
+        reassertDim: afterClose
+      }
+    }
+    if (queued.show === false) {
+      if (state.opened || (!!active && active.show === true)) {
+        return {
+          launch: false,
+          startClose: !!state.active && !!state.opened
+        }
+      }
+      return {}
+    }
+    if (state.opened && !state.retracting) {
+      return { launch: undefined }
+    }
+  }
+  if (!active) return {}
+  if (active.show === true) {
+    if (state.active && active.canceled && (ok || state.opened)) {
+      return {
+        clearCloseOnOpen: !state.awaitOpen,
+        launch: false,
+        refreshMonitors: !state.opened && !!state.awaitOpen
+      }
+    }
+    if (ok) {
+      return {
+        setSpecialDim: !!active.handoff && !!state.goal && !!state.awaitOpen && !!state.pluginDims,
+        reassertDim: !!active.afterClose && !!state.goal,
+        refreshMonitors: !state.opened && (!!state.awaitOpen || !!state.active)
+      }
+    }
+    return {
+      clearCloseOnOpen: true,
+      refreshMonitors: !!state.awaitOpen && !state.opened,
+      shortenOpen: !!state.awaitOpen && !state.opened ? 100 : 0
+    }
+  }
+  if (active.show === false && active.closeSeq === state.closeSeq && state.retracting && state.opened) {
+    return {
+      refreshMonitors: true,
+      shortenClose: ok ? 250 : 100
+    }
+  }
+  return {}
 }

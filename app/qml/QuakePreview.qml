@@ -18,7 +18,7 @@ Item {
 
   readonly property string position: backend.revision >= 0 ? backend.text("quake_position") : "center"
   readonly property real previewScale: Math.min(Math.max(0, width - 24) / Math.max(1, Screen.width), 256 / Math.max(1, Screen.height))
-  readonly property int duration: backend.revision >= 0 ? backend.number("quake_duration") : 180
+  readonly property int duration: backend.revision >= 0 ? Quake.clamp(backend.number("quake_duration"), 160, 600) : 180
   readonly property string style: backend.revision >= 0 ? backend.text("quake_style") : "dynamic"
   readonly property real barOpacity: backend.revision >= 0 ? backend.number("bar_opacity") / 100 : 0.5
   readonly property real rounding: backend.revision >= 0 ? backend.number("quake_radius") * previewScale : 0
@@ -28,33 +28,99 @@ Item {
   readonly property real center: drag.pressed ? drag.current : panel.x
   property bool ready: false
   property real progress: 1
+  property string displayStyle: "dynamic"
+  property string phase: "idle"
 
   implicitHeight: desktop.y + desktop.height + 12
   enabled: active
 
-  function play() {
+  function settle() {
     replay.stop()
-    opening.stop()
-    if (!active || backend.reduceMotion()) {
-      progress = 1
-      return
-    }
-    opening.start()
+    beat.stop()
+    motion.stop()
+    phase = "idle"
+    displayStyle = style
+    progress = 1
   }
 
-  Component.onCompleted: ready = true
-  onActiveChanged: if (ready) play()
-  onDurationChanged: if (ready && active) replay.restart()
-  onStyleChanged: if (ready && active) replay.restart()
+  function startOpen() {
+    beat.stop()
+    motion.stop()
+    if (!active || style === "none" || backend.reduceMotion()) {
+      settle()
+      return
+    }
+    displayStyle = style
+    phase = "opening"
+    motion.from = progress
+    motion.to = 1
+    motion.duration = Math.max(1, Math.round(duration * (1 - progress)))
+    motion.start()
+  }
 
-  Timer { id: replay; interval: 180; onTriggered: root.play() }
+  function transition() {
+    replay.stop()
+    if (!active || style === "none" || backend.reduceMotion()) {
+      settle()
+      return
+    }
+    if (progress <= 0) {
+      startOpen()
+      return
+    }
+    if (phase === "closing") return
+    beat.stop()
+    motion.stop()
+    if (displayStyle === "none" && progress >= 1) displayStyle = style
+    phase = "closing"
+    motion.from = progress
+    motion.to = 0
+    motion.duration = Math.max(1, Math.round(duration * progress))
+    motion.start()
+  }
+
+  Component.onCompleted: {
+    displayStyle = style
+    ready = true
+  }
+  onActiveChanged: if (ready) {
+    if (!active) settle()
+    else {
+      displayStyle = style
+      transition()
+    }
+  }
+  onDurationChanged: if (ready && active) {
+    if (style === "none" || backend.reduceMotion()) settle()
+    else replay.restart()
+  }
+  onStyleChanged: if (ready && active) {
+    replay.stop()
+    if (style === "none" || backend.reduceMotion()) settle()
+    else if (phase === "opening" && displayStyle === style) return
+    else transition()
+  }
+
+  Timer { id: replay; interval: 180; onTriggered: root.transition() }
+  Timer { id: beat; interval: 90; onTriggered: root.startOpen() }
   NumberAnimation {
-    id: opening
+    id: motion
     target: root
     property: "progress"
-    from: 0
-    to: 1
-    duration: root.duration
+    onFinished: {
+      if (root.phase === "closing") {
+        if (!root.active || root.style === "none" || root.backend.reduceMotion()) {
+          root.settle()
+        } else {
+          root.displayStyle = root.style
+          root.phase = "paused"
+          beat.restart()
+        }
+      } else if (root.phase === "opening") {
+        root.phase = "idle"
+        if (root.displayStyle !== root.style) root.transition()
+      }
+    }
   }
 
   function move(value) {
@@ -122,11 +188,12 @@ Item {
 
     Shape {
       id: shape
-      visible: root.active
+      visible: root.active && height > 0 && opacity > 0
       readonly property real targetHeight: (desktop.height - bar.height) * (root.active ? root.panel.h : 50) / 100
-      readonly property var frame: Quake.motion(root.active ? root.style : "dynamic", root.progress, desktop.width * root.center / 100,
+      readonly property var frame: Quake.motion(root.active ? root.displayStyle : "dynamic", root.progress, desktop.width * root.center / 100,
         desktop.width * root.panel.w / 100, targetHeight,
         70 * root.previewScale, 11 * root.previewScale)
+      readonly property real radius: Quake.radius(root.rounding, frame.growth, 10 * root.previewScale)
       x: root.active ? frame.x : (desktop.width - width) / 2
       y: bar.height - 1 + frame.y
       opacity: frame.opacity
@@ -136,7 +203,7 @@ Item {
       ShapePath {
         strokeColor: "transparent"
         fillColor: root.ui.background
-        PathSvg { path: Quake.outline(shape.width, shape.height, root.rounding, false) }
+        PathSvg { path: Quake.outline(shape.width, shape.height, shape.radius, false) }
       }
     }
 
@@ -148,7 +215,7 @@ Item {
       clip: true
       Text {
         x: (parent.width - implicitWidth) / 2
-        y: ((shape.frame.stretch ? shape.height : shape.targetHeight) - implicitHeight) / 2
+        y: shape.frame.shift + (shape.targetHeight - implicitHeight) / 2
         opacity: shape.frame.content * shape.opacity
         text: ">_"
         color: root.ui.text
