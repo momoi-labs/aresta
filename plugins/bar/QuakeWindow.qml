@@ -152,7 +152,17 @@ PanelWindow {
       sync()
     }
   }
-  onProgressChanged: if (progress === 0) holdBar = false
+  onProgressChanged: {
+    swapsAtRest = 0
+    if (progress === 0 && !visible) holdBar = false
+  }
+  property int swapsAtRest: 0
+  Connections {
+    target: root.holdBar && root.progress === 0 ? surface.Window.window : null
+    function onFrameSwapped() {
+      if (++root.swapsAtRest > 1) root.holdBar = false
+    }
+  }
   onElsewhereChanged: if (elsewhere) resetInteraction()
   onActiveChanged: {
     if (!active) {
