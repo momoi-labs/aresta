@@ -140,13 +140,21 @@ Item {
       }
     }
 
-    Text {
-      anchors.centerIn: shape
-      opacity: shape.frame.content * shape.opacity
-      text: ">_"
-      color: root.ui.text
-      font.family: "monospace"
-      font.pixelSize: 13
+    Item {
+      x: shape.x
+      y: shape.y
+      width: shape.width
+      height: shape.height
+      clip: true
+      Text {
+        x: (parent.width - implicitWidth) / 2
+        y: ((shape.frame.stretch ? shape.height : shape.targetHeight) - implicitHeight) / 2
+        opacity: shape.frame.content * shape.opacity
+        text: ">_"
+        color: root.ui.text
+        font.family: "monospace"
+        font.pixelSize: 13
+      }
     }
 
     Rectangle {
