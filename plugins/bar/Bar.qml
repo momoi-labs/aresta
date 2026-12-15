@@ -24,7 +24,7 @@ Item {
   readonly property string position: "top"
   readonly property bool vertical: false
   readonly property var settings: {
-    var values = { quake_expand: true, quake_position: "center", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, quake_match_window: true, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
+    var values = { quake_expand: true, quake_position: "center", quake_style: "dynamic", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, quake_match_window: true, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
     var lines = settingsFile.text().split("\n")
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*(\w+)\s*=\s*(.*?)\s*$/)
@@ -571,7 +571,15 @@ Item {
         WlrLayershell.namespace: "aresta-bar"
         WlrLayershell.layer: WlrLayer.Top
 
+        Binding {
+          target: barWindow.quake
+          property: "barSurface"
+          value: barBackground.Window.window
+          when: !!barWindow.quake
+        }
+
         Rectangle {
+          id: barBackground
           anchors.fill: parent
           readonly property color base: Qt.alpha(root.background, root.settings.bar_opacity / 100)
           readonly property color fill: barWindow.quake?.fill ?? Commons.Color.background

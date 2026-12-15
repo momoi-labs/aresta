@@ -416,7 +416,22 @@ local function toggle_quake()
   end
 end
 
-function quake.apply(left, right, bottom, radius, show, monitor_id)
+function quake.capable()
+  local plugin = hl.plugin.aresta_windows
+  assert(plugin and plugin.quake_dim and plugin.quake_instant, "aresta-windows has no quake dim")
+end
+
+function quake.dim(monitor_id, value)
+  local plugin = hl.plugin.aresta_windows
+  local monitor = hl.get_monitor(monitor_id)
+  if not (plugin and plugin.quake_dim and monitor) then return end
+  local strength = hl.get_config("decoration.dim_special") or 0
+  local special = hl.get_active_special_workspace(monitor)
+  if special and special.name ~= CONSOLE then value = strength end
+  plugin.quake_dim(monitor_id, value, strength)
+end
+
+function quake.apply(left, right, bottom, radius, show, monitor_id, instant, still)
   local ws = hl.get_workspace(CONSOLE)
   local open = ws and ws.visible
   local owner = open and ws.monitor
@@ -425,17 +440,22 @@ function quake.apply(left, right, bottom, radius, show, monitor_id)
 
   local eligible = settings.quake_expand and alone()
   if not eligible then reset_quake() end
+  local target = owner
   if show == false then
     owner:set_special_workspace(nil)
   elseif show == true and eligible and not open then
-    local monitor = hl.get_monitor(monitor_id)
-    if not monitor then return end
-    monitor:set_special_workspace("qconsole")
+    target = hl.get_monitor(monitor_id)
+    if not target then return end
+    target:set_special_workspace("qconsole")
   end
   if not eligible then return end
 
   local plugin = hl.plugin.aresta_windows
   if plugin and plugin.quake and (show ~= nil or not quake.radius) then plugin.quake() end
+  if instant and show ~= nil and target and plugin and plugin.quake_instant then
+    local special = hl.get_active_special_workspace(target)
+    if (special ~= nil and special.name == CONSOLE) == show then plugin.quake_instant(target.id, still) end
+  end
   if show == false or (show == nil and not open) then return end
   if quake.radius ~= radius then
     hl.window_rule({
@@ -619,7 +639,7 @@ if exec_cmd then
 end
 
 package.loaded["aresta.quake"] = quake
-hl.layer_rule({ match = { namespace = "^aresta-quake$" }, no_anim = true, animation = "none" })
+hl.layer_rule({ match = { namespace = "^aresta-quake(-panel)?$" }, no_anim = true, animation = "none" })
 
 local grave = "SUPER + code:49"
 local alt_grave = "SUPER + ALT + code:49"

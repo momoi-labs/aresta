@@ -195,9 +195,17 @@ Set **Console position** to
 The preview follows the proportions of your monitor. In **Free** mode, drag
 the handle or use the arrow keys to move the console. The handle disappears
 at maximum width. Select **Center** under **Console position** to recenter it.
+Set **Animation** to **Slide**, **Fade**, **Curtain**, **Dynamic** or **None**.
+Slide moves the whole console down from the bar, Fade shows it in place,
+Curtain reveals it from the top, and Dynamic grows it out of the bar. None
+shows and hides the console, its dim and the bar color at once. An older
+`aresta-windows` plugin keeps the Hyprland dim animation for None. Dynamic is the
+default. **Duration** sets the speed of every style except None, and the new
+style applies the next time the console opens or closes.
 The preview plays the opening animation when you enable the console or
-change the duration. With system animations off, the preview opens
-immediately and the duration slider is unavailable. When the Aresta layout
+change the style or the duration. With system animations off, the preview opens
+immediately and the duration slider is unavailable. The slider is also
+unavailable for None, and it keeps its value for the other styles. When the Aresta layout
 is available, **Preview Quake** briefly opens a closed console.
 
 Turn off **Use the Aresta Quake console** to restore Omarchy's slide and
