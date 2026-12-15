@@ -161,6 +161,7 @@ PanelWindow {
   onSampleTargetChanged: {
     sampleSource = null
     capture++
+    resample.stop()
     if (sampleTarget) sampleWindow.restart()
     else sampleWindow.stop()
   }
@@ -173,7 +174,19 @@ PanelWindow {
   Timer {
     id: sampleWindow
     interval: 150
-    onTriggered: root.sampleSource = root.sampleTarget
+    onTriggered: {
+      root.sampleSource = root.sampleTarget
+      resample.restart()
+    }
+  }
+  Timer {
+    id: resample
+    interval: 1000
+    onTriggered: {
+      root.sampleSource = null
+      root.capture++
+      root.sampleSource = root.sampleTarget
+    }
   }
   Timer { id: waitForFrame; interval: 65; onTriggered: root.apply(false) }
   Timer { id: awaitOpen; interval: 1000; onTriggered: root.sync() }
