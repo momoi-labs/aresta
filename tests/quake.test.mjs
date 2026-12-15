@@ -99,12 +99,14 @@ test("each style closes fully, keeps the bar filled while visible and settles on
 })
 
 test("compositor options set the dim strength and turn off the special motion", () => {
-  const values = quake.options('{"option": "decoration:dim_special", "float": 0.350000, "set": true }\n\n{"option": "animations:enabled", "bool": false, "set": true }\n')
+  const values = quake.options('{"option": "decoration:dim_special", "float": 0.350000, "set": true }\n\n\n{"option": "animations:enabled", "bool": false, "set": true }\n')
   assert.equal(values["decoration:dim_special"], 0.35)
   assert.equal(values["animations:enabled"], false)
   const data = [[{ name: "global", enabled: true, speed: 4, bezier: "default", overridden: true }], []]
   assert.equal(quake.specialMotion(data, true).in.duration, 400)
   assert.equal(quake.specialMotion(data, false).in.duration, 0)
+  assert.deepEqual(Object.keys(quake.options("error: no such option\n")), [])
+  assert.equal(quake.specialMotion(data, undefined).in.duration, 400)
 })
 
 test("automatic size uses the available height and keeps a two to one console", () => {

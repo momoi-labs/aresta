@@ -239,7 +239,6 @@ PanelWindow {
   }
   Process {
     id: animations
-    running: true
     command: ["hyprctl", "animations", "-j"]
     stdout: StdioCollector {
       onStreamFinished: {
