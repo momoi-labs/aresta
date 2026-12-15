@@ -53,3 +53,19 @@ function outline(width, height, radius, shoulders) {
   else path += " V" + (height - b) + " q0 " + b + " " + b + " " + b + " h" + (width - 2*b) + " q" + b + " 0 " + b + " " + (-b) + " V" + a
   return path + " Q" + width + " 0 " + (width + a) + " 0 Z"
 }
+
+function backdrop(dim, below) {
+  return below >= 1 ? 0 : clamp(1 - (1 - dim) / (1 - below), 0, 1)
+}
+
+function specialMotion(data) {
+  var leaves = {}, curves = {}
+  ;(data[0] || []).forEach(leaf => leaves[leaf.name] = leaf)
+  ;(data[1] || []).forEach(curve => curves[curve.name] = [curve.X0, curve.Y0, curve.X1, curve.Y1, 1, 1])
+  function resolve(names) {
+    var leaf = names.map(name => leaves[name]).find(leaf => leaf && leaf.overridden) || leaves.global
+    if (!leaf || !leaf.enabled) return { duration: 0 }
+    return { duration: Math.round(leaf.speed * 100), curve: curves[leaf.bezier] || [0, 0, 1, 1, 1, 1] }
+  }
+  return { in: resolve(["specialWorkspaceIn", "specialWorkspace", "workspaces"]) }
+}

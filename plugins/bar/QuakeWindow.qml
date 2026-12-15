@@ -72,6 +72,7 @@ PanelWindow {
   }
 
   function apply(show) {
+    if (show === true && !opened) fadeSpecialDim()
     var args = [panel.left, panel.right, panel.bottom, rounding, show === undefined ? "nil" : show, info.id ?? -1]
     Quickshell.execDetached(["hyprctl", "eval", 'package.loaded["aresta.quake"].apply(' + args.join(",") + ")"])
   }
@@ -134,6 +135,8 @@ PanelWindow {
   }
 
   onOpenedChanged: {
+    if (!opened) dimFade.stop()
+    if (!dimFade.running) specialDim = opened ? 1 : 0
     if (opened && (awaitOpen.running || closeOnOpen)) {
       awaitOpen.stop()
       if (closeOnOpen) move(false)
@@ -209,11 +212,68 @@ PanelWindow {
     }
   }
 
+  property real specialDim: 0
+  property var specialMotion: ({})
+  function fadeSpecialDim() {
+    var motion = specialMotion.in
+    dimFade.stop()
+    if (!motion || !motion.duration) return
+    dimFade.from = 0
+    dimFade.to = 1
+    dimFade.duration = motion.duration
+    dimFade.easing.bezierCurve = motion.curve
+    dimFade.start()
+  }
+  NumberAnimation {
+    id: dimFade
+    target: root
+    property: "specialDim"
+    easing.type: Easing.BezierSpline
+    onFinished: root.specialDim = root.opened ? 1 : 0
+  }
+  Process {
+    id: animations
+    running: true
+    command: ["hyprctl", "animations", "-j"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          root.specialMotion = Quake.specialMotion(JSON.parse(text))
+        } catch (error) {}
+      }
+    }
+  }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name === "configreloaded") animations.running = true
+    }
+  }
+
   Rectangle {
     anchors.fill: parent
-    visible: !root.opened
+    visible: root.specialDim === 0
     color: "#000000"
     opacity: 0.6 * Quake.ramp(root.progress, 0, 1)
+  }
+
+  Shape {
+    anchors.fill: parent
+    visible: opacity > 0
+    opacity: root.specialDim > 0 ? Quake.backdrop(0.6, 0.6 * root.specialDim) : 0
+    ShapePath {
+      fillColor: "#000000"
+      fillRule: ShapePath.OddEvenFill
+      strokeColor: "transparent"
+      PathRectangle { width: root.width; height: root.height }
+      PathRectangle {
+        x: root.center - root.wide / 2
+        width: root.wide
+        height: root.tall
+        bottomLeftRadius: root.rounding
+        bottomRightRadius: root.rounding
+      }
+    }
   }
 
   Shape {
