@@ -79,7 +79,7 @@ function specialMotion(data, enabled) {
   ;(data[1] || []).forEach(curve => curves[curve.name] = [curve.X0, curve.Y0, curve.X1, curve.Y1, 1, 1])
   function resolve(names) {
     var leaf = names.map(name => leaves[name]).find(leaf => leaf && leaf.overridden) || leaves.global
-    if (enabled === false || !leaf || !leaf.enabled) return { duration: 0 }
+    if (enabled === false || enabled === 0 || !leaf || !leaf.enabled) return { duration: 0 }
     return { duration: Math.round(leaf.speed * 100), curve: curves[leaf.bezier] || [0, 0, 1, 1, 1, 1] }
   }
   return { in: resolve(["specialWorkspaceIn", "specialWorkspace", "workspaces"]) }

@@ -107,6 +107,10 @@ test("compositor options set the dim strength and turn off the special motion", 
   assert.equal(quake.specialMotion(data, false).in.duration, 0)
   assert.deepEqual(Object.keys(quake.options("error: no such option\n")), [])
   assert.equal(quake.specialMotion(data, undefined).in.duration, 400)
+  const off = quake.options('{"option": "animations:enabled", "int": 0, "set": true }\n')
+  assert.equal(quake.specialMotion(data, off["animations:enabled"]).in.duration, 0)
+  const on = quake.options('{"option": "animations:enabled", "int": 1, "set": true }\n')
+  assert.equal(quake.specialMotion(data, on["animations:enabled"]).in.duration, 400)
 })
 
 test("automatic size uses the available height and keeps a two to one console", () => {

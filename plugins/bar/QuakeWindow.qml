@@ -155,12 +155,15 @@ PanelWindow {
   onProgressChanged: {
     swapsAtRest = 0
     if (progress === 0 && !visible) holdBar = false
+    else if (progress === 0 && holdBar) surface.Window.window?.update()
   }
+  onVisibleChanged: if (!visible && progress === 0) holdBar = false
   property int swapsAtRest: 0
   Connections {
     target: root.holdBar && root.progress === 0 ? surface.Window.window : null
     function onFrameSwapped() {
       if (++root.swapsAtRest > 1) root.holdBar = false
+      else surface.Window.window.update()
     }
   }
   onElsewhereChanged: if (elsewhere) resetInteraction()
@@ -428,7 +431,7 @@ PanelWindow {
   }
 
   function edge(x, y) {
-    if (!settled) return surface.visible && Math.abs(x - center) <= 33 && Math.abs(y - surface.height) < 16 ? "retract" : ""
+    if (!settled) return surface.visible && Math.abs(x - center) <= 33 && Math.abs(y - surface.y - surface.height) < 16 ? "retract" : ""
     var left = x - panel.left, right = extent - panel.right - x
     if (left < -10 || right < -10 || y > tall + 10) return ""
     var side = left < 24 ? "left" : right < 24 ? "right" : ""
