@@ -685,7 +685,7 @@ target_quake_console() {
   mkdir -p "$WORK/home/.config/ghostty"
   cat >"$WORK/home/.config/ghostty/config" <<'EOF'
 gtk-titlebar = false
-background = ffffff
+background = d5ebff
 foreground = 272727
 shell-integration = none
 cursor-style-blink = false
@@ -724,10 +724,20 @@ EOF
   done
   in_session hyprctl clients -j | jq -e --arg class "$TERMINAL" 'any(.[]; .class == $class and .workspace.name == "special:qconsole")' >/dev/null ||
     fail "the configured Quake default app did not launch into special:qconsole"
-  sleep 0.5
+  sleep 1.6
   keys -d 45 'echo "Aresta Quake console"'
   keys -k Return
   sleep 1.1
+  hypr "hl.dsp.global('aresta:quake')"
+  sleep 0.65
+  keys -M ctrl -k f -m ctrl
+  keys -d 55 Animation
+  glide 720 198 230 141 360
+  click 230 141
+  glide 230 141 576 232 280
+  sleep 1.3
+  hypr "hl.dsp.global('aresta:quake')"
+  sleep 1.35
   hypr "hl.dsp.global('aresta:quake')"
   sleep 0.65
   in_session hyprctl monitors -j | jq -e 'all(.[]; .specialWorkspace.name != "special:qconsole")' >/dev/null ||
