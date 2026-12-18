@@ -8,7 +8,7 @@ In the Cloudflare dashboard, open **Workers & Pages**, create a Worker, and conn
 
 | Setting | Value |
 | --- | --- |
-| Worker name | `aresta-website` |
+| Worker name | `aresta-web` |
 | Root directory | `/website` |
 | Build command | `npm run build` |
 | Deploy command | `npm run deploy` |
