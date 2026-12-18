@@ -1,0 +1,11 @@
+{
+  "name": "aresta-website",
+  "compatibility_date": "2026-12-18",
+  "preview_urls": true,
+  "assets": {
+    "directory": "./dist"
+  },
+  "routes": [
+    { "pattern": "aresta.momoi-labs.dev", "custom_domain": true }
+  ]
+}
