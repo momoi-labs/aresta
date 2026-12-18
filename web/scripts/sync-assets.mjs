@@ -3,9 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const websiteDir = path.resolve(__dirname, "..");
-const repoRoot = path.resolve(websiteDir, "..");
-const publicMedia = path.join(websiteDir, "public", "media");
+const webDir = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(webDir, "..");
+const publicMedia = path.join(webDir, "public", "media");
 
 const copies = [
   [path.join(repoRoot, "assets", "brand"), path.join(publicMedia, "brand")],
@@ -31,4 +31,4 @@ for (const [src, dst] of copies) {
   });
 }
 
-console.log("Synced Aresta assets to website/public/media");
+console.log("Synced Aresta assets to web/public/media");
