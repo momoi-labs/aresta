@@ -1,5 +1,5 @@
 {
-  "name": "aresta-website",
+  "name": "aresta-web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,10 @@
     "prebuild": "node scripts/sync-assets.mjs",
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "deploy": "npx --yes wrangler@4.129.0 deploy",
+    "deploy:preview": "npx --yes wrangler@4.129.0 versions upload",
+    "check:deploy": "npx --yes wrangler@4.129.0 deploy --dry-run"
   },
   "dependencies": {
     "astro": "^5.7.0"
