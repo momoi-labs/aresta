@@ -1,0 +1,958 @@
+---
+import "../styles/site.css";
+import { LOCALE_LIST, type SiteCopy } from "../i18n";
+
+interface Props {
+  copy: SiteCopy;
+}
+
+const { copy } = Astro.props;
+const siteOrigin = "https://aresta.momoi-labs.dev";
+const canonicalUrl = new URL(copy.path, siteOrigin).href;
+
+const firstModule = copy.modulesSection.items[0];
+const firstTour = copy.tourSection.chapters[0];
+
+const clientData = {
+  modules: Object.fromEntries(copy.modulesSection.items.map((item) => [item.key, item])),
+  tour: Object.fromEntries(copy.tourSection.chapters.map((chapter) => [chapter.key, chapter])),
+  copiedLabel: copy.installSection.copied,
+  copyFailedLabel: copy.installSection.copyFailed,
+  focusOn: copy.hero.sim.focusOn,
+  focusOff: copy.hero.sim.focusOff
+};
+---
+
+<!doctype html>
+<html lang={copy.htmlLang} data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{copy.meta.title}</title>
+  <meta name="description" content={copy.meta.description}>
+  <link rel="canonical" href={canonicalUrl}>
+  {LOCALE_LIST.map((loc) => (
+    <link rel="alternate" hreflang={loc.htmlLang} href={new URL(loc.path, siteOrigin).href}>
+  ))}
+  <link rel="alternate" hreflang="x-default" href={new URL("/", siteOrigin).href}>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content={copy.meta.title}>
+  <meta property="og:description" content={copy.meta.description}>
+  <meta property="og:url" content={canonicalUrl}>
+  <meta property="og:image" content={new URL("/media/demos/themes.png", siteOrigin).href}>
+  <link rel="icon" type="image/svg+xml" href="/media/brand/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Urbanist:wght@600;700;800&display=swap" rel="stylesheet">
+  <script is:inline>
+    (() => {
+      try {
+        const saved = localStorage.getItem("aresta-theme");
+        const mode = saved === "dark" || saved === "light"
+          ? saved
+          : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = mode;
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">{copy.skipToContent}</a>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="Aresta">
+        <svg class="brand-mark" viewBox="0 0 512 512" width="28" height="28" aria-hidden="true">
+          <defs>
+            <linearGradient id="nav-sky" gradientUnits="userSpaceOnUse" x1="290" y1="32" x2="110" y2="470">
+              <stop offset="0.12" stop-color="#FFC772"/>
+              <stop offset="0.6" stop-color="#F6A7C8"/>
+              <stop offset="1" stop-color="#B799FF"/>
+            </linearGradient>
+            <linearGradient id="nav-mid" gradientUnits="userSpaceOnUse" x1="40" y1="470" x2="440" y2="170">
+              <stop stop-color="#7A6CF6"/>
+              <stop offset="1" stop-color="#F6A7C8"/>
+            </linearGradient>
+            <linearGradient id="nav-base" gradientUnits="userSpaceOnUse" x1="20" y1="600" x2="820" y2="0">
+              <stop stop-color="#4B4F86"/>
+              <stop offset="0.4" stop-color="#7A6CF6"/>
+              <stop offset="1" stop-color="#F6A7C8"/>
+            </linearGradient>
+          </defs>
+          <path fill="url(#nav-sky)" d="M32 32H352A128 128 0 0 1 480 160V352A128 128 0 0 1 352 480H160A128 128 0 0 1 32 352Z"/>
+          <path fill="url(#nav-mid)" d="M45.95 410.11C105 290 250 134 380 134C420 134 452 148 480 164V352A128 128 0 0 1 352 480H160A128 128 0 0 1 45.95 410.11Z"/>
+          <path fill="url(#nav-base)" d="M57.77 429.03C122 330 232 237 340 237C396 237 444 250 480 268V352A128 128 0 0 1 352 480H160A128 128 0 0 1 57.77 429.03Z"/>
+        </svg>
+        <span class="brand-wordmark">aresta</span>
+      </a>
+
+      <nav class="site-nav" aria-label={copy.nav.primaryAria}>
+        <a href="#modules">{copy.nav.modules}</a>
+        <a href="#tour">{copy.nav.tour}</a>
+        <a href="#themes">{copy.nav.themes}</a>
+        <a href="#gallery">{copy.nav.gallery}</a>
+        <a href="#install">{copy.nav.install}</a>
+        <a href="#faq">{copy.nav.answers}</a>
+      </nav>
+
+      <div class="header-actions">
+        <nav class="lang-switch" aria-label={copy.nav.languageLabel}>
+          {LOCALE_LIST.map((loc) => (
+            <a
+              class="lang-link"
+              href={loc.path}
+              hreflang={loc.htmlLang}
+              aria-current={loc.code === copy.code ? "page" : undefined}
+              title={loc.nativeName}
+            >
+              {loc.shortLabel}
+            </a>
+          ))}
+        </nav>
+
+        <div class="theme-segment" role="group" aria-label={copy.hero.sim.appearance}>
+          <button type="button" class="segment-option" aria-pressed="true" data-theme-choice="light">{copy.nav.light}</button>
+          <button type="button" class="segment-option" aria-pressed="false" data-theme-choice="dark">{copy.nav.dark}</button>
+        </div>
+        <a class="header-github" href="https://github.com/momoi-labs/aresta" target="_blank" rel="noreferrer">GitHub</a>
+        <button type="button" class="mobile-menu-trigger" popovertarget="mobile-nav" aria-label={copy.nav.menu}>{copy.nav.menu}</button>
+      </div>
+    </div>
+
+    <div id="mobile-nav" popover="auto" class="mobile-nav-popover">
+      <nav aria-label={copy.nav.mobileAria}>
+        <a href="#modules">{copy.nav.modules}</a>
+        <a href="#tour">{copy.nav.tour}</a>
+        <a href="#themes">{copy.nav.themes}</a>
+        <a href="#gallery">{copy.nav.gallery}</a>
+        <a href="#install">{copy.nav.install}</a>
+        <a href="#faq">{copy.nav.answers}</a>
+        <a href="https://github.com/momoi-labs/aresta" target="_blank" rel="noreferrer">GitHub</a>
+        <div class="mobile-lang-row" role="group" aria-label={copy.nav.languageLabel}>
+          {LOCALE_LIST.map((loc) => (
+            <a
+              href={loc.path}
+              hreflang={loc.htmlLang}
+              aria-current={loc.code === copy.code ? "page" : undefined}
+            >
+              {loc.shortLabel}
+            </a>
+          ))}
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-backdrop" aria-hidden="true"></div>
+
+      <div class="hero-content">
+        <h1 class="hero-title">{copy.hero.title}</h1>
+        <p class="hero-subtitle">{copy.hero.subtitle}</p>
+        <div class="hero-action">
+          <a class="primary-cta" href="#install">{copy.hero.cta}</a>
+        </div>
+      </div>
+
+      <div class="hardware-stage" role="region" aria-label={copy.hero.previewAria}>
+        <div class="hardware-lid">
+          <div class="hardware-camera" aria-hidden="true"></div>
+          <div class="desktop-frame" id="desktop-stage" data-stage-theme="light" data-show-bar="true" data-show-dock="true" data-show-titlebars="true" data-overlay="none">
+            <img class="stage-wallpaper stage-wallpaper-light" src="/media/wallpapers/light/1-aurora.webp" alt="" aria-hidden="true">
+            <img class="stage-wallpaper stage-wallpaper-dark" src="/media/wallpapers/dark/1-aurora.webp" alt="" aria-hidden="true">
+
+            <div class="sim-menubar" id="sim-menubar">
+              <div class="sim-menubar-left">
+                <button type="button" class="sim-bar-btn" data-overlay-trigger="search" aria-label={copy.hero.sim.search} aria-pressed="false">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.35"/>
+                    <rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/>
+                  </svg>
+                </button>
+                <span class="sim-app-name" id="sim-focused-app">Aresta Settings</span>
+              </div>
+              <div class="sim-menubar-right">
+                <button type="button" class="sim-bar-btn" data-overlay-trigger="cc" aria-label={copy.hero.shortcuts.ccKbd} aria-pressed="false">
+                  <svg viewBox="0 0 18 14" width="16" height="13" aria-hidden="true">
+                    <line x1="2" y1="4" x2="16" y2="4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                    <circle cx="12" cy="4" r="2.2" fill="var(--bar-glyph-fill, #ececf2)" stroke="currentColor" stroke-width="1.3"/>
+                    <line x1="2" y1="10" x2="16" y2="10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                    <circle cx="6" cy="10" r="2.2" fill="var(--bar-glyph-fill, #ececf2)" stroke="currentColor" stroke-width="1.3"/>
+                  </svg>
+                </button>
+                <span class="sim-clock">{copy.hero.sim.clock}</span>
+              </div>
+            </div>
+
+            <div class="sim-quake-dim" data-overlay-close aria-hidden="true"></div>
+            <div class="sim-quake" id="sim-quake" aria-hidden="true" inert>
+              <svg class="sim-quake-shoulder sim-quake-shoulder-left" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M0 0 Q20 0 20 20 V0 Z" fill="currentColor"/>
+              </svg>
+              <svg class="sim-quake-shoulder sim-quake-shoulder-right" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+                <path d="M0 0 V20 Q0 0 20 0 Z" fill="currentColor"/>
+              </svg>
+              <div class="sim-quake-body">
+                <div class="sim-quake-line">bash-5.3$ echo "Aresta Quake console"</div>
+                <div class="sim-quake-line">Aresta Quake console</div>
+                <div class="sim-quake-line">bash-5.3$ <span class="q-cursor"></span></div>
+              </div>
+            </div>
+
+            <div class="sim-cc" id="sim-cc" aria-hidden="true" inert>
+              <div class="sim-cc-top">
+                <div class="sim-cc-stack">
+                  <button type="button" class="sim-cc-capsule is-on" aria-pressed="true" data-cc-toggle>
+                    <span class="cc-circle-badge">
+                      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                        <path d="M2.2 6.2a8.4 8.4 0 0 1 11.6 0M4.6 8.8a5 5 0 0 1 6.8 0M7.2 11.5a1.2 1.2 0 0 1 1.6 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                      </svg>
+                    </span>
+                    <span class="cc-text">
+                      <strong>Wi-Fi</strong>
+                      <small>{copy.hero.sim.homeWifi}</small>
+                    </span>
+                  </button>
+                  <button type="button" class="sim-cc-capsule is-on" aria-pressed="true" data-cc-toggle>
+                    <span class="cc-circle-badge">
+                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                        <path d="M5 4.8L11 10.6L8 13.5V2.5L11 5.4L5 11.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </span>
+                    <span class="cc-text">
+                      <strong>Bluetooth</strong>
+                      <small>{copy.hero.sim.devicesConnected}</small>
+                    </span>
+                  </button>
+                </div>
+
+                <div class="sim-cc-media">
+                  <div class="cc-media-top">
+                    <span class="cc-album-art" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" width="16" height="16">
+                        <path d="M6 11.8V4.2l6-1.2v7.6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <circle cx="4.5" cy="11.8" r="1.7" fill="#fff"/>
+                        <circle cx="10.5" cy="10.6" r="1.7" fill="#fff"/>
+                      </svg>
+                    </span>
+                    <span class="cc-media-app">{copy.hero.sim.music}</span>
+                  </div>
+                  <div class="cc-media-meta">
+                    <strong>Morning Light</strong>
+                    <small>{copy.hero.sim.sampleArtist}</small>
+                  </div>
+                  <div class="cc-media-controls" aria-hidden="true">
+                    <span>⏮</span><span>⏸</span><span>⏭</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-cc-mid">
+                <button type="button" class="sim-cc-capsule" aria-pressed="false" data-cc-toggle data-cc-focus>
+                  <span class="cc-circle-badge">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                      <path d="M8 2.8a4 4 0 0 1 4 4v2.6l1.2 1.4H2.8L4 9.4V6.8a4 4 0 0 1 4-4Z" fill="currentColor"/>
+                    </svg>
+                  </span>
+                  <span class="cc-text">
+                    <strong>{copy.hero.sim.focus}</strong>
+                    <small id="sim-focus-state">{copy.hero.sim.focusOff}</small>
+                  </span>
+                </button>
+                <button type="button" class="sim-cc-round" id="sim-cc-theme" aria-pressed="false" aria-label={copy.hero.sim.appearance}>
+                  <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                    <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M9 2.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor"/>
+                  </svg>
+                </button>
+                <button type="button" class="sim-cc-round" aria-pressed="false" data-cc-toggle aria-label={copy.hero.sim.nightLight}>
+                  <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
+                    <circle cx="9" cy="9" r="3.4" fill="currentColor"/>
+                    <path d="M9 2v1.6M9 14.4V16M2 9h1.6M14.4 9H16M4.1 4.1l1.1 1.1M12.8 12.8l1.1 1.1M13.9 4.1l-1.1 1.1M5.2 12.8l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="sim-cc-slider-pill">
+                <span class="cc-slider-title">{copy.hero.sim.display}</span>
+                <div class="cc-slider-bar">
+                  <span class="cc-slider-ico" aria-hidden="true">☀</span>
+                  <div class="cc-slider-track"><div class="cc-slider-fill" style="width: 72%"></div></div>
+                  <span class="cc-slider-ico cc-slider-ico-lg" aria-hidden="true">☀</span>
+                </div>
+              </div>
+
+              <div class="sim-cc-slider-pill">
+                <span class="cc-slider-title">{copy.hero.sim.sound}</span>
+                <div class="cc-slider-bar">
+                  <span class="cc-slider-ico" aria-hidden="true">🔈</span>
+                  <div class="cc-slider-track"><div class="cc-slider-fill" style="width: 46%"></div></div>
+                  <span class="cc-slider-ico" aria-hidden="true">🔊</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sim-search" id="sim-search" aria-hidden="true" inert>
+              <div class="sim-search-field">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                  <line x1="10.8" y1="10.8" x2="14" y2="14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+                <span class="sim-search-query">1+1,22<span class="sim-search-caret"></span></span>
+                <span class="sim-search-inline-ans">= 2.22</span>
+                <span class="sim-search-calc-ico" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="15" height="15">
+                    <rect x="3" y="2" width="10" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                    <rect x="5" y="4" width="6" height="2.4" rx="0.6" fill="currentColor"/>
+                    <circle cx="5.8" cy="9" r="0.8" fill="currentColor"/><circle cx="8" cy="9" r="0.8" fill="currentColor"/><circle cx="10.2" cy="9" r="0.8" fill="currentColor"/>
+                    <circle cx="5.8" cy="11.4" r="0.8" fill="currentColor"/><circle cx="8" cy="11.4" r="0.8" fill="currentColor"/><circle cx="10.2" cy="11.4" r="0.8" fill="currentColor"/>
+                  </svg>
+                </span>
+              </div>
+              <div class="sim-search-results">
+                <div class="sim-search-math-card">
+                  <div class="sim-math-stack">
+                    <span class="sim-math-expr">1+1,22 =</span>
+                    <strong class="sim-math-val">2.22</strong>
+                  </div>
+                  <span class="sim-math-copy" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" width="14" height="14">
+                      <rect x="5.5" y="5.5" width="7" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                      <path d="M10.5 5.5V4a1.4 1.4 0 0 0-1.4-1.4H4.9A1.4 1.4 0 0 0 3.5 4v5.6a1.4 1.4 0 0 0 1.4 1.4h.6" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                    </svg>
+                  </span>
+                </div>
+                <div class="sim-search-app-row">
+                  <span class="sim-mini-app-icon sim-mini-calc" aria-hidden="true"></span>
+                  <div class="sim-app-row-text">
+                    <strong>{copy.hero.sim.calculator}</strong>
+                    <span>Apps</span>
+                  </div>
+                  <span class="sim-app-row-hint">{copy.hero.sim.open} <kbd>↵</kbd></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sim-switcher" id="sim-switcher" aria-hidden="true" inert>
+              <div class="switcher-slot">
+                <span class="switcher-app-icon dock-icon-calc" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" width="28" height="28">
+                    <rect x="4" y="2" width="20" height="24" rx="4" fill="#232533"/>
+                    <rect x="7" y="5" width="14" height="5" rx="1.5" fill="#707798"/>
+                    <rect x="7" y="12" width="3.5" height="3" rx="0.8" fill="#444862"/><rect x="12" y="12" width="3.5" height="3" rx="0.8" fill="#444862"/><rect x="17" y="12" width="4" height="3" rx="0.8" fill="#444862"/>
+                    <rect x="7" y="16.5" width="3.5" height="3" rx="0.8" fill="#444862"/><rect x="12" y="16.5" width="3.5" height="3" rx="0.8" fill="#444862"/><rect x="17" y="16.5" width="4" height="7" rx="1" fill="#b799ff"/>
+                    <rect x="7" y="20.5" width="8.5" height="3" rx="0.8" fill="#444862"/>
+                  </svg>
+                </span>
+              </div>
+              <div class="switcher-slot is-current">
+                <span class="switcher-highlight">
+                  <svg viewBox="0 0 512 512" width="44" height="44" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="sw-sky" gradientUnits="userSpaceOnUse" x1="290" y1="32" x2="110" y2="470">
+                        <stop offset="0.12" stop-color="#FFC772"/><stop offset="0.6" stop-color="#F6A7C8"/><stop offset="1" stop-color="#B799FF"/>
+                      </linearGradient>
+                      <linearGradient id="sw-mid" gradientUnits="userSpaceOnUse" x1="40" y1="470" x2="440" y2="170">
+                        <stop stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+                      </linearGradient>
+                      <linearGradient id="sw-base" gradientUnits="userSpaceOnUse" x1="20" y1="600" x2="820" y2="0">
+                        <stop stop-color="#4B4F86"/><stop offset="0.4" stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+                      </linearGradient>
+                    </defs>
+                    <path fill="url(#sw-sky)" d="M32 32H352A128 128 0 0 1 480 160V352A128 128 0 0 1 352 480H160A128 128 0 0 1 32 352Z"/>
+                    <path fill="url(#sw-mid)" d="M45.95 410.11C105 290 250 134 380 134C420 134 452 148 480 164V352A128 128 0 0 1 352 480H160A128 128 0 0 1 45.95 410.11Z"/>
+                    <path fill="url(#sw-base)" d="M57.77 429.03C122 330 232 237 340 237C396 237 444 250 480 268V352A128 128 0 0 1 352 480H160A128 128 0 0 1 57.77 429.03Z"/>
+                  </svg>
+                </span>
+                <span class="switcher-label">Aresta Settings</span>
+              </div>
+              <div class="switcher-slot">
+                <span class="switcher-app-icon dock-icon-write" aria-hidden="true">
+                  <svg viewBox="0 0 28 28" width="28" height="28">
+                    <rect x="4" y="3" width="20" height="22" rx="4" fill="#ccd5f6"/>
+                    <line x1="8" y1="9" x2="20" y2="9" stroke="#394058" stroke-width="2" stroke-linecap="round"/>
+                    <line x1="8" y1="13.5" x2="18" y2="13.5" stroke="#394058" stroke-width="2" stroke-linecap="round"/>
+                    <line x1="8" y1="18" x2="15" y2="18" stroke="#394058" stroke-width="2" stroke-linecap="round"/>
+                  </svg>
+                </span>
+              </div>
+            </div>
+
+            <div class="sim-workspace">
+              <div class="sim-window sim-window-back" data-win-name="Write">
+                <div class="sim-titlebar">
+                  <div class="sim-lights">
+                    <span class="light light-close"></span>
+                    <span class="light light-min"></span>
+                    <span class="light light-max"></span>
+                  </div>
+                  <span class="sim-win-title">Write</span>
+                </div>
+                <div class="sim-write-pane">
+                  <div class="sim-write-doc">
+                    <div class="sim-write-h1"><span class="sim-write-hash">#</span> Aresta</div>
+                    <div class="sim-write-p">{copy.hero.sim.writeBody}</div>
+                  </div>
+                  <div class="sim-write-status">
+                    <span>{copy.hero.sim.writeOpened}</span>
+                    <span>{copy.hero.sim.writeWords}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-window sim-window-main is-focused" data-win-name="Aresta Settings">
+                <div class="sim-titlebar">
+                  <div class="sim-lights">
+                    <span class="light light-close"></span>
+                    <span class="light light-min"></span>
+                    <span class="light light-max"></span>
+                  </div>
+                  <span class="sim-win-title">Aresta Settings</span>
+                </div>
+                <div class="sim-settings-body">
+                  <aside class="sim-sidebar" aria-label={copy.hero.sim.settingsSectionsAria}>
+                    <div class="sim-sidebar-search" aria-hidden="true">
+                      <svg viewBox="0 0 14 14" width="11" height="11">
+                        <circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/>
+                        <line x1="9.2" y1="9.2" x2="12" y2="12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                      </svg>
+                      <span>{copy.hero.sim.search}</span>
+                    </div>
+                    <div class="sim-sidebar-item is-active"><span class="sb-ico sb-dark">◐</span>{copy.hero.sim.appearance}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-cyan">▣</span>{copy.hero.sim.wallpaper}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-gray">▭</span>{copy.hero.sim.menuBar}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-gray">▢</span>Dock</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-gray">⌕</span>{copy.hero.sim.search}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-dark">▤</span>{copy.hero.sim.titleBars}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-blue">❐</span>{copy.hero.sim.windows}</div>
+                    <div class="sim-sidebar-item"><span class="sb-ico sb-dark">›_</span>Quake Console</div>
+                  </aside>
+                  <div class="sim-inspector">
+                    <div class="sim-inspector-nav">
+                      <span class="sim-nav-pills" aria-hidden="true"><span>‹</span><span>›</span></span>
+                      <span class="sim-inspector-head">{copy.hero.sim.appearance}</span>
+                    </div>
+                    <div class="sim-group-card">
+                      <label class="sim-switch-row">
+                        <span>{copy.hero.sim.menuBar}</span>
+                        <input type="checkbox" role="switch" checked data-stage-toggle="bar">
+                        <span class="mac-switch" aria-hidden="true"></span>
+                      </label>
+                      <label class="sim-switch-row">
+                        <span>{copy.hero.sim.frostedDock}</span>
+                        <input type="checkbox" role="switch" checked data-stage-toggle="dock">
+                        <span class="mac-switch" aria-hidden="true"></span>
+                      </label>
+                      <label class="sim-switch-row">
+                        <span>{copy.hero.sim.titleBars}</span>
+                        <input type="checkbox" role="switch" checked data-stage-toggle="titlebars">
+                        <span class="mac-switch" aria-hidden="true"></span>
+                      </label>
+                      <label class="sim-switch-row">
+                        <span>{copy.hero.sim.arestaDark}</span>
+                        <input type="checkbox" role="switch" id="stage-dark-switch" data-stage-toggle="dark">
+                        <span class="mac-switch" aria-hidden="true"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sim-dock" id="sim-dock" role="toolbar" aria-label="Dock">
+              <button type="button" class="dock-item" data-overlay-trigger="search" aria-label={copy.hero.sim.search}>
+                <span class="dock-icon dock-icon-grid">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <circle cx="6" cy="6" r="2" fill="currentColor"/><circle cx="12" cy="6" r="2" fill="currentColor"/><circle cx="18" cy="6" r="2" fill="currentColor"/>
+                    <circle cx="6" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="18" cy="12" r="2" fill="currentColor"/>
+                    <circle cx="6" cy="18" r="2" fill="currentColor"/><circle cx="12" cy="18" r="2" fill="currentColor"/><circle cx="18" cy="18" r="2" fill="currentColor"/>
+                  </svg>
+                </span>
+              </button>
+              <button type="button" class="dock-item is-open" data-overlay-close aria-label="Write">
+                <span class="dock-icon dock-icon-write">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect x="4" y="2.5" width="16" height="19" rx="3" fill="#ccd5f6"/>
+                    <line x1="7.5" y1="8" x2="16.5" y2="8" stroke="#394058" stroke-width="1.8" stroke-linecap="round"/>
+                    <line x1="7.5" y1="12" x2="15" y2="12" stroke="#394058" stroke-width="1.8" stroke-linecap="round"/>
+                    <line x1="7.5" y1="16" x2="13" y2="16" stroke="#394058" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <span class="dock-dot"></span>
+              </button>
+              <button type="button" class="dock-item" data-overlay-trigger="search" aria-label={copy.hero.sim.calculator}>
+                <span class="dock-icon dock-icon-calc">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect x="4" y="2" width="16" height="20" rx="3.2" fill="#232533"/>
+                    <rect x="6.5" y="4.5" width="11" height="4" rx="1" fill="#707798"/>
+                    <rect x="6.5" y="10.5" width="3" height="2.4" rx="0.6" fill="#484d68"/><rect x="10.5" y="10.5" width="3" height="2.4" rx="0.6" fill="#484d68"/><rect x="14.5" y="10.5" width="3" height="2.4" rx="0.6" fill="#484d68"/>
+                    <rect x="6.5" y="14.2" width="3" height="2.4" rx="0.6" fill="#484d68"/><rect x="10.5" y="14.2" width="3" height="2.4" rx="0.6" fill="#484d68"/><rect x="14.5" y="14.2" width="3" height="5.8" rx="0.8" fill="#b799ff"/>
+                    <rect x="6.5" y="17.6" width="7" height="2.4" rx="0.6" fill="#484d68"/>
+                  </svg>
+                </span>
+              </button>
+              <button type="button" class="dock-item is-open" data-overlay-close aria-label="Aresta Settings">
+                <span class="dock-icon dock-icon-aresta">
+                  <svg viewBox="0 0 512 512" width="34" height="34" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="dock-sky" gradientUnits="userSpaceOnUse" x1="290" y1="32" x2="110" y2="470">
+                        <stop offset="0.12" stop-color="#FFC772"/><stop offset="0.6" stop-color="#F6A7C8"/><stop offset="1" stop-color="#B799FF"/>
+                      </linearGradient>
+                      <linearGradient id="dock-mid" gradientUnits="userSpaceOnUse" x1="40" y1="470" x2="440" y2="170">
+                        <stop stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+                      </linearGradient>
+                      <linearGradient id="dock-base" gradientUnits="userSpaceOnUse" x1="20" y1="600" x2="820" y2="0">
+                        <stop stop-color="#4B4F86"/><stop offset="0.4" stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+                      </linearGradient>
+                    </defs>
+                    <path fill="url(#dock-sky)" d="M32 32H352A128 128 0 0 1 480 160V352A128 128 0 0 1 352 480H160A128 128 0 0 1 32 352Z"/>
+                    <path fill="url(#dock-mid)" d="M45.95 410.11C105 290 250 134 380 134C420 134 452 148 480 164V352A128 128 0 0 1 352 480H160A128 128 0 0 1 45.95 410.11Z"/>
+                    <path fill="url(#dock-base)" d="M57.77 429.03C122 330 232 237 340 237C396 237 444 250 480 268V352A128 128 0 0 1 352 480H160A128 128 0 0 1 57.77 429.03Z"/>
+                  </svg>
+                </span>
+                <span class="dock-dot"></span>
+              </button>
+              <span class="dock-sep" aria-hidden="true"></span>
+              <button type="button" class="dock-item is-open" data-overlay-trigger="quake" aria-label="Quake Console">
+                <span class="dock-icon dock-icon-ghostty">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <rect x="2" y="2" width="20" height="20" rx="5" fill="#17244a"/>
+                    <path d="M12 6a5 5 0 0 0-5 5v6.5l1.6-1.2L10.3 17.5 12 16.3l1.7 1.2 1.7-1.2 1.6 1.2V11a5 5 0 0 0-5-5Z" fill="#e4e9ff"/>
+                    <circle cx="10.2" cy="11" r="1.1" fill="#17244a"/>
+                    <circle cx="13.8" cy="11" r="1.1" fill="#17244a"/>
+                  </svg>
+                </span>
+                <span class="dock-dot"></span>
+              </button>
+              <span class="dock-sep" aria-hidden="true"></span>
+              <button type="button" class="dock-item dock-item-min" data-overlay-trigger="switcher" aria-label="App Switcher">
+                <span class="dock-min-thumb" aria-hidden="true">
+                  <span class="dock-min-lines"></span>
+                  <span class="dock-min-badge"></span>
+                </span>
+              </button>
+              <button type="button" class="dock-item" data-overlay-trigger="cc" aria-label={copy.hero.shortcuts.ccKbd}>
+                <span class="dock-icon dock-icon-folder">
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M3 7a2.5 2.5 0 0 1 2.5-2.5h4.2l2 2h6.8A2.5 2.5 0 0 1 21 9v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18Z" fill="#cfc9c4"/>
+                    <path d="M12 10.5v5.5m0 0-2.2-2.2M12 16l2.2-2.2" fill="none" stroke="#6d6864" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+              </button>
+              <button type="button" class="dock-item" id="dock-theme-btn" aria-label={copy.hero.sim.appearance}>
+                <span class="dock-icon dock-icon-trash">
+                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <path d="M6.5 7.5h11l-1 12.2a2 2 0 0 1-2 1.8h-5a2 2 0 0 1-2-1.8Z" fill="#34c759"/>
+                    <rect x="5" y="5" width="14" height="2.4" rx="1.2" fill="#2ba84a"/>
+                    <rect x="9.5" y="3" width="5" height="2" rx="1" fill="#2ba84a"/>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="hardware-base" aria-hidden="true">
+          <span class="hardware-notch"></span>
+        </div>
+
+        <div class="shortcut-strip" role="group" aria-label={copy.hero.shortcutsAria}>
+          <button type="button" class="shortcut-choice is-active" aria-pressed="true" data-overlay-select="none">
+            <kbd>{copy.hero.shortcuts.desktopKbd}</kbd>
+            <span>{copy.hero.shortcuts.desktopLabel}</span>
+          </button>
+          <button type="button" class="shortcut-choice" aria-pressed="false" data-overlay-select="search">
+            <kbd>Super + Space</kbd>
+            <span>{copy.hero.shortcuts.searchLabel}</span>
+          </button>
+          <button type="button" class="shortcut-choice" aria-pressed="false" data-overlay-select="quake">
+            <kbd>Super + Alt + `</kbd>
+            <span>{copy.hero.shortcuts.quakeLabel}</span>
+          </button>
+          <button type="button" class="shortcut-choice" aria-pressed="false" data-overlay-select="switcher">
+            <kbd>Super + Tab</kbd>
+            <span>{copy.hero.shortcuts.switcherLabel}</span>
+          </button>
+          <button type="button" class="shortcut-choice" aria-pressed="false" data-overlay-select="cc">
+            <kbd>{copy.hero.shortcuts.ccKbd}</kbd>
+            <span>{copy.hero.shortcuts.ccLabel}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-modules" id="modules">
+      <div class="container">
+        <div class="section-head section-head-center">
+          <h2>{copy.modulesSection.heading}</h2>
+          <p class="section-intro">{copy.modulesSection.intro}</p>
+        </div>
+
+        <div class="module-selector" role="tablist" aria-label={copy.nav.modules}>
+          {copy.modulesSection.items.map((item, idx) => (
+            <button
+              type="button"
+              class={`module-tab${idx === 0 ? " is-active" : ""}`}
+              role="tab"
+              aria-selected={idx === 0 ? "true" : "false"}
+              tabindex={idx === 0 ? 0 : -1}
+              aria-controls="module-card"
+              id={`mod-${item.key}`}
+              data-module={item.key}
+            >
+              {item.key === "menubar" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="3" y="5" width="22" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <line x1="3" y1="10.5" x2="25" y2="10.5" stroke="currentColor" stroke-width="1.7"/>
+                  <circle cx="7" cy="7.75" r="1" fill="currentColor"/>
+                  <line x1="17" y1="7.75" x2="21.5" y2="7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              )}
+              {item.key === "dock" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="3" y="5" width="22" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <rect x="6.5" y="16.5" width="15" height="4" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                </svg>
+              )}
+              {item.key === "cc" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="4" y="6.5" width="20" height="6" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <circle cx="19" cy="9.5" r="1.8" fill="currentColor"/>
+                  <rect x="4" y="15.5" width="20" height="6" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <circle cx="9" cy="18.5" r="1.8" fill="currentColor"/>
+                </svg>
+              )}
+              {item.key === "search" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <circle cx="12.5" cy="12.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <line x1="17.5" y1="17.5" x2="23" y2="23" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                </svg>
+              )}
+              {item.key === "titlebars" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="3" y="5" width="22" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <circle cx="7.5" cy="9" r="1.2" fill="currentColor"/>
+                  <circle cx="11.5" cy="9" r="1.2" fill="currentColor"/>
+                  <circle cx="15.5" cy="9" r="1.2" fill="currentColor"/>
+                  <line x1="3" y1="12.5" x2="25" y2="12.5" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+              )}
+              {item.key === "quake" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <line x1="3" y1="5.5" x2="25" y2="5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  <path d="M5.5 5.5V18a4 4 0 0 0 4 4h9a4 4 0 0 0 4-4V5.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M10 11.5L13 14L10 16.5M14.5 16.5H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              )}
+              {item.key === "switcher" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="3" y="9" width="22" height="10" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <rect x="6.5" y="12" width="4" height="4" rx="1" fill="currentColor"/>
+                  <rect x="12" y="12" width="4" height="4" rx="1" fill="currentColor"/>
+                  <rect x="17.5" y="12" width="4" height="4" rx="1" fill="currentColor"/>
+                </svg>
+              )}
+              {item.key === "auth" && (
+                <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+                  <rect x="6" y="12" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M9.5 12V9a4.5 4.5 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                </svg>
+              )}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div class="module-card" id="module-card" role="tabpanel" aria-labelledby={`mod-${firstModule.key}`}>
+          <div class="module-card-copy">
+            <h3 id="module-heading">{firstModule.heading}</h3>
+            <p id="module-body">{firstModule.body}</p>
+            <ul class="module-points" id="module-points">
+              {firstModule.points.map((pt) => <li>{pt}</li>)}
+            </ul>
+          </div>
+          <div class="module-card-media">
+            <img id="module-image" src={firstModule.img} alt={firstModule.alt} loading="lazy">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tour" id="tour">
+      <div class="container">
+        <div class="section-head">
+          <h2>{copy.tourSection.heading}</h2>
+          <p class="section-intro">{copy.tourSection.intro}</p>
+        </div>
+
+        <div class="tour-grid">
+          <div class="tour-chapters" role="tablist" aria-label={copy.nav.tour} aria-orientation="vertical">
+            {copy.tourSection.chapters.map((chapter, idx) => (
+              <button
+                type="button"
+                class={`tour-chapter${idx === 0 ? " is-active" : ""}`}
+                role="tab"
+                id={`tour-${chapter.key}`}
+                aria-selected={idx === 0 ? "true" : "false"}
+                tabindex={idx === 0 ? 0 : -1}
+                aria-controls="tour-stage"
+                data-tour={chapter.key}
+              >
+                <span class="tour-chapter-title">{chapter.title}</span>
+                <span class="tour-chapter-body">{chapter.body}</span>
+              </button>
+            ))}
+          </div>
+
+          <div class="tour-stage-col" id="tour-stage" role="tabpanel" aria-labelledby={`tour-${firstTour.key}`}>
+            <div class="tour-media-frame" id="tour-media-box">
+              <img id="tour-image" src={firstTour.img} alt={firstTour.alt} loading="lazy">
+            </div>
+
+            <div class="shader-bar" id="shader-bar" hidden>
+              <div class="shader-sandbox" id="shader-sandbox">
+                <canvas id="shader-canvas" class="shader-canvas" role="img" aria-label={copy.tourSection.canvasAria}></canvas>
+              </div>
+              <div class="shader-controls">
+                <div class="shader-segment" role="group" aria-label={copy.tourSection.styleAria}>
+                  <button type="button" class="shader-opt is-active" aria-pressed="true" data-shader="crossfade">{copy.tourSection.shaderStyles.crossfade}</button>
+                  <button type="button" class="shader-opt" aria-pressed="false" data-shader="wipe">{copy.tourSection.shaderStyles.wipe}</button>
+                  <button type="button" class="shader-opt" aria-pressed="false" data-shader="katana">{copy.tourSection.shaderStyles.katana}</button>
+                </div>
+                <button type="button" class="shader-trigger" id="shader-play">{copy.tourSection.shaderStyles.preview}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-themes" id="themes">
+      <div class="container">
+        <div class="section-head section-head-center">
+          <h2>{copy.themesSection.heading}</h2>
+          <p class="section-intro">{copy.themesSection.intro}</p>
+        </div>
+
+        <div class="curtain-wrapper">
+          <div class="curtain-stage" id="curtain-stage" style="--split: 50%">
+            <div class="curtain-layer curtain-dark">
+              <img id="curtain-bg-dark" src="/media/wallpapers/dark/1-aurora.webp" alt="" aria-hidden="true">
+              <div class="curtain-ui curtain-ui-dark">
+                <div class="curtain-ui-bar">
+                  <span>Aresta Dark</span>
+                  <span>21:40</span>
+                </div>
+                <div class="curtain-ui-card">
+                  <div class="curtain-lights"><span></span><span></span><span></span></div>
+                  <div class="curtain-card-title">{copy.themesSection.appearance}</div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.mode}</span><span>{copy.themesSection.autoSunset}</span></div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.blurPanels}</span><span>{copy.themesSection.enabled}</span></div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.icons}</span><span>Yaru Blue</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="curtain-layer curtain-light">
+              <img id="curtain-bg-light" src="/media/wallpapers/light/1-aurora.webp" alt="" aria-hidden="true">
+              <div class="curtain-ui curtain-ui-light">
+                <div class="curtain-ui-bar">
+                  <span>Aresta Light</span>
+                  <span>09:15</span>
+                </div>
+                <div class="curtain-ui-card">
+                  <div class="curtain-lights"><span></span><span></span><span></span></div>
+                  <div class="curtain-card-title">{copy.themesSection.appearance}</div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.mode}</span><span>{copy.themesSection.autoSunrise}</span></div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.blurPanels}</span><span>{copy.themesSection.enabled}</span></div>
+                  <div class="curtain-card-row"><span>{copy.themesSection.icons}</span><span>Yaru Blue</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="curtain-divider" aria-hidden="true">
+              <span class="curtain-knob">
+                <svg viewBox="0 0 16 16" width="14" height="14">
+                  <path d="M5.5 4L2 8L5.5 12M10.5 4L14 8L10.5 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+            </div>
+
+            <input type="range" class="curtain-range" id="curtain-range" min="8" max="92" value="50" aria-label={copy.themesSection.compareAria}>
+          </div>
+
+          <div class="wallpaper-strip" role="group" aria-label={copy.themesSection.wallpapersAria}>
+            {copy.themesSection.wallpapers.map((wp, idx) => (
+              <button
+                type="button"
+                class={`wallpaper-swatch${idx === 0 ? " is-selected" : ""}`}
+                aria-pressed={idx === 0 ? "true" : "false"}
+                data-wallpaper={wp.file}
+              >
+                <img src={`/media/wallpapers/light/${wp.file}`} alt="" aria-hidden="true">
+                <span>{wp.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-gallery" id="gallery">
+      <div class="container">
+        <div class="gallery-header">
+          <div class="section-head">
+            <h2>{copy.gallerySection.heading}</h2>
+            <p class="section-intro">{copy.gallerySection.intro}</p>
+          </div>
+          <div class="gallery-arrows" role="group" aria-label={copy.nav.gallery}>
+            <button type="button" class="gallery-arrow" id="gallery-prev" aria-label={copy.gallerySection.prevAria}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M10 3.5L5.5 8L10 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button type="button" class="gallery-arrow" id="gallery-next" aria-label={copy.gallerySection.nextAria}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M6 3.5L10.5 8L6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="gallery-track" id="gallery-track" role="region" tabindex="0" aria-label={copy.nav.gallery}>
+        {copy.gallerySection.slides.map((slide, idx) => (
+          <figure class="gallery-slide" id={`slide-${idx + 1}`}>
+            <img src={slide.img} alt={slide.alt} loading="lazy">
+            <figcaption>{slide.caption}</figcaption>
+          </figure>
+        ))}
+      </div>
+
+      <div class="gallery-dots" id="gallery-dots" role="group" aria-label={copy.nav.gallery}>
+        {copy.gallerySection.slides.map((_, idx) => (
+          <button
+            type="button"
+            class={`gallery-dot${idx === 0 ? " is-active" : ""}`}
+            aria-pressed={idx === 0 ? "true" : "false"}
+            data-slide-index={idx}
+            aria-label={`${copy.gallerySection.slideLabel} ${idx + 1}`}
+          ></button>
+        ))}
+      </div>
+    </section>
+
+    <section class="section section-install" id="install">
+      <div class="container">
+        <div class="section-head section-head-center">
+          <h2>{copy.installSection.heading}</h2>
+          <p class="section-intro">{copy.installSection.intro}</p>
+        </div>
+
+        <div class="install-grid">
+          <article class="install-card install-card-featured">
+            <h3>{copy.installSection.fullTitle}</h3>
+            <p>{copy.installSection.fullBody}</p>
+            <div class="command-surface">
+              <pre class="command-code"><code>curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash</code></pre>
+              <button type="button" class="copy-btn" data-copy="curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash" data-default-label={copy.installSection.copy}>{copy.installSection.copy}</button>
+            </div>
+          </article>
+
+          <article class="install-card">
+            <h3>{copy.installSection.minimalTitle}</h3>
+            <p>{copy.installSection.minimalBody}</p>
+            <div class="command-surface">
+              <pre class="command-code"><code>curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash -s -- --without-settings</code></pre>
+              <button type="button" class="copy-btn" data-copy="curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash -s -- --without-settings" data-default-label={copy.installSection.copy}>{copy.installSection.copy}</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="install-secondary">
+          <div class="secondary-row">
+            <div>
+              <h3>{copy.installSection.sourceTitle}</h3>
+              <p>{copy.installSection.sourceBody}</p>
+            </div>
+            <div class="mini-command">
+              <code>git clone https://github.com/momoi-labs/aresta &amp;&amp; cd aresta &amp;&amp; ./install.sh --build-from-source</code>
+              <button type="button" class="mini-copy" data-copy="git clone https://github.com/momoi-labs/aresta && cd aresta && ./install.sh --build-from-source" data-default-label={copy.installSection.copy}>{copy.installSection.copy}</button>
+            </div>
+          </div>
+
+          <div class="secondary-row">
+            <div>
+              <h3>{copy.installSection.uninstallTitle}</h3>
+              <p>{copy.installSection.uninstallBody}</p>
+            </div>
+            <div class="mini-command">
+              <code>~/.local/share/aresta/uninstall.sh</code>
+              <button type="button" class="mini-copy" data-copy="~/.local/share/aresta/uninstall.sh" data-default-label={copy.installSection.copy}>{copy.installSection.copy}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-faq" id="faq">
+      <div class="container faq-container">
+        <div class="section-head section-head-center">
+          <h2>{copy.faqSection.heading}</h2>
+        </div>
+
+        <div class="faq-list">
+          {copy.faqSection.items.map((faq, idx) => (
+            <details class="faq-item" open={idx === 0}>
+              <summary>{faq.question}</summary>
+              <p>{faq.answer}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Aresta">
+          <svg class="brand-mark" viewBox="0 0 512 512" width="24" height="24" aria-hidden="true">
+            <defs>
+              <linearGradient id="footer-sky" gradientUnits="userSpaceOnUse" x1="290" y1="32" x2="110" y2="470">
+                <stop offset="0.12" stop-color="#FFC772"/><stop offset="0.6" stop-color="#F6A7C8"/><stop offset="1" stop-color="#B799FF"/>
+              </linearGradient>
+              <linearGradient id="footer-mid" gradientUnits="userSpaceOnUse" x1="40" y1="470" x2="440" y2="170">
+                <stop stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+              </linearGradient>
+              <linearGradient id="footer-base" gradientUnits="userSpaceOnUse" x1="20" y1="600" x2="820" y2="0">
+                <stop stop-color="#4B4F86"/><stop offset="0.4" stop-color="#7A6CF6"/><stop offset="1" stop-color="#F6A7C8"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#footer-sky)" d="M32 32H352A128 128 0 0 1 480 160V352A128 128 0 0 1 352 480H160A128 128 0 0 1 32 352Z"/>
+            <path fill="url(#footer-mid)" d="M45.95 410.11C105 290 250 134 380 134C420 134 452 148 480 164V352A128 128 0 0 1 352 480H160A128 128 0 0 1 45.95 410.11Z"/>
+            <path fill="url(#footer-base)" d="M57.77 429.03C122 330 232 237 340 237C396 237 444 250 480 268V352A128 128 0 0 1 352 480H160A128 128 0 0 1 57.77 429.03Z"/>
+          </svg>
+          <span class="brand-wordmark">aresta</span>
+        </a>
+        <p class="footer-credit">{copy.footer.credit}</p>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/momoi-labs/aresta" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/momoi-labs/aresta/releases" target="_blank" rel="noreferrer">{copy.footer.releases}</a>
+        <a href="https://github.com/momoi-labs/aresta/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">{copy.footer.changelog}</a>
+        <a href="https://omarchy.org" target="_blank" rel="noreferrer">Omarchy</a>
+      </div>
+
+      <div class="footer-bottom">
+        <p class="footer-legal">{copy.footer.legal}</p>
+        <p class="footer-origin">{copy.footer.origin}</p>
+      </div>
+    </div>
+  </footer>
+
+  <script id="aresta-client-data" type="application/json" set:html={JSON.stringify(clientData)} />
+  <script src="../scripts/interactive.ts"></script>
+</body>
+</html>
