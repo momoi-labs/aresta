@@ -1007,3 +1007,206 @@ test("QuakeWindow close handoff falls back to None instant close when capture or
     assert.ok(h.log.some(e => e.includes("apply(480,480,529,24,false,2,true,true)")))
   }
 })
+
+test("QuakeWindow hides shoulders, bar fill, mask hole, and edge handles while console is empty", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  const barQml = readFileSync(new URL("../plugins/bar/Bar.qml", import.meta.url), "utf8")
+
+  assert.match(qml, /readonly property bool hasWindow:\s*clients\.length === 1 && !clients\[0\]\.lastIpcObject\?\.floating/)
+  assert.match(qml, /readonly property var consoleWindow:\s*hasWindow \? clients\[0\]\.wayland : null/)
+  assert.match(qml, /readonly property real barFill:\s*active && hasWindow && !elsewhere \?/)
+  assert.match(qml, /id:\s*surface[\s\S]*?visible:\s*root\.hasWindow && height > 0 && opacity > 0/)
+  assert.match(qml, /intersection:\s*Intersection\.Subtract[\s\S]*?root\.hasWindow/)
+  assert.match(barQml, /event\.name === "openwindow"/)
+  assert.match(barQml, /event\.name === "closewindow"/)
+  assert.match(barQml, /event\.name === "movewindowv2"/)
+
+  const extractFn = name => {
+    const match = qml.match(new RegExp(`  function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n  \\}`))
+    assert.ok(match, `missing function ${name}`)
+    return match[0]
+  }
+  const consoleChangedMatch = qml.match(/  onConsoleWindowChanged:\s*\{([\s\S]*?)\n  \}/)
+  assert.ok(consoleChangedMatch, "missing onConsoleWindowChanged")
+
+  const log = []
+  const timer = name => ({
+    running: false,
+    interval: 0,
+    restart() { this.running = true; log.push(`timer:${name}:restart`) },
+    stop() { this.running = false; log.push(`timer:${name}:stop`) },
+  })
+  const ctx = vm.createContext({
+    log,
+    style: "none",
+    duration: 0,
+    active: true,
+    opened: false,
+    settled: true,
+    hasWindow: false,
+    consoleWindow: null,
+    goal: false,
+    progress: 0,
+    retracting: false,
+    holdBar: true,
+    closeOnOpen: false,
+    nativeClose: false,
+    previewing: false,
+    sampled: "#d5ebff",
+    stage: 0,
+    stageSwaps: 0,
+    stageNeed: 1,
+    closeStage: 0,
+    closeSwaps: 0,
+    closeSynced: false,
+    closeInstant: false,
+    panelMapped: true,
+    clients: [],
+    extent: 1024,
+    area: 691,
+    panel: { left: 205, right: 205, bottom: 277 },
+    center: 512,
+    wide: 614,
+    tall: 414,
+    guard: timer("guard"),
+    awaitOpen: timer("awaitOpen"),
+    awaitClose: timer("awaitClose"),
+    waitForFrame: timer("waitForFrame"),
+    closeStageTimeout: timer("closeStageTimeout"),
+    stageTimeout: timer("stageTimeout"),
+    closePreview: timer("closePreview"),
+    motion: { running: false, to: 0, duration: 0, stop() { this.running = false }, start() { this.running = true; log.push("motion:start") } },
+    surface: { visible: true, y: 0, height: 414, frame: { barFill: 0 } },
+    applier: { active: null, queued: null, setCanceled() {}, enqueue(show) { log.push(`enqueue:${show}`) } },
+    screen: { width: 1024, height: 720 },
+    apply(show) { log.push(`apply:${show}`) },
+    cancelStage() { ctx.stage = 0 },
+    beginStage2() { ctx.stage = 2; log.push("beginStage2") },
+    beginCloseHandoff() { log.push("beginCloseHandoff") },
+    advanceCloseStage() { log.push("advanceCloseStage") },
+    restoreOpen() { log.push("restoreOpen") },
+    cancelCloseStage() { ctx.closeStage = 0 },
+  })
+  vm.runInContext([
+    extractFn("move"),
+    extractFn("edge"),
+    `function triggerConsoleWindowChanged() {\n${consoleChangedMatch[1]}\n}`,
+  ].join("\n"), ctx)
+
+  // Empty console with style "none" skips staging and calls apply(true) directly
+  ctx.move(true)
+  assert.equal(ctx.stage, 0)
+  assert.deepEqual(log, ["apply:true"])
+
+  // Empty console exposes no resize edges or retract grip
+  assert.equal(ctx.edge(205, 100), "")
+  assert.equal(ctx.edge(512, 412), "")
+  ctx.hasWindow = true
+  assert.equal(ctx.edge(205, 100), "left")
+  assert.equal(ctx.edge(512, 412), "retract")
+
+  // Emptying or replacing the console window (A -> A+B -> B) clears stale sampled color and holdBar
+  const winA = { id: "A" }
+  const winB = { id: "B" }
+  ctx.consoleWindow = winA
+  ctx.sampled = "#d5ebff"
+  ctx.holdBar = true
+  // Transition A -> empty (or A -> A+B where consoleWindow becomes null)
+  ctx.consoleWindow = null
+  ctx.triggerConsoleWindowChanged()
+  assert.equal(ctx.sampled, "transparent")
+  assert.equal(ctx.holdBar, false)
+  // Direct replacement A -> B also clears A's color
+  ctx.consoleWindow = winA
+  ctx.sampled = "#d5ebff"
+  ctx.consoleWindow = winB
+  ctx.triggerConsoleWindowChanged()
+  assert.equal(ctx.sampled, "transparent")
+})
+
+test("QuakeWindow resamples console color promptly across retries and cancels on target change", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  const delaysMatch = qml.match(/readonly property var resampleDelays:\s*\[([^\]]+)\]/)
+  assert.ok(delaysMatch, "missing resampleDelays")
+  const delays = delaysMatch[1].split(",").map(v => Number(v.trim()))
+  assert.ok(delays.length >= 2, `expected at least two resample retries, got ${delays}`)
+  assert.ok(delays[0] > 0 && delays[0] <= 250, `first retry should be prompt (<= 250ms), got ${delays[0]}`)
+  const total = delays.reduce((sum, v) => sum + v, 0)
+  assert.ok(total >= 1000, `retries should still cover >= 1000ms total, got ${total}`)
+
+  const targetChangedMatch = qml.match(/  onSampleTargetChanged:\s*\{([\s\S]*?)\n  \}/)
+  const sampleWindowMatch = qml.match(/  Timer \{\s*id:\s*sampleWindow[\s\S]*?onTriggered:\s*\{([\s\S]*?)\n    \}/)
+  const resampleMatch = qml.match(/  Timer \{\s*id:\s*resample[\s\S]*?onTriggered:\s*\{([\s\S]*?)\n    \}/)
+  assert.ok(targetChangedMatch && sampleWindowMatch && resampleMatch, "missing sampling handlers")
+
+  const scheduled = []
+  const makeTimer = name => ({
+    running: false,
+    interval: 0,
+    restart() { this.running = true; scheduled.push([name, this.interval]) },
+    stop() { this.running = false },
+  })
+  const sampleWindow = makeTimer("sampleWindow")
+  sampleWindow.interval = 150
+  const resample = makeTimer("resample")
+  resample.interval = delays[0]
+
+  const winA = { id: "A" }
+  const winB = { id: "B" }
+  const ctx = vm.createContext({
+    sampleTarget: null,
+    sampleSource: null,
+    capture: 0,
+    resampleIndex: 0,
+    resampleDelays: delays,
+    sampleWindow,
+    resample,
+  })
+  ctx.root = ctx
+  vm.runInContext([
+    `function triggerTargetChanged() {\n${targetChangedMatch[1]}\n}`,
+    `function fireSampleWindow() { with (sampleWindow) {\n${sampleWindowMatch[1]}\n} }`,
+    `function fireResample() { with (resample) {\n${resampleMatch[1]}\n} }`,
+  ].join("\n"), ctx)
+
+  // Arm on target A and walk through the entire retry schedule
+  ctx.sampleTarget = winA
+  ctx.triggerTargetChanged()
+  assert.equal(sampleWindow.running, true)
+  assert.equal(resample.running, false)
+  const baseCapture = ctx.capture
+
+  sampleWindow.running = false
+  ctx.fireSampleWindow()
+  assert.equal(ctx.sampleSource, winA)
+  assert.equal(resample.running, true)
+  assert.equal(resample.interval, delays[0])
+
+  for (let i = 0; i < delays.length; i++) {
+    assert.equal(resample.running, true, `retry ${i} should be scheduled`)
+    assert.equal(resample.interval, delays[i])
+    resample.running = false
+    ctx.fireResample()
+    assert.equal(ctx.sampleSource, winA)
+    assert.equal(ctx.capture, baseCapture + i + 1)
+  }
+  assert.equal(resample.running, false, "resample must stop after final delay")
+
+  // Target replacement mid-retry cancels pending retries, bumps capture, and restarts cleanly
+  ctx.fireSampleWindow()
+  assert.equal(resample.running, true)
+  const beforeSwitch = ctx.capture
+  ctx.sampleTarget = winB
+  ctx.triggerTargetChanged()
+  assert.equal(ctx.sampleSource, null)
+  assert.equal(ctx.capture, beforeSwitch + 1)
+  assert.equal(resample.running, false)
+  assert.equal(ctx.resampleIndex, 0)
+  assert.equal(sampleWindow.running, true)
+
+  // Clearing target stops both timers
+  ctx.sampleTarget = null
+  ctx.triggerTargetChanged()
+  assert.equal(sampleWindow.running, false)
+  assert.equal(resample.running, false)
+})
