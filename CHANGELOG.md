@@ -1,5 +1,14 @@
 # aresta
 
+## 0.7.1
+
+### Patch Changes
+
+- b686527: Hide the Quake console shoulders, solid bar fill, and resize handles while the
+  console is empty, clear the cached bar color when the console window leaves or
+  changes, refresh toplevels on window events, and resample the console color
+  more quickly after startup.
+
 ## 0.7.0
 
 ### Minor Changes
