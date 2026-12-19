@@ -22,9 +22,11 @@ PanelWindow {
   readonly property bool opened: info.specialWorkspace?.name === "special:qconsole"
   readonly property bool elsewhere: Hyprland.monitors.values.some(m => m !== monitor && m.lastIpcObject?.specialWorkspace?.name === "special:qconsole")
   readonly property var clients: Hyprland.toplevels.values.filter(w => w.workspace?.name === "special:qconsole")
-  readonly property bool single: clients.length === 0 || (clients.length === 1 && !clients[0].lastIpcObject?.floating)
+  readonly property bool hasWindow: clients.length === 1 && !clients[0].lastIpcObject?.floating
+  readonly property var consoleWindow: hasWindow ? clients[0].wayland : null
+  readonly property bool single: clients.length === 0 || hasWindow
   readonly property bool active: settings.quake_expand && single
-  readonly property real barFill: active && !elsewhere ? (holdBar ? 1 : surface.frame.barFill) : 0
+  readonly property real barFill: active && hasWindow && !elsewhere ? (holdBar ? 1 : surface.frame.barFill) : 0
   readonly property string position: settings.quake_position
   readonly property string style: settings.quake_style
   readonly property int rounding: Quake.clamp(Math.round(settings.quake_radius), 0, 36)
@@ -87,8 +89,8 @@ PanelWindow {
       intersection: Intersection.Subtract
       x: root.panel.left + 8
       y: 7
-      width: root.maskActive && root.settled && !root.drag ? root.wide - 16 : 0
-      height: root.maskActive && root.settled && !root.drag ? root.tall - 15 : 0
+      width: root.maskActive && root.settled && root.hasWindow && !root.drag ? root.wide - 16 : 0
+      height: root.maskActive && root.settled && root.hasWindow && !root.drag ? root.tall - 15 : 0
     }
   }
 
@@ -305,6 +307,11 @@ PanelWindow {
       }
       return
     }
+    if (show && !clients.length) {
+      progress = show && opened ? 1 : 0
+      if (show && !opened) apply(true)
+      return
+    }
     if (style === "none") {
       if (show && !opened) {
         if (stage > 0) return
@@ -319,11 +326,6 @@ PanelWindow {
       } else {
         progress = show && opened ? 1 : 0
       }
-      return
-    }
-    if (show && !clients.length) {
-      progress = show && opened ? 1 : 0
-      if (show && !opened) apply(true)
       return
     }
     var target = show ? 1 : 0
@@ -469,6 +471,10 @@ PanelWindow {
   onClientsChanged: {
     if ((closeStage === 1 || closeStage === 2) && clients.length !== 1) commitCloseStage(false)
   }
+  onConsoleWindowChanged: {
+    sampled = "transparent"
+    if (!consoleWindow && holdBar) holdBar = false
+  }
   onStyleChanged: {
     if (stage > 0 && style !== "none") {
       if (!opened) progress = 0
@@ -527,10 +533,13 @@ PanelWindow {
   Component.onCompleted: sync()
   onPanelChanged: if (settled && active && !drag && !retracting) refit.restart()
   onRoundingChanged: if (settled && active && !retracting) refit.restart()
+  property int resampleIndex: 0
+  readonly property var resampleDelays: [150, 150, 200, 500]
   onSampleTargetChanged: {
     sampleSource = null
     capture++
     resample.stop()
+    resampleIndex = 0
     if (sampleTarget) sampleWindow.restart()
     else sampleWindow.stop()
   }
@@ -545,16 +554,23 @@ PanelWindow {
     interval: 150
     onTriggered: {
       root.sampleSource = root.sampleTarget
+      root.resampleIndex = 0
+      resample.interval = root.resampleDelays[0]
       resample.restart()
     }
   }
   Timer {
     id: resample
-    interval: 1000
+    interval: 150
     onTriggered: {
       root.sampleSource = null
       root.capture++
       root.sampleSource = root.sampleTarget
+      root.resampleIndex++
+      if (root.resampleIndex < root.resampleDelays.length) {
+        interval = root.resampleDelays[root.resampleIndex]
+        restart()
+      }
     }
   }
   Timer {
@@ -844,7 +860,7 @@ PanelWindow {
   Shape {
     id: surface
     readonly property var frame: Quake.motion(root.style, root.progress, root.center, root.wide, root.tall, 70, 11)
-    visible: height > 0 && opacity > 0
+    visible: root.hasWindow && height > 0 && opacity > 0
     width: frame.width
     height: frame.height
     x: frame.x
@@ -1009,6 +1025,7 @@ PanelWindow {
   }
 
   function edge(x, y) {
+    if (!hasWindow) return ""
     if (!settled) return surface.visible && Math.abs(x - center) <= 33 && Math.abs(y - surface.y - surface.height) < 16 ? "retract" : ""
     var left = x - panel.left, right = extent - panel.right - x
     if (left < -10 || right < -10 || y > tall + 10) return ""

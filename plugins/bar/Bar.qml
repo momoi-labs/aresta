@@ -534,7 +534,7 @@ Item {
       if (event.name === "activespecial" || event.name === "activespecialv2" || event.name === "configreloaded") {
         Hyprland.refreshMonitors()
         Hyprland.refreshToplevels()
-      } else if (event.name === "changefloatingmode") {
+      } else if (event.name === "changefloatingmode" || event.name === "openwindow" || event.name === "closewindow" || event.name === "movewindowv2") {
         Hyprland.refreshToplevels()
       }
     }
