@@ -359,7 +359,8 @@ for id = 1, 2 do
 end
 local closing = arg[2] == "open"
 special[1] = closing and "special:qconsole" or arg[2] == "hidden" and "special:other" or nil
-hl.get_monitor = function(id) return monitors[id] end
+hl.get_monitor = function() return nil end
+hl.get_monitors = function() return { monitors[2], monitors[1] } end
 hl.get_workspace = function() return { visible = closing, monitor = monitors[1] } end
 hl.get_active_special_workspace = function(m) return special[m.id] and { name = special[m.id] } end
 hl.get_config = function() return 0.6 end
@@ -370,17 +371,24 @@ hl.plugin.aresta_windows = {
 }
 dofile(arg[1])
 local q = package.loaded["aresta.quake"]
+for i = 4, #arg do
+  local shell = assert(io.open(os.getenv("HOME") .. "/.config/omarchy/shell.json", "w"))
+  shell:write(arg[i])
+  shell:close()
+  q.refresh()
+end
 q.apply(0, 0, 0, 10, not closing, tonumber(arg[3]), true, false)
 if not closing then q.dim(tonumber(arg[3]), 0) end
 io.write(table.concat(log, "\\n"))
 `
 
-function runDispatch(hidden, monitor) {
+function runDispatch(hidden, monitor, bars = []) {
   const home = mkdtempSync(join(tmpdir(), "aresta-quake-dispatch-"))
   try {
     mkdirSync(join(home, ".config/omarchy"), { recursive: true })
     writeFileSync(join(home, ".config/omarchy/shell.json"), JSON.stringify({ bar: { id: "dev.momoi-labs.aresta" } }))
-    const result = spawnSync("lua", ["-", arestaLua, hidden, String(monitor)], {
+    const updates = bars.map(id => JSON.stringify({ bar: { id } }))
+    const result = spawnSync("lua", ["-", arestaLua, hidden, String(monitor), ...updates], {
       input: DISPATCH_HARNESS,
       env: { ...process.env, HOME: home, XDG_DATA_HOME: join(home, ".local/share") },
       encoding: "utf8",
@@ -392,8 +400,16 @@ function runDispatch(hidden, monitor) {
   }
 }
 
-test("quake instant finish targets the monitor that opened and skips a failed open", () => {
+test("quake refresh follows bar changes after loading shell.json", () => {
+  assert.deepEqual(runDispatch("hidden", 1, ["other"]), ["dim 1 0.6 0.6"])
+  assert.deepEqual(runDispatch("hidden", 1, ["other", "dev.momoi-labs.aresta"]), ["instant 1 false", "dim 1 0 0.6"])
+})
+
+test("quake opens and dims by numeric ID when get_monitor returns nil", () => {
   assert.deepEqual(runDispatch("hidden", 1), ["instant 1 false", "dim 1 0 0.6"])
+})
+
+test("quake instant finish skips a failed open and targets the owner on close", () => {
   assert.deepEqual(runDispatch("hidden", 2), ["dim 2 0 0.6"])
   assert.deepEqual(runDispatch("open", 1), ["instant 1 false"])
 })

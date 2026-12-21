@@ -359,15 +359,15 @@ local CONSOLE = "special:qconsole"
 local toggle_console = hl.dsp.workspace.toggle_special("qconsole")
 local quake = {}
 
-local bar_enabled = true
-local shell = io.open(os.getenv("HOME") .. "/.config/omarchy/shell.json", "r")
-if shell then
+local function bar_enabled()
+  local shell = io.open(os.getenv("HOME") .. "/.config/omarchy/shell.json", "r")
+  if not shell then return true end
   local bar = shell:read("*a"):match('"bar"%s*:%s*(%b{})') or ""
   shell:close()
-  bar_enabled = bar:find('"id"%s*:%s*"dev%.momoi%-labs%.aresta"') ~= nil
+  return bar:find('"id"%s*:%s*"dev%.momoi%-labs%.aresta"') ~= nil
 end
 
-settings.quake_expand = settings.quake_expand and bar_enabled
+settings.quake_expand = settings.quake_expand and bar_enabled()
 
 local function alone()
   local windows = hl.get_workspace_windows(CONSOLE)
@@ -421,14 +421,23 @@ function quake.capable()
   assert(plugin and plugin.quake_dim and plugin.quake_instant, "aresta-windows has no quake dim")
 end
 
+local function find_monitor(selector)
+  if type(selector) == "number" and hl.get_monitors then
+    for _, monitor in ipairs(hl.get_monitors()) do
+      if monitor.id == selector then return monitor end
+    end
+  end
+  return hl.get_monitor(selector)
+end
+
 function quake.dim(monitor_id, value)
   local plugin = hl.plugin.aresta_windows
-  local monitor = hl.get_monitor(monitor_id)
+  local monitor = find_monitor(monitor_id)
   if not (plugin and plugin.quake_dim and monitor) then return end
   local strength = hl.get_config("decoration.dim_special") or 0
   local special = hl.get_active_special_workspace(monitor)
   if special and special.name ~= CONSOLE then value = strength end
-  plugin.quake_dim(monitor_id, value, strength)
+  plugin.quake_dim(monitor.id, value, strength)
 end
 
 function quake.apply(left, right, bottom, radius, show, monitor_id, instant, still)
@@ -444,7 +453,7 @@ function quake.apply(left, right, bottom, radius, show, monitor_id, instant, sti
   if show == false then
     owner:set_special_workspace(nil)
   elseif show == true and eligible and not open then
-    target = hl.get_monitor(monitor_id)
+    target = find_monitor(monitor_id)
     if not target then return end
     target:set_special_workspace("qconsole")
   end
@@ -721,7 +730,7 @@ bind_quake(false)
 function quake.refresh()
   local keys = { quake_expand = true, quake_enabled = false, quake_app = "", shortcut_quake_toggle = alt_grave, shortcut_quake_move = shift_grave }
   read_settings(keys)
-  keys.quake_expand = keys.quake_expand and bar_enabled
+  keys.quake_expand = keys.quake_expand and bar_enabled()
   local bind_changed = false
   for _, key in ipairs({ "quake_expand", "quake_enabled", "shortcut_quake_toggle", "shortcut_quake_move" }) do
     if settings[key] ~= keys[key] then bind_changed = true end
