@@ -931,14 +931,39 @@ PanelWindow {
     onHasContentChanged: if (hasContent) root.sample(cornerPixel)
   }
 
-  ShaderEffectSource {
+  Item {
     id: cornerPixel
-    sourceItem: corner
-    hideSource: true
-    sourceRect: Qt.rect(1, 1, 1, 1)
-    width: 1
+    width: 2
     height: 1
     opacity: 0
+
+    ShaderEffectSource {
+      x: 0
+      y: 0
+      width: 1
+      height: 1
+      sourceItem: corner
+      hideSource: true
+      sourceRect: Qt.rect(1, 1, 1, 1)
+    }
+
+    Item {
+      x: 1
+      y: 0
+      width: 1
+      height: 1
+
+      Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+      }
+
+      ShaderEffectSource {
+        anchors.fill: parent
+        sourceItem: corner
+        sourceRect: Qt.rect(1, 1, 1, 1)
+      }
+    }
   }
 
   function sample(source) {
@@ -955,7 +980,7 @@ PanelWindow {
 
   Image {
     id: probe
-    width: 1
+    width: 2
     height: 1
     opacity: 0
     onStatusChanged: if (status === Image.Ready) reader.requestPaint()
@@ -963,20 +988,20 @@ PanelWindow {
 
   Canvas {
     id: reader
-    width: 1
+    width: 2
     height: 1
     opacity: 0
     property int capture: 0
     onPaint: {
       if (probe.status !== Image.Ready) return
       var context = getContext("2d")
-      context.clearRect(0, 0, 1, 1)
+      context.clearRect(0, 0, 2, 1)
       context.drawImage(probe, 0, 0)
-      var data = context.getImageData(0, 0, 1, 1).data
-      var color = Qt.rgba(data[0] / 255, data[1] / 255, data[2] / 255, data[3] / 255)
+      var data = context.getImageData(0, 0, 2, 1).data
+      var resolved = Quake.sampledColor([data[0], data[1], data[2], data[3]], [data[4], data[5], data[6], data[7]])
       var id = capture
       Qt.callLater(() => {
-        if (id === root.capture && color.a > 0) root.sampled = color
+        if (id === root.capture && resolved) root.sampled = Qt.rgba(resolved.r, resolved.g, resolved.b, resolved.a)
       })
       probe.source = ""
     }

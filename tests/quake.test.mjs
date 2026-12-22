@@ -1140,6 +1140,33 @@ test("QuakeWindow hides shoulders, bar fill, mask hole, and edge handles while c
   assert.equal(ctx.sampled, "transparent")
 })
 
+test("Quake ignores transparent samples and preserves opaque colors", () => {
+  assert.equal(quake.sampledColor([0, 0, 0, 0]), null)
+  assert.deepEqual({ ...quake.sampledColor([244, 241, 234, 255]) }, { r: 244 / 255, g: 241 / 255, b: 234 / 255, a: 1 })
+})
+
+for (const [kind, raw, premul, expected] of [
+  ["Rexy sRGB", [243, 241, 234, 217], [207, 205, 199, 255], [243, 241, 234]],
+  ["Ghostty linear", [255, 255, 255, 217], [227, 224, 218, 255], [244, 241, 234]],
+  ["straight", [255, 255, 255, 217], [244, 241, 234, 255], [244, 241, 234]],
+]) {
+  test("Quake recovers an opaque color from a translucent " + kind + " sample", () => {
+    const { r, g, b, a } = quake.sampledColor(raw, premul)
+    assert.deepEqual([r, g, b].map(channel => Math.round(channel * 255)), expected)
+    assert.equal(a, 1)
+  })
+}
+
+test("QuakeWindow reads the raw corner and the same pixel over black together", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  assert.match(qml, /root\.sample\(cornerPixel\)/)
+  assert.match(qml, /Item \{\s*id: cornerPixel\s*width: 2\s*height: 1/)
+  assert.match(qml, /Image \{\s*id: probe\s*width: 2\s*height: 1/)
+  assert.match(qml, /Canvas \{\s*id: reader\s*width: 2\s*height: 1/)
+  assert.match(qml, /context\.getImageData\(0, 0, 2, 1\)/)
+  assert.match(qml, /Quake\.sampledColor\(/)
+})
+
 test("QuakeWindow resamples console color promptly across retries and cancels on target change", () => {
   const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
   const delaysMatch = qml.match(/readonly property var resampleDelays:\s*\[([^\]]+)\]/)
