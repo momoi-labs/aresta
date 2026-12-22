@@ -37,7 +37,7 @@ export function Row(props: { title: string; hint?: string; control?: JSX.Element
         <Text class="text-[13px] leading-[16px] text-foreground">{props.title}</Text>
         {props.hint ? <Text class="text-[11px] leading-[15px] text-muted-foreground">{props.hint}</Text> : null}
       </View>
-      {props.control ? <View class="shrink-0 max-w-full ml-auto items-end">{props.control}</View> : null}
+      {props.control ? <View class="shrink-0 max-w-full min-h-7 ml-auto items-end justify-center">{props.control}</View> : null}
     </View>
   );
 }

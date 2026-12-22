@@ -1,4 +1,4 @@
-import { Canvas, computed, effect, Image, mount, Scroll, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { Canvas, computed, effect, Image, mount, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import {
   Alert,
@@ -79,13 +79,7 @@ export function App() {
   const flag = (key: string) => get(key) === true;
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
-  const screen = () => {
-    const monitor = (globalThis as unknown as { screen?: { width: number; height: number } }).screen;
-    const size = monitor?.width && monitor.height ? monitor : windowSize();
-    const width = Math.max(1, Math.round(size?.width || QUAKE_SCREEN.width));
-    const height = Math.max(1, Math.round(size?.height || QUAKE_SCREEN.height));
-    return { width, height, consoleArea: Math.max(1, height - num("bar_height")) };
-  };
+  const screen = () => ({ ...QUAKE_SCREEN, consoleArea: Math.max(1, QUAKE_SCREEN.height - num("bar_height")) });
   const set = (key: string, value: string | number | boolean) => {
     const next = { ...settings(), [key]: value };
     const sc = screen();

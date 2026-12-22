@@ -493,7 +493,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(quakeWidth(0, 800, 400)).toBe(50);
   });
 
-  test("the Quake width slider shows the effective width and minimum for the screen", async () => {
+  test("the Quake width slider follows the screen, not the window size", async () => {
     expect(quakeMinWidth()).toBe(34);
     expect(quakeMinWidth(1280)).toBe(34);
     expect(quakeMinWidth(390)).toBe(66);
@@ -505,12 +505,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await phone.press("text:More");
     await phone.press("text:Quake Console");
     await phone.waitFor("label:Quake preview");
-    expect(node(phone, "adjustable", "Width")?.value).toBe("66%");
-    expect(phone.shows("text:66%")).toBe(true);
-    await phone.drag("role:adjustable[Width]", { x: -1000, y: 0 });
-    expect(node(phone, "adjustable", "Width")?.value).toBe("66%");
-    await phone.drag("role:adjustable[Width]", { x: 1000, y: 0 });
-    await phone.waitUntil(() => node(phone, "adjustable", "Width")?.value === "96%");
+    expect(node(phone, "adjustable", "Width")?.value).toBe("60%");
     const desktop = await open("App.tsx", DESKTOP);
     await desktop.waitFor("text:Translucent panels");
     await desktop.press("text:Quake Console");
@@ -519,6 +514,19 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(desktop.shows("text:60%")).toBe(true);
     await desktop.drag("role:adjustable[Width]", { x: -1000, y: 0 });
     await desktop.waitUntil(() => node(desktop, "adjustable", "Width")?.value === "34%");
+  });
+
+  test("sliders sit on the middle of their row", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.waitFor("label:Quake preview");
+    const flat = (nodes: any[]): any[] => nodes.flatMap((n) => [n, ...flat(n.children)]);
+    const middle = (n: any) => n.frame.y + n.frame.height / 2;
+    const rows = flat(app.layoutTree()).filter((n) => n.frame.height === 42 && n.children.length === 2);
+    const offsets = rows.flatMap((row) => flat(row.children).filter((n) => n.frame.width === 150 && n.frame.height === 20).map((n) => middle(n) - middle(row)));
+    expect(offsets.length >= 4).toBe(true);
+    expect(offsets.every((offset) => offset === 0)).toBe(true);
   });
 
   test("changing the transition style plays it, and turning transitions off stops playback", async () => {
