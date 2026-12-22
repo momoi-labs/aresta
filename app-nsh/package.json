@@ -1,0 +1,16 @@
+{
+  "name": "aresta-settings-nsh",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@momoi-labs/kiso": "*",
+    "@momoi-labs/kiso-nsh": "*"
+  },
+  "scripts": {
+    "check": "nsh check --format json",
+    "test": "nsh test",
+    "dev:web": "nsh run --target web",
+    "dev:linux": "nsh run --target linux"
+  }
+}

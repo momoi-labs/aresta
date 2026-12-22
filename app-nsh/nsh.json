@@ -1,0 +1,10 @@
+{
+  "name": "Aresta Settings",
+  "id": "dev.momoilabs.aresta.settings",
+  "version": "0.1.0",
+  "theme": "node_modules/@momoi-labs/kiso-nsh/tokens/theme.json",
+  "capabilities": {
+    "homeDir": true,
+    "fs": { "read": ["${homeDir}/.config/omarchy", "${homeDir}/.config/aresta", "${homeDir}/.local/share/omarchy/themes"] }
+  }
+}
