@@ -15,7 +15,7 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, QUAKE_SCREEN, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { PREVIEWS, wallpaperImage } from "./previews";
 import { SectionIcon } from "./section-icons";
@@ -265,7 +265,7 @@ export function App() {
       case "toggle":
         return <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "slider":
-        if (key === "quake_width" && num(key) <= 0) return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(0, screen().width, screen().consoleArea))} text="Auto" min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
+        if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} text={num(key) <= 0 ? "Auto" : undefined} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={num(key)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "stepper":
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;

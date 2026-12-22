@@ -598,8 +598,12 @@ export const QUAKE_SCREEN = { width: 1920, height: 1080 };
 
 const defaultConsoleArea = () => Math.max(1, QUAKE_SCREEN.height - Number(DEFAULTS.bar_height ?? 0));
 
+export function quakeMinWidth(screenWidth = QUAKE_SCREEN.width): number {
+  return Math.min(79, Math.max(34, Math.ceil(25600 / screenWidth)));
+}
+
 export function quakeWidth(size: number, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): number {
-  const minWidth = Math.min(79, Math.max(34, Math.ceil(25600 / screenWidth)));
+  const minWidth = quakeMinWidth(screenWidth);
   const automatic = Math.min(Math.max(75, minWidth), (consoleArea * 100) / screenWidth);
   return Math.max(minWidth, Math.min(96, size > 0 ? size : automatic));
 }

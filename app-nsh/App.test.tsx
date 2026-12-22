@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -480,6 +480,34 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }, 1280, 995).quake_center).toBe(40);
     expect(Math.round(quakeWidth(0, 2560, 1440 - 29) * 100) / 100).toBe(55.12);
     expect(quakeWidth(0, 800, 400)).toBe(50);
+  });
+
+  test("the Quake width slider shows the effective width and minimum for the screen", async () => {
+    expect(quakeMinWidth()).toBe(34);
+    expect(quakeMinWidth(1280)).toBe(34);
+    expect(quakeMinWidth(390)).toBe(66);
+    expect(Math.round(quakeWidth(60, 390, 844 - 29))).toBe(66);
+    expect(quakeWidth(0, 390, 844 - 29)).toBe(75);
+    expect(Math.round(quakeWidth(60, 1280, 860 - 29))).toBe(60);
+    const phone = await open("App.tsx", PHONE);
+    await phone.waitFor("text:Translucent panels");
+    await phone.press("text:More");
+    await phone.press("text:Quake Console");
+    await phone.waitFor("label:Quake preview");
+    expect(node(phone, "adjustable", "Width")?.value).toBe("66%");
+    expect(phone.shows("text:66%")).toBe(true);
+    await phone.drag("role:adjustable[Width]", { x: -1000, y: 0 });
+    expect(node(phone, "adjustable", "Width")?.value).toBe("66%");
+    await phone.drag("role:adjustable[Width]", { x: 1000, y: 0 });
+    await phone.waitUntil(() => node(phone, "adjustable", "Width")?.value === "96%");
+    const desktop = await open("App.tsx", DESKTOP);
+    await desktop.waitFor("text:Translucent panels");
+    await desktop.press("text:Quake Console");
+    await desktop.waitFor("label:Quake preview");
+    expect(node(desktop, "adjustable", "Width")?.value).toBe("60%");
+    expect(desktop.shows("text:60%")).toBe(true);
+    await desktop.drag("role:adjustable[Width]", { x: -1000, y: 0 });
+    await desktop.waitUntil(() => node(desktop, "adjustable", "Width")?.value === "34%");
   });
 
   test("changing the transition style plays it, and turning transitions off stops playback", async () => {
