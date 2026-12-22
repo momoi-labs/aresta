@@ -35,28 +35,30 @@ async function readText(fs: typeof import("fs/promises"), path: string): Promise
 }
 
 function collectIds(value: unknown, out: Set<string>) {
-  if (Array.isArray(value)) for (const v of value) collectIds(v, out);
+  if (typeof value === "string") out.add(value);
+  else if (Array.isArray(value)) for (const v of value) collectIds(v, out);
   else if (value && typeof value === "object") {
     const id = (value as { id?: unknown }).id;
     if (typeof id === "string") out.add(id);
-    for (const v of Object.values(value)) collectIds(v, out);
+    for (const [k, v] of Object.entries(value)) if (k !== "id" && (typeof v === "object" || k === "layout" || k === "plugins")) collectIds(v, out);
   }
 }
 
 export function pluginState(shellJson: string | null): Settings | null {
   if (!shellJson) return null;
-  let data: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    data = JSON.parse(shellJson);
+    parsed = JSON.parse(shellJson);
   } catch {
     return null;
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const data = parsed as Record<string, unknown>;
   const disabled = new Set(Array.isArray(data.disabledPlugins) ? data.disabledPlugins.filter((v): v is string => typeof v === "string") : []);
   const present = new Set<string>();
   collectIds(data.bar, present);
   collectIds(data.plugins, present);
-  if (Array.isArray(data.cloneSourceRestores)) for (const id of data.cloneSourceRestores) if (typeof id === "string") present.add(id);
-  const bar = data.bar as { id?: unknown } | undefined;
+  const bar = data.bar && typeof data.bar === "object" ? (data.bar as { id?: unknown }) : undefined;
   const on = (id: string) => present.has(id) && !disabled.has(id);
   return {
     plugin_bar: bar?.id === BAR_PLUGIN && !disabled.has(BAR_PLUGIN),

@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { autoHint, DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, parseColors, parseSettings, restorePage, searchHits, SECTIONS, sectionMatches, themeFromColors, validTime } from "./data";
+import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, parseColors, parseSettings, quakeCenterBounds, restorePage, searchHits, SECTIONS, sectionMatches, themeFromColors, validTime } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -216,7 +216,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:Schedule")).toBe(false);
     await app.press("role:radio[Auto]");
     await app.waitFor("text:Schedule");
-    expect(app.shows("text:Switches to Dark today at sunset") || app.shows("text:Switches to Light today at sunrise") || app.shows("text:Switches to Light tomorrow at sunrise")).toBe(true);
+    expect(app.shows("text:Switches to Dark at sunset")).toBe(true);
     await app.press("role:radio[Custom]");
     await app.waitFor("text:Light at");
     expect(app.shows("text:Dark at")).toBe(true);
@@ -290,6 +290,12 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(restored.appearance_auto_light).toBe("07:00");
     expect(restored.window_rounding).toBe(3);
     expect(restorePage(dirty, "windows").window_rounding).toBe(24);
+    const off = { ...DEFAULTS, plugin_bar: false, plugin_dock: false, plugin_search: false, wallpaper_current: "4-tiles" };
+    expect(restorePage(off, "menubar").plugin_bar).toBe(true);
+    expect(restorePage(off, "dock").plugin_dock).toBe(true);
+    expect(restorePage(off, "search").plugin_search).toBe(true);
+    expect(restorePage(off, "wallpaper").wallpaper_current).toBe(DEFAULTS.wallpaper_current);
+    expect(restorePage(off, "dock").plugin_bar).toBe(false);
   });
 
   test("option values mirror Main.qml so saved settings select their control", () => {
@@ -318,8 +324,11 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(autoHint(custom, at(12))).toBe("Switches to Dark today at 19:00");
     expect(autoHint(custom, at(21))).toBe("Switches to Light tomorrow at 07:00");
     expect(autoHint({ ...custom, appearance_auto_dark: "25:00" }, at(12))).toBe("Fix the times below to schedule the switch");
-    expect(autoHint({ ...custom, appearance_auto_schedule: "solar" }, at(12))).toBe("Switches to Dark today at sunset");
-    expect(autoHint({ ...custom, appearance_auto_schedule: "solar" }, at(22))).toBe("Switches to Light tomorrow at sunrise");
+    expect(autoHint({ ...custom, appearance_auto_dark: "07:00" }, at(12))).toBe("Light and Dark use the same time, so it never switches");
+    const solar = { ...custom, appearance_auto_schedule: "solar" };
+    expect(autoHint(solar, new Date(FIXTURE_NOW))).toBe("Switches to Dark at sunset");
+    expect(autoHint({ ...solar, appearance_mode: "dark" }, new Date(FIXTURE_NOW))).toBe("Switches to Light at sunrise");
+    expect(autoHint(solar, at(22))).toBe("Switches to Dark at sunset");
   });
 
   test("live current palette wins and refresh keeps local edits", () => {
@@ -352,11 +361,24 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(state.authorization_enabled).toBe(true);
     expect(pluginState(null)).toBe(null);
     expect(pluginState("{")).toBe(null);
+    expect(pluginState("null")).toBe(null);
+    expect(pluginState("[]")).toBe(null);
+    expect(pluginState("42")).toBe(null);
+    const strings = pluginState(JSON.stringify({ bar: { id: "dev.momoi-labs.aresta", layout: { left: ["dev.momoi-labs.aresta.menu"], right: ["dev.momoi-labs.aresta.search"] } }, plugins: ["dev.momoi-labs.aresta.dock"], disabledPlugins: [] }))!;
+    expect(strings.plugin_bar).toBe(true);
+    expect(strings.plugin_search).toBe(true);
+    expect(strings.plugin_dock).toBe(true);
+    const restoresOnly = pluginState(JSON.stringify({ bar: { layout: {} }, plugins: [], cloneSourceRestores: ["dev.momoi-labs.aresta.dock"], disabledPlugins: [] }))!;
+    expect(restoresOnly.plugin_dock).toBe(false);
   });
 
   test("search lists visible rows, navigates and highlights the target", async () => {
     const hidden = searchHits("light at", (r) => r.type !== "time");
     expect(hidden.length).toBe(0);
+    const appearance = SECTIONS.find((s) => s.id === "appearance")!;
+    expect(sectionMatches(appearance, "light at", () => true)).toBe(true);
+    expect(sectionMatches(appearance, "light at", (r) => r.type !== "time")).toBe(false);
+    expect(searchHits("e", () => true).length > 8).toBe(true);
     expect(searchHits("squircle", () => true)[0]?.label).toBe("Window corner shape");
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
@@ -377,7 +399,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("label:Quit app shortcut");
     await app.clear("label:Quit app shortcut");
     await app.type("label:Quit app shortcut", "SUPER + X");
-    await app.press("role:button[Done]");
+    await app.submit("label:Quit app shortcut");
     await app.waitFor("label:Quit app: Super+X");
     await app.press("role:button[Reset Quit app]");
     await app.waitFor("label:Quit app: Super+Q");
@@ -391,7 +413,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Backup & Restore");
     expect(app.enabled("role:button[First Aid]")).toBe(false);
     expect(app.enabled("role:button[Export…]")).toBe(false);
-    expect(app.enabled("role:button[Re-check]")).toBe(true);
+    expect(app.enabled("role:button[Import…]")).toBe(false);
+    expect(app.enabled("role:button[Check Again]")).toBe(true);
+    expect(app.shows("text:All 3 checks passed · Last checked today at 14:00") || app.shows("text:3 checks passed · Last checked today at 14:00")).toBe(true);
     await app.press("text:Quake Console");
     await app.waitFor("label:Quake preview");
     expect(app.shows("label:Console center")).toBe(false);
@@ -401,15 +425,33 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("label:Transition preview");
     await app.press("role:radio[Katana]");
     await app.press("role:button[Preview]");
-    expect(app.shows("text:Aresta Light to Nosferatu Light") || app.shows("text:Nosferatu Light to Aresta Dark")).toBe(true);
+    expect(app.shows("text:Aresta Light to Aresta Dark")).toBe(true);
     await app.press("text:Wallpaper");
     await app.waitFor("label:Wallpaper gallery");
-    await app.press("role:button[Wallpaper Nosferatu]");
-    await app.waitFor("text:Kept when the theme changes");
+    expect(app.shows("text:1 Aurora")).toBe(true);
+    expect(app.shows("role:button[Wallpaper 5 Chamfer]")).toBe(false);
+    await app.press("role:button[Show All (5)]");
+    await app.press("role:button[Wallpaper 5 Chamfer]");
+    await app.waitFor("text:5 Chamfer");
+    expect(app.shows("text:Stays when you change the theme.")).toBe(true);
+    await app.press("role:switch[Keep this wallpaper when the theme changes]");
+    await app.waitFor("text:Light and dark show the matching wallpaper.");
     for (const id of ["Menu Bar", "Dock", "Title Bars", "Control Center", "App Switcher", "Authorization"]) {
       await app.press(`text:${id}`);
       await app.waitFor("role:button[Restore Defaults]");
     }
+  });
+
+  test("quake center bounds follow Quake.js and clamp when the width changes", async () => {
+    expect(JSON.stringify(quakeCenterBounds(60))).toBe('{"min":32,"max":68}');
+    expect(JSON.stringify(quakeCenterBounds(96))).toBe('{"min":50,"max":50}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 80, quake_center: 20 }).quake_center).toBe(42);
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 60, quake_center: 50 }).quake_center).toBe(50);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.press("role:radio[Free]");
+    await app.waitFor("text:Center of the console, 32% to 68% at this width");
   });
 
   test("compact phone layout renders Appearance", async () => {

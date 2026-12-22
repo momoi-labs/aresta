@@ -1,36 +1,33 @@
-import { computed, effect, mount, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Image, mount, Scroll, signal, Text, View, type JSX } from "nsh";
+import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import {
   Alert,
   AppShell,
   applyOmarchyTheme,
-  Badge,
-  Button,
-  IconButton,
-  Input,
+  Icon,
+  isLinuxRuntime,
   isPhoneViewport,
   KbdGroup,
   KISO_APPEARANCE_PRESETS,
   loadBundledKisoFonts,
-  RadioGroup,
-  Select,
-  SettingsRow,
-  SettingsSection,
+  Input,
   setKisoAppearance,
-  Slider,
   Stepper,
-  Switch,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, luminance, restorePage, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row, type Settings } from "./data";
+import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, restorePage, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
-import { PREVIEWS } from "./previews";
+import { PREVIEWS, wallpaperImage } from "./previews";
 import { SectionIcon } from "./section-icons";
+import { ActionButton, Card, CompactSelect, InlineSlider, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
 setKisoAppearance({ visualStyle: "aresta" });
 
 const READ_ONLY = "Unavailable in read-only preview mode";
+const clock = () => (isLinuxRuntime() ? new Date() : new Date(FIXTURE_NOW));
+const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 export function App() {
   const snapshot = signal<HostSnapshot>(FIXTURE_SNAPSHOT);
@@ -39,13 +36,28 @@ export function App() {
   const back = signal<string[]>([]);
   const forward = signal<string[]>([]);
   const query = signal("");
-  const fonts = signal("");
   const editing = signal("");
   const highlight = signal("");
-  const tick = signal(0);
-  const now = signal(new Date());
+  const tick = signal(1);
+  let anim: ReturnType<typeof setInterval> | undefined;
+  function play() {
+    if (anim) clearInterval(anim);
+    tick.set(0);
+    anim = setInterval(() => {
+      const next = Math.min(1, tick() + 0.04);
+      tick.set(next);
+      if (next >= 1 && anim) {
+        clearInterval(anim);
+        anim = undefined;
+      }
+    }, 30);
+  }
+  const now = signal(clock());
+  const checkedAt = signal(clock());
+  const showPassed = signal(false);
+  const showAllWallpapers = signal(false);
 
-  void loadBundledKisoFonts().then((names) => fonts.set(names.join(", ")), () => fonts.set(""));
+  void loadBundledKisoFonts().catch(() => undefined);
   void loadHostSnapshot().then((snap) => {
     const boot = bootState(snap, DEFAULTS);
     snapshot.set({ ...snap, themes: boot.themes });
@@ -57,15 +69,19 @@ export function App() {
       const r = refreshHostSnapshot(snapshot(), settings(), next);
       snapshot.set(r.snapshot);
       settings.set(r.settings);
-      now.set(new Date());
+      now.set(clock());
+      checkedAt.set(clock());
     });
-  if (typeof setInterval === "function") setInterval(() => (snapshot().source === "host" ? void recheck() : now.set(new Date())), 15000);
+  if (isLinuxRuntime() && typeof setInterval === "function") setInterval(() => (snapshot().source === "host" ? void recheck() : now.set(clock())), 15000);
 
   const get = (key: string) => settings()[key];
   const flag = (key: string) => get(key) === true;
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
-  const set = (key: string, value: string | number | boolean) => settings.set({ ...settings(), [key]: value });
+  const set = (key: string, value: string | number | boolean) => {
+    const next = { ...settings(), [key]: value };
+    settings.set(key === "quake_width" ? clampQuakeCenter(next) : next);
+  };
 
   const themes = () => snapshot().themes;
   const themeById = (id: string): OmarchyTheme => themes().find((t) => t.id === id) ?? FIXTURE_THEMES.find((t) => t.id === id) ?? FIXTURE_THEMES[0];
@@ -102,19 +118,6 @@ export function App() {
   const issues = () => snapshot().checks.filter((c) => c.level !== "ok");
   const hasErrors = () => issues().some((c) => c.level === "err");
 
-  const navItems = computed<NavItem[]>(() =>
-    SECTIONS.filter((s) => sectionMatches(s, query())).map((s) => ({
-      id: s.id,
-      label: s.name,
-      iconElement: <SectionIcon id={s.id} />,
-      group: s.block === 1 ? undefined : s.block === 2 ? " " : "  ",
-      badge: s.id === "doctor" && issues().length > 0 ? String(issues().length) : undefined,
-      badgeTone: s.id === "doctor" ? (hasErrors() ? "danger" : "warning") : undefined,
-    })),
-  );
-
-  const current = () => SECTIONS.find((s) => s.id === section()) ?? SECTIONS[0];
-
   const requiresMet = (req: Requires | undefined): boolean => {
     if (!req) return true;
     if (typeof req === "string") return flag(req);
@@ -124,118 +127,132 @@ export function App() {
     return true;
   };
 
-  const rowShown = (row: Row) => {
+  const rowShown = (row: RowSpec) => {
     if (row.type === "schedule") return mode() === "auto";
     if (row.type === "time") return mode() === "auto" && str("appearance_auto_schedule") === "custom";
     if (row.unless && str(row.unless[0]) === row.unless[1]) return false;
     return true;
   };
 
+  const visibleSections = computed(() => SECTIONS.filter((s) => sectionMatches(s, query(), rowShown)));
   const hits = computed(() => searchHits(query(), rowShown));
+  const current = () => SECTIONS.find((s) => s.id === section()) ?? SECTIONS[0];
+
+  const navItems = computed<NavItem[]>(() =>
+    visibleSections().map((s) => ({
+      id: s.id,
+      label: s.name,
+      iconElement: <SectionIcon id={s.id} />,
+      group: s.block === 1 ? undefined : s.block === 2 ? " " : "  ",
+      badge: s.id === "doctor" && issues().length > 0 ? String(issues().length) : undefined,
+      badgeTone: s.id === "doctor" ? (hasErrors() ? "danger" : "warning") : undefined,
+    })),
+  );
 
   const appearanceHint = () => {
     if (mode() === "auto") return autoHint(settings(), now());
     return mode() === "dark" ? "Always uses your dark theme" : "Always uses your light theme";
   };
 
-  const themeOptions = (key: string) => {
+  const themeList = (key: string) => {
     const dark = key === "dark_theme";
-    const list = themes().filter((t) => t.light !== dark).map((t) => ({ value: t.id, label: t.name }));
+    const list = themes().filter((t) => t.light !== dark);
     const value = str(key);
-    if (value && !list.some((o) => o.value === value)) list.push({ value, label: `${themeName(value)} (not readable)` });
+    if (value && !list.some((t) => t.id === value)) list.push({ ...themeById(value), id: value, name: `${themeName(value)} (not readable)` });
     return list;
   };
 
-  function shortcutControl(row: Row, key: string, disabled: boolean) {
+  function shortcutControl(row: RowSpec, key: string, disabled: boolean) {
     const keys = formatShortcutKeys(str(key));
     const modified = str(key) !== String(DEFAULTS[key] ?? "");
-    if (editing() === key && !disabled) {
+    if (editing() === key && !disabled)
       return (
-        <View class="flex-row items-center gap-1.5">
-          <View class="w-[150px]">
-            <Input accessibilityLabel={`${row.label} shortcut`} value={str(key)} placeholder="SUPER + Q" onChange={(v) => set(key, v)} onSubmit={() => editing.set("")} />
-          </View>
-          <Button size="sm" variant="secondary" label="Done" onPress={() => editing.set("")} />
-        </View>
+        <Recorder
+          label={row.label}
+          value=""
+          onCommit={(v) => {
+            set(key, v);
+            editing.set("");
+          }}
+          onCancel={() => editing.set("")}
+        />
       );
-    }
     return (
       <View class="flex-row items-center gap-1.5">
-        <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} />
-        <Button size="sm" variant="ghost" label="Edit" accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => editing.set(key)} />
-        {modified ? <Button size="sm" variant="ghost" label="Reset" accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => set(key, DEFAULTS[key])} /> : null}
+        <BaseButton accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => editing.set(key)} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
+          {keys.length ? <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>}
+        </BaseButton>
+        {modified ? (
+          <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => set(key, DEFAULTS[key])} class="h-5 w-5 rounded-full bg-secondary items-center justify-center">
+            <Icon name="rotate-ccw" size={11} tone="muted" />
+          </BaseButton>
+        ) : null}
       </View>
     );
   }
 
-  function control(row: Row, disabled: boolean) {
+  function control(row: RowSpec, disabled: boolean): JSX.Element {
     const key = row.key ?? "";
     switch (row.type) {
       case "toggle":
-        return <Switch accessibilityLabel={row.label} checked={flag(key)} disabled={disabled} onChange={(v) => set(key, v)} />;
+        return <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "slider":
-        return (
-          <View class="w-[220px] max-w-full">
-            <Slider accessibilityLabel={row.label} value={num(key)} min={row.min} max={row.max} step={row.step} unit={row.unit} showValue disabled={disabled} onChange={(v) => set(key, v)} />
-          </View>
-        );
+        return <InlineSlider accessibilityLabel={row.label} value={num(key)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "stepper":
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "segment":
       case "schedule":
-        if (key === "bar_desktops_position" || key === "search_selection")
-          return (
-            <View class="w-[200px] max-w-full">
-              <Select accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled} onChange={(v) => v && set(key, v)} />
-            </View>
-          );
-        return (
-          <View class={row.type === "schedule" ? (isPhoneViewport() ? "w-[240px] max-w-full" : "w-[260px] max-w-full") : "max-w-full"}>
-            <RadioGroup accessibilityLabel={row.label} variant="segmented" orientation="horizontal" value={str(key)} options={(row.options ?? []).map((o) => ({ ...o, disabled }))} onChange={(v) => set(key, v)} />
-          </View>
-        );
+        return <Segmented accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "select":
-        return (
-          <View class="w-[180px]">
-            <Select accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled} onChange={(v) => v && set(key, v)} />
-          </View>
-        );
+        return <CompactSelect accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "text":
       case "time":
         return (
-          <View class={row.type === "time" ? "w-[96px]" : "w-[220px] max-w-full"}>
+          <View class={row.type === "time" ? "w-[96px]" : isPhoneViewport() ? "w-[200px] max-w-full" : "w-[220px] max-w-full"}>
             <Input accessibilityLabel={row.label} value={str(key)} placeholder={row.type === "time" ? "HH:mm" : row.placeholder} invalid={row.type === "time" && !validTime(str(key))} disabled={disabled} onChange={(v) => set(key, v)} />
           </View>
         );
       case "shortcut":
         return shortcutControl(row, key, disabled);
       case "omarchy":
-        return <KbdGroup accessibilityLabel={`${row.label}: ${(row.keys ?? []).join("+")}`} keys={row.keys ?? []} />;
+        return (
+          <View class="flex-row items-center gap-1.5 opacity-60">
+            <View class="h-[18px] px-1.5 rounded-[6px] bg-secondary items-center justify-center">
+              <Text class="text-[11px] text-muted-foreground">Omarchy</Text>
+            </View>
+            <KbdGroup accessibilityLabel={`${row.label}: ${(row.keys ?? []).join("+")}`} keys={row.keys ?? []} />
+          </View>
+        );
       case "button":
-        return <Button size="sm" variant="secondary" label={row.button ?? row.label} disabled onPress={() => undefined} />;
+        return <ActionButton label={row.button ?? row.label} disabled onPress={() => undefined} />;
       case "appearance":
         return (
-          <RadioGroup
+          <Segmented
             accessibilityLabel="Appearance"
-            variant="segmented"
-            orientation="horizontal"
             value={mode()}
             options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Auto" }]}
             onChange={(v) => settings.set({ ...settings(), appearance_auto: v === "auto", appearance_mode: v === "auto" ? str("appearance_mode") : v })}
           />
         );
-      case "theme":
+      case "theme": {
+        const list = themeList(key);
         return (
-          <View class="w-[200px]">
-            <Select accessibilityLabel={row.label} value={str(key)} options={themeOptions(key)} onChange={(v) => v && set(key, v)} />
-          </View>
+          <ThemePicker
+            label={row.label}
+            value={str(key)}
+            themes={list}
+            current={list.find((t) => t.id === str(key)) ?? themeById(str(key))}
+            footer={snapshot().source === "host" ? "~/.config/omarchy/themes" : "Built-in sample themes"}
+            onChange={(id) => set(key, id)}
+          />
         );
+      }
       default:
         return <View />;
     }
   }
 
-  function description(row: Row): string | undefined {
+  function description(row: RowSpec): string | undefined {
     if (row.type === "appearance") return appearanceHint();
     if (row.type === "theme") {
       const dark = row.key === "dark_theme";
@@ -245,67 +262,127 @@ export function App() {
     }
     if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
     if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
+    if (row.type === "shortcut" && editing() === row.key) return "Esc cancels. Backspace removes the shortcut.";
     return row.hint;
   }
 
-  function renderRow(row: Row, groupDisabled: boolean) {
+  function renderRow(row: RowSpec, groupDisabled: boolean): JSX.Element {
     if (row.type === "appearance_preview") return <AppearancePreview />;
     const disabled = groupDisabled || !requiresMet(row.requires);
     const preview = PREVIEWS[row.type];
-    if (preview)
-      return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play: () => tick.set(tick() + 1) });
-    const item = <SettingsRow title={row.label} description={description(row)} disabled={disabled} control={control(row, disabled)} />;
-    return highlight() === `${section()}:${row.label}` ? <View class="rounded-[8px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
+    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
+    const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
+    return highlight() === `${section()}:${row.label}` ? <View class="rounded-[12px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
 
-  function renderGroup(group: Group, index: number) {
+  function renderGroup(group: Group) {
     const met = requiresMet(group.requires);
     return (
       <View class="gap-2">
         {group.warning && !met ? <Alert tone="warning" description={group.warning} /> : null}
-        <SettingsSection title={group.title ?? (index === 0 ? current().name : "")} note={group.note}>
-          {group.rows.filter(rowShown).map((row) => renderRow(row, !met))}
-        </SettingsSection>
+        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], !met) : <Card title={group.title} note={group.note} rows={group.rows.filter(rowShown).map((row) => renderRow(row, !met))} />}
       </View>
     );
   }
 
   function AppearancePreview() {
     return (
-      <View class="py-3 gap-3">
+      <View class="p-3 gap-3">
         {() => {
           const t = activeTheme();
-          const ui = [t.accent, t.foreground, t.background];
-          return (
-            <View class="gap-3">
-              <View class={`rounded-[10px] border border-border p-3 gap-3 bg-muted overflow-hidden ${isPhoneViewport() ? "flex-col" : "flex-row"}`} accessibilityLabel="Theme preview">
-                <View class={`${isPhoneViewport() ? "w-full" : "flex-1"} min-w-0 rounded-[8px] border border-border bg-card p-3 gap-1`}>
-                  <Text class="font-mono text-xs text-muted-foreground">~/aresta main {">"} cargo test --quiet</Text>
-                  <Text class="font-mono text-xs text-foreground">test theme::load_toml ... ok</Text>
-                  <Text class="font-mono text-xs text-foreground">test bar::live_preview ... ok</Text>
-                  <Text class="font-mono text-xs text-danger">test contrast::aa_min ... FAILED</Text>
+          const phone = isPhoneViewport();
+          const ui = [
+            ["Accent", t.accent],
+            ["Selection", `${t.accent}55`],
+            ["Background", t.background],
+            ["Darker Background", `${t.foreground}14`],
+            ["Foreground", t.foreground],
+            ["Muted", `${t.foreground}88`],
+          ];
+          const ansiNames = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Magenta"];
+          const [red, orange, yellow, green, cyan, blue, magenta] = [...t.ansi, ...FIXTURE_THEMES[0].ansi].slice(0, 7);
+          const muted = `${t.foreground}99`;
+          const mono = "font-mono text-[11px] whitespace-nowrap";
+          const span = (text: string, color: string, bold = false) => <Text class={`${mono} ${bold ? "font-bold" : ""}`} style={{ color }}>{text.replace(/ /g, "\u00a0")}</Text>;
+          const line = (...parts: JSX.Element[]) => <View class="flex-row overflow-hidden">{parts}</View>;
+          const terminal = (
+            <View class={`rounded-[10px] overflow-hidden border border-black/10 ${phone ? "w-full" : "absolute"}`} style={phone ? { backgroundColor: t.background } : { left: 22, top: 18, width: "56%", backgroundColor: t.background }}>
+              <View class="h-7 flex-row items-center px-2.5 gap-1.5" style={{ backgroundColor: `${t.foreground}0d` }}>
+                {[0, 1, 2].map(() => <View class="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: `${t.foreground}40` }} />)}
+                <Text class="flex-1 text-center font-mono text-[11px] truncate" style={{ color: t.foreground }}>seba@omarchy — ~/aresta</Text>
+              </View>
+              <View class="px-2.5 py-2 gap-[3px]">
+                {line(span("~/aresta ", blue, true), span("main ", magenta), span("❯ cargo test --quiet", t.foreground))}
+                {line(span("   Compiling ", cyan), span("aresta-settings v0.4.2", t.foreground))}
+                {line(span("warning", yellow, true), span(": ", t.foreground), span("unused ", orange), span("token ", t.foreground), span("brown", orange))}
+                {line(span("test ", muted), span("theme::load_toml  ... ", t.foreground), span("ok", green, true))}
+                {line(span("test ", muted), span("bar::live_preview ... ", t.foreground), span("ok", green, true))}
+                {line(span("test ", muted), span("contrast::aa_min  ... ", t.foreground), span("FAILED", red, true))}
+                {line(span("diff ", muted), span("+14 ", green), span("-3 ", red), span(" 2 files changed", muted))}
+              </View>
+            </View>
+          );
+          const accentText = luminance(t.accent) > 0.5 ? "#111113" : "#ffffff";
+          const themeWindow = (
+            <View class={`rounded-[10px] overflow-hidden border border-black/10 ${phone ? "w-full" : "absolute"}`} style={phone ? { backgroundColor: t.background } : { right: 20, top: 34, width: "45%", backgroundColor: t.background }}>
+              <View class="h-7 flex-row items-center px-2.5 gap-1.5">
+                {["#ff5f57", "#febc2e", "#28c840"].map((c) => <View class="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: c }} />)}
+                <Text class="ml-2 font-mono text-[11px] truncate" style={{ color: t.foreground }}>{t.name}</Text>
+              </View>
+              <View class="flex-row">
+                <View class="w-[92px] p-1.5 gap-0.5" style={{ backgroundColor: `${t.foreground}0a` }}>
+                  {["Inbox", "Projects", "Notes", "Archive"].map((n, i) => (
+                    <View class="h-5 px-1.5 rounded-[5px] flex-row items-center gap-1" style={i === 0 ? { backgroundColor: t.accent } : undefined}>
+                      <View class="w-1 h-1 rounded-full" style={{ backgroundColor: i === 0 ? accentText : [blue, magenta, orange][i - 1] }} />
+                      <Text class="text-[10px]" style={{ color: i === 0 ? accentText : t.foreground }}>{n}</Text>
+                    </View>
+                  ))}
                 </View>
-                <View class={`${isPhoneViewport() ? "w-full" : "w-[44%]"} min-w-0 rounded-[8px] border border-border bg-background p-3 gap-2`}>
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="text-sm font-bold text-foreground">Theme Preview</Text>
-                    <Badge tone="neutral">{t.light ? "light" : "dark"}</Badge>
+                <View class="flex-1 min-w-0 p-2 gap-1.5">
+                  <View class="flex-row items-center justify-between">
+                    <Text class="text-[11px] font-bold truncate" style={{ color: t.foreground }}>Theme Preview</Text>
+                    <View class="px-1.5 rounded-full" style={{ backgroundColor: `${t.foreground}14` }}>
+                      <Text class="text-[9px]" style={{ color: `${t.foreground}aa` }}>{t.light ? "light" : "dark"}</Text>
+                    </View>
                   </View>
-                  <View class="rounded-[6px] bg-accent-surface px-2 py-1.5">
-                    <Text class="text-xs text-foreground">Selected item uses selection tint</Text>
+                  <View class="rounded-[5px] px-1.5 py-1" style={{ backgroundColor: `${t.foreground}14` }}>
+                    <Text class="text-[9px] truncate" style={{ color: t.foreground }}>Selected item uses selection tint</Text>
                   </View>
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="text-xs text-muted-foreground truncate">{t.name}</Text>
-                    <Button size="xs" variant="primary" label="Apply" onPress={() => undefined} />
+                  <View class="rounded-[5px] px-1.5 py-1 flex-row items-center justify-between" style={{ backgroundColor: `${t.foreground}0a` }}>
+                    <Text class="text-[9px] truncate" style={{ color: t.foreground }}>Adaptive tint</Text>
+                    <View class="w-5 h-3 rounded-full p-[1px] items-end" style={{ backgroundColor: t.accent }}>
+                      <View class="w-3 h-2.5 rounded-full bg-white" />
+                    </View>
+                  </View>
+                  <View class="flex-row items-center justify-between gap-1">
+                    <Text class="text-[9px] truncate" style={{ color: `${t.foreground}aa` }}>{t.name}</Text>
+                    <BaseButton accessibilityLabel="Apply" onPress={() => undefined} class="h-[18px] px-2 rounded-[5px] items-center justify-center" style={{ backgroundColor: t.accent }}>
+                      <Text class="text-[9px] font-semibold" style={{ color: accentText }}>Apply</Text>
+                    </BaseButton>
                   </View>
                 </View>
               </View>
+            </View>
+          );
+          return (
+            <View class="gap-3">
+              <View class={`rounded-[10px] border border-border overflow-hidden ${phone ? "p-3 gap-3" : "h-[236px]"}`} accessibilityLabel="Theme preview">
+                <Image src={wallpaperImage(t.light, "1-aurora")} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
+                {terminal}
+                {themeWindow}
+                <View class={`${phone ? "self-start" : "absolute"} h-[22px] px-2 rounded-full flex-row items-center gap-1.5 ${t.light ? "bg-white/75" : "bg-black/55"}`} style={phone ? undefined : { left: 14, bottom: 12 }}>
+                  <View class="w-2 h-2 rounded-full" style={{ backgroundColor: t.accent }} />
+                  <Text class={`text-[11px] ${t.light ? "text-black" : "text-white"}`}>{`${t.name} · ${t.light ? "Light" : "Dark"}`}</Text>
+                </View>
+              </View>
               <View class="flex-row items-center gap-1.5 flex-wrap">
-                <Text class="text-xs text-muted-foreground">UI</Text>
-                {ui.map((c) => <View class="h-4 w-4 rounded-[4px] border border-border" style={{ backgroundColor: c }} />)}
-                <Text class="text-xs text-muted-foreground ml-2">ANSI</Text>
-                {t.ansi.map((c) => <View class="h-4 w-4 rounded-[4px]" style={{ backgroundColor: c }} />)}
+                <Text class="text-[11px] text-muted-foreground">UI</Text>
+                {ui.map(([name, c]) => <View accessibilityLabel={name} class="h-[18px] w-[18px] rounded-[5px] border border-border" style={{ backgroundColor: c }} />)}
+                <View class="w-px h-4 bg-border mx-1" />
+                <Text class="text-[11px] text-muted-foreground">ANSI</Text>
+                {[red, orange, yellow, green, cyan, blue, magenta].map((c, i) => <View accessibilityLabel={ansiNames[i]} class="h-[18px] w-[18px] rounded-[5px]" style={{ backgroundColor: c }} />)}
                 <View class="flex-1" />
-                <Text class="text-xs text-muted-foreground">{`${t.name} · L ${luminance(t.background).toFixed(2)}`}</Text>
+                <Text class="text-[11px] text-muted-foreground">{`${t.name} · L ${luminance(t.background).toFixed(2)}`}</Text>
               </View>
             </View>
           );
@@ -315,101 +392,203 @@ export function App() {
   }
 
   function DoctorPage() {
+    const passed = () => snapshot().checks.filter((c) => c.level === "ok");
+    const status = () => (issues().length === 0 ? "ok" : hasErrors() ? "err" : "warn");
+    const circle = (level: string, size: number) => (
+      <View class={`rounded-full items-center justify-center shrink-0 ${level === "ok" ? "bg-success" : level === "warn" ? "bg-warning" : "bg-danger"}`} style={{ width: size, height: size }}>
+        <Icon name={level === "ok" ? "check" : level === "warn" ? "alert-triangle" : "x"} size={Math.round(size * 0.5)} tone="inherit" class="tint-white" />
+      </View>
+    );
     return (
       <View class="gap-6">
-        <SettingsSection title="Doctor">
-          <View class="py-3 gap-3">
-            <Alert
-              tone={issues().length === 0 ? "success" : hasErrors() ? "danger" : "warning"}
-              title={issues().length === 0 ? "Everything looks good" : `${issues().length} issue(s) found`}
-              description={snapshot().source === "host" ? "Checked your live Omarchy and Aresta files" : "Sample checks (no host files read)"}
-            />
-            <View class="flex-row gap-2 justify-end">
-              <Button size="sm" variant="secondary" label="Re-check" onPress={() => void recheck()} />
-              <Button size="sm" variant="primary" label="First Aid" disabled onPress={() => undefined} />
-            </View>
-            <Text class="text-xs text-muted-foreground text-right">{`First Aid: ${READ_ONLY.toLowerCase()}`}</Text>
-          </View>
-        </SettingsSection>
-        {[...new Set(snapshot().checks.map((c) => c.category))].map((cat) => (
-          <SettingsSection title={cat}>
-            {snapshot().checks.filter((c) => c.category === cat).map((c) => (
-              <SettingsRow
-                title={c.label}
-                description={c.detail}
-                control={<Badge tone={c.level === "ok" ? "success" : c.level === "warn" ? "warning" : "danger"}>{c.level}</Badge>}
-              />
+        <Card
+          rows={[
+            <View class={`p-[18px] gap-4 ${isPhoneViewport() ? "flex-col" : "flex-row items-center"}`}>
+              <View class="flex-row items-center gap-4 flex-1 min-w-0">
+                {circle(status(), 46)}
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Text class="text-[16px] font-semibold text-foreground">{issues().length === 0 ? "Your system is ready" : `${issues().length} issue(s) found`}</Text>
+                  <Text class="text-[11px] text-muted-foreground">
+                    {`${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed · Last checked today at ${hhmm(checkedAt())}`}
+                  </Text>
+                </View>
+              </View>
+              <View class="flex-row flex-wrap gap-2 justify-end">
+                <ActionButton label="Copy Report" disabled onPress={() => undefined} />
+                <ActionButton label="Check Again" onPress={() => void recheck()} />
+                {issues().length ? <ActionButton label="First Aid" primary disabled onPress={() => undefined} /> : null}
+              </View>
+            </View>,
+          ]}
+        />
+        {issues().length ? (
+          <Card
+            title="Issues"
+            rows={issues().map((c) => (
+              <View class="min-h-[42px] py-2 px-3 flex-row items-center gap-3">
+                {circle(c.level, 20)}
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Text class="text-[13px] text-foreground">{c.label}</Text>
+                  <Text class="text-[11px] text-muted-foreground">{c.detail}</Text>
+                </View>
+                <Text class="text-[11px] text-muted-foreground">{c.level}</Text>
+              </View>
             ))}
-          </SettingsSection>
-        ))}
-        <SettingsSection title="Backup & Restore" note="Exports ~/.config/aresta/settings.toml. Importing replaces your current settings.">
-          <SettingsRow title="Export settings" description={`Save a copy of your Aresta settings. ${READ_ONLY}`} control={<Button size="sm" variant="secondary" label="Export…" disabled onPress={() => undefined} />} />
-          <SettingsRow title="Import settings" description={`Restore settings from a file. ${READ_ONLY}`} control={<Button size="sm" variant="secondary" label="Import…" disabled onPress={() => undefined} />} />
-        </SettingsSection>
+          />
+        ) : null}
+        <Card
+          rows={[
+            <BaseButton accessibilityLabel={`${passed().length} checks passed`} expanded={showPassed()} onPress={() => showPassed.set(!showPassed())} class="h-[42px] px-3 flex-row items-center gap-2">
+              <Icon name={showPassed() ? "chevron-down" : "chevron-right"} size={13} tone="muted" />
+              {circle("ok", 16)}
+              <Text class="text-[13px] text-foreground">{`${passed().length} checks passed`}</Text>
+            </BaseButton>,
+            ...(showPassed()
+              ? passed().map((c) => (
+                  <View class="min-h-[36px] py-1.5 pl-9 pr-3 gap-0.5">
+                    <Text class="text-[13px] text-foreground">{c.label}</Text>
+                    <Text class="text-[11px] text-muted-foreground">{c.detail}</Text>
+                  </View>
+                ))
+              : []),
+          ]}
+        />
+        <Card
+          title="Backup & Restore"
+          rows={[
+            <Row
+              title="Settings file"
+              hint={`Export your Aresta settings and plugin choices to a file, or import them from one. Import keeps a copy of your current settings first. ${READ_ONLY}.`}
+              control={
+                <View class="flex-row gap-2">
+                  <ActionButton label="Export…" disabled onPress={() => undefined} />
+                  <ActionButton label="Import…" disabled onPress={() => undefined} />
+                </View>
+              }
+            />,
+          ]}
+        />
       </View>
     );
   }
 
-  const sidebarHeader = (
-    <View class="gap-2 pb-2">
-      <Input accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(v) => query.set(v)} />
-      {() => (navItems().length === 0 && hits().length === 0 ? <Text class="px-2 text-xs text-muted-foreground">{`No settings match "${query()}"`}</Text> : null)}
-      {() =>
-        hits().length ? (
-          <View class="gap-0.5" accessibilityLabel="Search results">
-            {hits().slice(0, 8).map((h) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                accessibilityLabel={`${h.label} in ${h.sectionName}`}
-                label={`${h.label} · ${h.sectionName}`}
-                onPress={() => {
-                  query.set("");
-                  go(h.section);
-                  highlight.set(`${h.section}:${h.label}`);
-                }}
-              />
-            ))}
-          </View>
-        ) : null
-      }
+  const searchBox = (
+    <View class="h-[30px] rounded-full bg-secondary border border-border px-2.5 flex-row items-center gap-2">
+      <Icon name="search" size={13} tone="muted" />
+      <BaseInput accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(e) => query.set(e.value)} class="flex-1 h-[26px] bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground" />
     </View>
   );
 
-  const headerStart = (
-    <View class="flex-row items-center gap-1 min-w-0">
-      <IconButton accessibilityLabel="Back" icon="chevron-left" variant="ghost" size="sm" disabled={back().length === 0} onPress={goBack} />
-      <IconButton accessibilityLabel="Forward" icon="chevron-right" variant="ghost" size="sm" disabled={forward().length === 0} onPress={goForward} />
-      <Text class="ml-2 text-base font-bold text-foreground truncate">{current().name}</Text>
+  const searchResults = () => (
+    <View class="gap-1">
+      {visibleSections().length === 0 && hits().length === 0 ? <Text class="px-2 text-[11px] text-muted-foreground">{`No settings match "${query()}"`}</Text> : null}
+      {hits().length ? (
+        <View class="gap-0.5" accessibilityLabel="Search results">
+          {hits().map((h) => (
+            <BaseButton
+              accessibilityLabel={`${h.label} in ${h.sectionName}`}
+              onPress={() => {
+                query.set("");
+                go(h.section);
+                highlight.set(`${h.section}:${h.label}`);
+              }}
+              class="min-h-[30px] px-2 py-1 rounded-[8px] hover:bg-secondary gap-0"
+            >
+              <Text class="text-[13px] text-foreground truncate">{h.label}</Text>
+              <Text class="text-[11px] text-muted-foreground truncate">{h.sectionName}</Text>
+            </BaseButton>
+          ))}
+          <View class="mx-2 my-1 h-px bg-border" />
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const navButton = (s: (typeof SECTIONS)[number]) => {
+    const active = () => section() === s.id;
+    const badge = s.id === "doctor" && issues().length > 0;
+    return (
+      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] ${active() ? "bg-primary" : "hover:bg-secondary"}`}>
+        <SectionIcon id={s.id} />
+        <Text class={`flex-1 text-[13px] truncate ${active() ? "text-primary-foreground" : "text-foreground"}`}>{s.name}</Text>
+        {badge ? (
+          <View class={`h-[18px] min-w-[18px] px-1.5 rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : hasErrors() ? "bg-danger" : "bg-warning"}`}>
+            <Text class={`text-[11px] font-bold tabular-nums ${active() ? "text-primary" : "text-white"}`}>{String(issues().length)}</Text>
+          </View>
+        ) : null}
+      </BaseButton>
+    );
+  };
+
+  const sidebar = () => (
+    <View class="m-2 mr-0 w-[240px] rounded-[15px] bg-sidebar border border-border pt-3 overflow-hidden" accessibilityLabel="Sections">
+      <View class="px-3 pb-3">{searchBox}</View>
+      <Scroll class="flex-1">
+        <View class="px-2 pb-3">
+          {searchResults()}
+          {[1, 2, 3].map((block) => {
+            const list = visibleSections().filter((s) => s.block === block);
+            return list.length ? <View class={`gap-0.5 ${block > 1 ? "mt-4" : ""}`}>{list.map(navButton)}</View> : null;
+          })}
+        </View>
+      </Scroll>
+    </View>
+  );
+
+  const header = (
+    <View class="flex-row items-center min-w-0">
+      <View class="w-[72px] h-8 rounded-full bg-card border border-border flex-row items-center">
+        <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full disabled:opacity-35">
+          <Icon name="chevron-left" size={15} tone="foreground" />
+        </BaseButton>
+        <BaseButton accessibilityLabel="Forward" disabled={forward().length === 0} onPress={goForward} class="flex-1 h-full items-center justify-center rounded-r-full disabled:opacity-35">
+          <Icon name="chevron-right" size={15} tone="foreground" />
+        </BaseButton>
+      </View>
+      <Text class="ml-3 text-[15px] font-bold text-foreground truncate">{current().name}</Text>
+    </View>
+  );
+
+  const content = () => (
+    <View class={`w-full max-w-[760px] gap-6 ${isPhoneViewport() ? "p-4" : "px-4 pt-2 pb-6"}`}>
+      {section() === "doctor" ? (
+        <DoctorPage />
+      ) : (
+        <View class="gap-6">
+          {current().groups.map((g) => renderGroup(g))}
+          <View class="flex-row justify-end">
+            <ActionButton label="Restore Defaults" onPress={() => settings.set(restorePage(settings(), section()))} />
+          </View>
+        </View>
+      )}
     </View>
   );
 
   return (
-    <AppShell
-      navItems={navItems()}
-      activeNavId={section()}
-      onSelectNav={go}
-      sidebarHeader={sidebarHeader}
-      headerStart={headerStart}
-      accessibilityLabel="Aresta Settings"
-    >
-      <Scroll class="flex-1">
-        <View class="w-full max-w-[760px] p-4 gap-6">
-          {() =>
-            section() === "doctor" ? (
-              <DoctorPage />
-            ) : (
-              <View class="gap-6">
-                {current().groups.map((g, i) => renderGroup(g, i))}
-                <View class="flex-row justify-end">
-                  <Button variant="secondary" size="sm" label="Restore Defaults" onPress={() => settings.set(restorePage(settings(), section()))} />
-                </View>
-              </View>
-            )
-          }
-        </View>
-      </Scroll>
-    </AppShell>
+    <View class="flex-1 bg-background">
+      {() =>
+        isPhoneViewport() ? (
+          <AppShell
+            navItems={navItems()}
+            activeNavId={section()}
+            onSelectNav={go}
+            sidebarHeader={<View class="gap-2 pb-2">{searchBox}{searchResults()}</View>}
+            headerStart={header}
+            accessibilityLabel="Aresta Settings"
+          >
+            <Scroll class="flex-1">{content()}</Scroll>
+          </AppShell>
+        ) : (
+          <View class="flex-1 flex-row" accessibilityLabel="Aresta Settings">
+            {sidebar()}
+            <View class="flex-1 min-w-0">
+              <View class="h-[54px] px-4 justify-center">{header}</View>
+              <Scroll class="flex-1">{content()}</Scroll>
+            </View>
+          </View>
+        )
+      }
+    </View>
   );
 }
 

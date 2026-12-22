@@ -1,6 +1,18 @@
-import { Text, View } from "nsh";
-import { Badge, Button, Icon, isPhoneViewport, Slider } from "@momoi-labs/kiso-nsh";
-import type { OmarchyTheme, Settings } from "./data";
+import { Image, Text, View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { Badge, Icon, isPhoneViewport } from "@momoi-labs/kiso-nsh";
+import { quakeCenterBounds, type OmarchyTheme, type Settings } from "./data";
+import { ActionButton, InlineSlider, Row } from "./ui";
+import light1 from "./assets/wallpapers/light-1-aurora.webp";
+import light2 from "./assets/wallpapers/light-2-horizon.webp";
+import light3 from "./assets/wallpapers/light-3-ribbon.webp";
+import light4 from "./assets/wallpapers/light-4-tiles.webp";
+import light5 from "./assets/wallpapers/light-5-chamfer.webp";
+import dark1 from "./assets/wallpapers/dark-1-aurora.webp";
+import dark2 from "./assets/wallpapers/dark-2-horizon.webp";
+import dark3 from "./assets/wallpapers/dark-3-ribbon.webp";
+import dark4 from "./assets/wallpapers/dark-4-tiles.webp";
+import dark5 from "./assets/wallpapers/dark-5-chamfer.webp";
 
 export interface PreviewProps {
   s: Settings;
@@ -10,6 +22,8 @@ export interface PreviewProps {
   set: (key: string, value: string | number | boolean) => void;
   tick?: number;
   play?: () => void;
+  showAll?: boolean;
+  toggleAll?: () => void;
 }
 
 const on = (s: Settings, key: string) => s[key] === true;
@@ -17,7 +31,7 @@ const num = (s: Settings, key: string) => Number(s[key] ?? 0);
 
 function Frame(props: { label: string; disabled?: boolean; children: unknown }) {
   return (
-    <View class={`py-3 ${props.disabled ? "opacity-50" : ""}`} accessibilityLabel={props.label}>
+    <View class={`p-3 ${props.disabled ? "opacity-40" : ""}`} accessibilityLabel={props.label}>
       <View class="rounded-[10px] border border-border bg-muted p-3 gap-2 overflow-hidden">{props.children}</View>
     </View>
   );
@@ -31,49 +45,66 @@ function Desk(props: { t: OmarchyTheme; class?: string; children?: unknown }) {
   );
 }
 
-function wallpaperFor(id: string, themes: OmarchyTheme[], fallback: OmarchyTheme) {
-  return themes.find((t) => t.id === id) ?? fallback;
+export const WALLPAPERS = ["1-aurora", "2-horizon", "3-ribbon", "4-tiles", "5-chamfer"];
+const LIGHT_IMAGES = [light1, light2, light3, light4, light5];
+const DARK_IMAGES = [dark1, dark2, dark3, dark4, dark5];
+
+export function wallpaperImage(light: boolean, name: string) {
+  const i = Math.max(0, WALLPAPERS.indexOf(name));
+  return (light ? LIGHT_IMAGES : DARK_IMAGES)[i];
 }
 
-function WallpaperArt(props: { t: OmarchyTheme; class: string }) {
+export function wallpaperTitle(name: string) {
+  return name.replace("-", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function WallpaperPreview(p: PreviewProps) {
+  const id = WALLPAPERS.includes(String(p.s.wallpaper_current)) ? String(p.s.wallpaper_current) : WALLPAPERS[0];
+  const phone = isPhoneViewport();
   return (
-    <View class={`${props.class} rounded-[8px] overflow-hidden border border-border`} style={{ backgroundColor: props.t.background }}>
-      <View class="flex-1" />
-      <View class="h-[30%] flex-row">
-        {props.t.ansi.slice(0, 5).map((c) => <View class="flex-1" style={{ backgroundColor: c, opacity: 0.55 }} />)}
+    <View class={`p-[14px] gap-4 ${phone ? "flex-col" : "flex-row items-center"}`} accessibilityLabel="Current wallpaper">
+      <View class={`rounded-[8px] overflow-hidden bg-muted ${phone ? "w-full h-[170px]" : "w-[208px] h-[130px]"}`}>
+        <Image src={wallpaperImage(p.t.light, id)} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${wallpaperTitle(id)}`} />
       </View>
-      <View class="h-[18%]" style={{ backgroundColor: props.t.accent, opacity: 0.8 }} />
+      <View class="flex-1 min-w-0 gap-1">
+        <Text class="text-[15px] font-semibold text-foreground truncate">{wallpaperTitle(id)}</Text>
+        <Text class="text-[12px] text-muted-foreground truncate">{`~/.config/omarchy/current/theme/backgrounds/${id}.webp`}</Text>
+        <Text class="pt-1.5 text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
+      </View>
     </View>
   );
 }
 
-export function WallpaperPreview(p: PreviewProps) {
-  const current = wallpaperFor(String(p.s.wallpaper_current), p.themes, p.t);
+export function WallpaperGallery(p: PreviewProps) {
+  const id = String(p.s.wallpaper_current);
+  const all = p.showAll === true;
+  const shown = all ? WALLPAPERS : WALLPAPERS.slice(0, 3);
+  const phone = isPhoneViewport();
   return (
-    <View class="py-3 gap-3" accessibilityLabel="Current wallpaper">
-      <View class={`gap-3 ${isPhoneViewport() ? "flex-col" : "flex-row items-center"}`}>
-        <WallpaperArt t={current} class={isPhoneViewport() ? "w-full h-[140px]" : "w-[220px] h-[124px]"} />
-        <View class="flex-1 min-w-0 gap-1">
-          <Text class="text-sm font-bold text-foreground">{current.name}</Text>
-          <Text class="text-xs text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Kept when the theme changes" : "Follows your light and dark themes"}</Text>
+    <View class="gap-2" accessibilityLabel="Wallpaper gallery">
+      <View class="flex-row items-center justify-between gap-2 px-2.5 h-[18px]">
+        <View class="flex-row items-center gap-2 min-w-0 shrink">
+          <Text class="text-[13px] font-bold text-foreground truncate">{p.t.name}</Text>
+          <Text class="text-[12px] text-muted-foreground truncate">from the theme</Text>
         </View>
+        <BaseButton accessibilityLabel={all ? "Show Less" : `Show All (${WALLPAPERS.length})`} onPress={() => p.toggleAll?.()} class="shrink-0 rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring">
+          <Text class="text-[12px] text-primary">{all ? "Show Less" : `Show All (${WALLPAPERS.length})`}</Text>
+        </BaseButton>
       </View>
-      <View class="flex-row flex-wrap gap-2" accessibilityLabel="Wallpaper gallery">
-        {p.themes.map((w) => (
-          <Button
-            variant={w.id === current.id ? "primary" : "ghost"}
-            size="sm"
-            accessibilityLabel={`Wallpaper ${w.name}`}
-            label={w.name}
-            onPress={() => p.set("wallpaper_current", w.id)}
-          />
-        ))}
-      </View>
-      <View class="flex-row flex-wrap gap-2">
-        {p.themes.map((w) => (
-          <View class={`rounded-[9px] p-[2px] ${w.id === current.id ? "bg-primary" : "bg-transparent"}`}>
-            <WallpaperArt t={w} class="w-[72px] h-[44px]" />
-          </View>
+      <View class="rounded-[12px] bg-card p-2.5 flex-row flex-wrap gap-2.5">
+        {shown.map((w) => (
+          <BaseButton
+            class="gap-1 items-center rounded-[10px] focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ width: phone ? "30%" : 128 }}
+            accessibilityLabel={`Wallpaper ${wallpaperTitle(w)}`}
+            selected={w === id}
+            onPress={() => p.set("wallpaper_current", w)}
+          >
+            <View class={`w-full rounded-[9px] border-[3px] overflow-hidden ${w === id ? "border-primary" : "border-transparent"}`} style={{ aspectRatio: 1.6 }}>
+              <Image src={wallpaperImage(p.t.light, w)} class="w-full h-full rounded-[6px]" style={{ objectFit: "cover" }} />
+            </View>
+            <Text class={`text-[11px] truncate ${w === id ? "font-bold text-foreground" : "text-muted-foreground"}`}>{wallpaperTitle(w)}</Text>
+          </BaseButton>
         ))}
       </View>
     </View>
@@ -237,12 +268,13 @@ export function QuakePreview(p: PreviewProps) {
   const pos = String(p.s.quake_position);
   const w = num(p.s, "quake_width");
   const h = num(p.s, "quake_height");
-  const center = num(p.s, "quake_center");
-  const left = pos === "left" ? 0 : pos === "right" ? 100 - w : pos === "free" ? Math.max(0, Math.min(100 - w, center - w / 2)) : (100 - w) / 2;
+  const bounds = quakeCenterBounds(w);
+  const center = Math.max(bounds.min, Math.min(bounds.max, num(p.s, "quake_center")));
+  const left = pos === "left" ? 0 : pos === "right" ? 100 - w : pos === "free" ? center - w / 2 : (100 - w) / 2;
   return (
-    <View class={`py-3 gap-2 ${p.disabled ? "opacity-50" : ""}`} accessibilityLabel="Quake preview">
-      <Desk t={p.t} class="h-[120px] border border-border">
-        <View class="h-3 bg-card" style={{ backgroundColor: on(p.s, "quake_match_window") ? p.t.foreground : undefined, opacity: on(p.s, "quake_match_window") ? 0.25 : 1 }} />
+    <View class={`p-3 gap-2 ${p.disabled ? "opacity-40" : ""}`} accessibilityLabel="Quake preview">
+      <Desk t={p.t} class="h-[120px]">
+        <View class="h-3" style={{ backgroundColor: p.t.foreground, opacity: on(p.s, "quake_match_window") ? 0.25 : 0.1 }} />
         <View class="flex-1 relative">
           <View class="absolute top-0 bg-card border border-border p-1.5" style={{ left: `${left}%`, width: `${w}%`, height: `${h}%`, borderBottomLeftRadius: num(p.s, "quake_radius") / 3, borderBottomRightRadius: num(p.s, "quake_radius") / 3 }}>
             <Text class="font-mono text-[10px] text-muted-foreground truncate">{String(p.s.quake_app) || "Terminal"}</Text>
@@ -250,38 +282,56 @@ export function QuakePreview(p: PreviewProps) {
         </View>
       </Desk>
       {pos === "free" ? (
-        <View class="flex-row items-center gap-3">
-          <Text class="text-xs text-muted-foreground shrink-0">Free position</Text>
-          <View class="flex-1 min-w-0">
-            <Slider accessibilityLabel="Console center" value={center} min={0} max={100} step={1} unit="%" showValue disabled={p.disabled} onChange={(v) => p.set("quake_center", v)} />
-          </View>
-        </View>
+        <Row title="Free position" hint={`Center of the console, ${bounds.min}% to ${bounds.max}% at this width`} disabled={p.disabled} control={<InlineSlider accessibilityLabel="Console center" value={center} min={bounds.min} max={bounds.max} step={1} unit="%" disabled={p.disabled} onChange={(v) => p.set("quake_center", v)} />} />
       ) : null}
     </View>
   );
 }
 
+function mixHex(a: string, b: string, t: number) {
+  const pa = a.replace("#", "");
+  const pb = b.replace("#", "");
+  if (pa.length < 6 || pb.length < 6) return t < 0.5 ? a : b;
+  const ch = (i: number) => Math.round(parseInt(pa.slice(i, i + 2), 16) * (1 - t) + parseInt(pb.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0");
+  return `#${ch(0)}${ch(2)}${ch(4)}`;
+}
+
 export function AnimationPreview(p: PreviewProps) {
   const style = String(p.s.transitions_style);
-  const tick = p.tick ?? 0;
-  const from = p.themes[tick % Math.max(1, p.themes.length)] ?? p.t;
-  const to = p.themes[(tick + 1) % Math.max(1, p.themes.length)] ?? p.t;
+  const progress = Math.max(0, Math.min(1, p.tick ?? 1));
+  const from = p.themes.find((t) => t.id === p.s.light_theme) ?? p.t;
+  const to = p.themes.find((t) => t.id === p.s.dark_theme) ?? p.t;
+  const pct = `${Math.round(progress * 100)}%`;
+  const scene = (t: OmarchyTheme) => (
+    <View class="absolute inset-0">
+      <Image src={wallpaperImage(t.light, "1-aurora")} class="w-full h-full" style={{ objectFit: "cover" }} />
+      <View class="absolute left-[12%] top-[18%] w-[46%] h-[58%] rounded-[6px] p-1.5" style={{ backgroundColor: t.background }}>
+        <Text class="font-mono text-[9px] truncate" style={{ color: t.foreground }}>~ $ omarchy</Text>
+        <View class="mt-1 h-1.5 w-[60%] rounded-full" style={{ backgroundColor: t.accent }} />
+      </View>
+    </View>
+  );
   return (
-    <View class={`py-3 gap-2 ${p.disabled ? "opacity-50" : ""}`} accessibilityLabel="Transition preview">
-      <View class="h-[96px] rounded-[10px] overflow-hidden border border-border flex-row" style={{ backgroundColor: from.background }}>
-        {style === "crossfade" ? <View class="flex-1" style={{ backgroundColor: to.background, opacity: tick % 2 ? 1 : 0.5 }} /> : null}
-        {style === "wipe" ? <View class="h-full" style={{ width: tick % 2 ? "100%" : "50%", backgroundColor: to.background }} /> : null}
+    <View class={`p-3 gap-2 ${p.disabled ? "opacity-40" : ""}`} accessibilityLabel="Transition preview">
+      <View class="h-[120px] rounded-[10px] overflow-hidden relative" style={{ backgroundColor: mixHex(from.background, to.background, progress) }}>
+        {scene(from)}
+        {style === "crossfade" ? <View class="absolute inset-0" style={{ opacity: progress }}>{scene(to)}</View> : null}
+        {style === "wipe" ? <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: pct }}><View class="absolute top-0 bottom-0 left-0 w-[640px]">{scene(to)}</View></View> : null}
         {style === "katana" ? (
-          <View class="flex-1 flex-row">
-            <View class="flex-1" style={{ backgroundColor: to.background }} />
-            <View class="w-1" style={{ backgroundColor: to.accent }} />
-            <View class="flex-1" style={{ backgroundColor: tick % 2 ? to.background : from.background }} />
+          <View class="absolute inset-0">
+            <View class="absolute left-0 right-0 top-0 h-[60px] overflow-hidden">
+              <View class="absolute top-0 h-[120px] w-full" style={{ left: `${Math.round((progress - 1) * 100)}%` }}>{scene(to)}</View>
+            </View>
+            <View class="absolute left-0 right-0 bottom-0 h-[60px] overflow-hidden">
+              <View class="absolute bottom-0 h-[120px] w-full" style={{ left: `${Math.round((1 - progress) * 100)}%` }}>{scene(to)}</View>
+            </View>
+            <View class="absolute left-0 top-[50%] h-[2px]" style={{ width: pct, backgroundColor: to.accent }} />
           </View>
         ) : null}
       </View>
       <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-xs text-muted-foreground truncate">{`${from.name} to ${to.name}`}</Text>
-        <Button size="sm" variant="secondary" label="Preview" disabled={p.disabled} onPress={() => p.play?.()} />
+        <Text class="text-[11px] text-muted-foreground truncate">{`${from.name} to ${to.name}`}</Text>
+        <ActionButton label="Preview" disabled={p.disabled} onPress={() => p.play?.()} />
       </View>
     </View>
   );
@@ -308,6 +358,7 @@ export function AuthorizationPreview(p: PreviewProps) {
 
 export const PREVIEWS: Record<string, (p: PreviewProps) => unknown> = {
   wallpaper: WallpaperPreview,
+  wallpaper_gallery: WallpaperGallery,
   bar: BarPreview,
   dock: DockPreview,
   search: SearchPreview,

@@ -80,7 +80,7 @@ export const DEFAULTS: Settings = {
   panels_opacity: 70,
   panels_align_right: true,
   wallpaper_keep: true,
-  wallpaper_current: "aresta-light",
+  wallpaper_current: "1-aurora",
   plugin_bar: true,
   plugin_dock: true,
   plugin_search: true,
@@ -169,10 +169,10 @@ export const DEFAULTS: Settings = {
 
 export const PAGES: Record<string, string[]> = {
   appearance: ["appearance_auto", "appearance_auto_schedule", "appearance_auto_light", "appearance_auto_dark", "light_theme", "dark_theme", "panels_translucent", "panels_blur", "panels_opacity", "panels_align_right"],
-  wallpaper: ["wallpaper_keep"],
-  menubar: ["bar_desktops", "bar_desktops_position", "bar_desktops_style", "bar_desktops_occupied_only", "bar_opacity", "bar_height", "status_icon_scale", "status_item_space", "clock_format"],
-  dock: ["dock_size", "dock_magnification", "dock_autohide", "dock_indicators", "dock_recents"],
-  search: ["search_size", "search_selection", "search_filters", "search_menu_on_open", "search_shortcuts", "search_movable"],
+  wallpaper: ["wallpaper_keep", "wallpaper_current"],
+  menubar: ["plugin_bar", "bar_desktops", "bar_desktops_position", "bar_desktops_style", "bar_desktops_occupied_only", "bar_opacity", "bar_height", "status_icon_scale", "status_item_space", "clock_format"],
+  dock: ["plugin_dock", "dock_size", "dock_magnification", "dock_autohide", "dock_indicators", "dock_recents"],
+  search: ["plugin_search", "search_size", "search_selection", "search_filters", "search_menu_on_open", "search_shortcuts", "search_movable"],
   titlebars: ["traffic_lights_enabled", "title_bars_always", "traffic_lights_position", "traffic_lights_grey_inactive", "traffic_light_icons_on_hover", "title_align", "title_bar_content", "title_bar_tile_button", "traffic_light_size"],
   windows: ["windows_enabled", "corners_enabled", "window_rounding", "window_rounding_power", "border_enabled", "border_size", "border_light_opacity", "border_dark_opacity", "shadow_enabled", "shadow_range", "shadow_offset", "shadow_active_opacity", "shadow_inactive_opacity"],
   controlcenter: ["control_center_enabled", "control_center_halo", "cc_wifi", "cc_bluetooth", "cc_focus", "cc_display", "cc_sound", "cc_media", "cc_bar_network", "cc_bar_bluetooth", "cc_bar_audio", "cc_bar_monitor", "cc_bar_power"],
@@ -221,7 +221,7 @@ export const SECTIONS: Section[] = [
       { type: "wallpaper", label: "Current wallpaper", hint: "From the active Omarchy theme" },
       { type: "toggle", key: "wallpaper_keep", label: "Keep this wallpaper when the theme changes", hint: "Off: your light and dark themes show the matching wallpaper. Other themes show their own." },
     ] },
-    { title: "Sources", rows: [{ type: "button", label: "Add Photo", hint: "Add Folder", button: "Add Photo" }] },
+    { rows: [{ type: "wallpaper_gallery", label: "Wallpapers from the theme" }] },
   ] },
   { id: "menubar", name: "Menu Bar", block: 1, groups: [
     { rows: [{ type: "toggle", key: "plugin_bar", label: "Use the Aresta menu bar", hint: "Off brings back the Omarchy bar" }] },
@@ -464,12 +464,9 @@ export function autoHint(settings: Settings, now: Date): string {
   const custom = settings.appearance_auto_schedule === "custom";
   const light = String(settings.appearance_auto_light);
   const dark = String(settings.appearance_auto_dark);
-  if (!custom) {
-    const h = now.getHours();
-    if (h >= 7 && h < 19) return "Switches to Dark today at sunset";
-    return h < 7 ? "Switches to Light today at sunrise" : "Switches to Light tomorrow at sunrise";
-  }
+  if (!custom) return settings.appearance_mode === "dark" ? "Switches to Light at sunrise" : "Switches to Dark at sunset";
   if (!validTime(light) || !validTime(dark)) return "Fix the times below to schedule the switch";
+  if (light === dark) return "Light and Dark use the same time, so it never switches";
   const t = now.getHours() * 60 + now.getMinutes();
   const events = [
     { at: minutes(light), name: "Light", time: light },
@@ -477,6 +474,21 @@ export function autoHint(settings: Settings, now: Date): string {
   ].sort((a, b) => a.at - b.at);
   const next = events.find((e) => e.at > t);
   return next ? `Switches to ${next.name} today at ${next.time}` : `Switches to ${events[0].name} tomorrow at ${events[0].time}`;
+}
+
+export const FIXTURE_NOW = "2026-12-22T14:00:00";
+
+export function quakeCenterBounds(width: number): { min: number; max: number } {
+  const w = Math.max(34, Math.min(96, width));
+  const limit = 2 + w / 2;
+  return { min: Math.ceil(limit), max: Math.floor(100 - limit) };
+}
+
+export function clampQuakeCenter(settings: Settings): Settings {
+  const b = quakeCenterBounds(Number(settings.quake_width));
+  const c = Number(settings.quake_center);
+  const next = Math.max(b.min, Math.min(b.max, c));
+  return next === c ? settings : { ...settings, quake_center: next };
 }
 
 export function rowText(row: Row): string {
@@ -507,13 +519,13 @@ export function searchHits(query: string, shown: (row: Row) => boolean): SearchH
   return hits;
 }
 
-export function sectionMatches(section: Section, query: string): boolean {
+export function sectionMatches(section: Section, query: string, shown: (row: Row) => boolean = () => true): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const words = [section.name, ...(section.terms ?? [])];
   for (const g of section.groups) {
     if (g.title) words.push(g.title);
-    for (const r of g.rows) words.push(rowText(r));
+    for (const r of g.rows) if (shown(r)) words.push(rowText(r));
   }
   return words.some((w) => w.toLowerCase().includes(q));
 }

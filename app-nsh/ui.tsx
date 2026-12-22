@@ -1,0 +1,281 @@
+import { Image, signal, Text, View, type JSX } from "nsh";
+import { Button as BaseButton, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
+import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
+import chevrons from "./assets/chevrons.svg";
+import { luminance, type OmarchyTheme, type Option } from "./data";
+
+export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; class?: string }) {
+  return (
+    <View class={`gap-2 ${props.class ?? ""}`}>
+      {props.title ? <Text class="px-1 text-[13px] font-bold text-foreground">{props.title}</Text> : null}
+      {() => {
+        const rows = props.rows.filter(Boolean);
+        return rows.length ? (
+          <View class="rounded-[12px] bg-card">
+            {rows.map((row, i) => (
+              <View>
+                {i > 0 ? <View class="mx-3 h-px bg-border" /> : null}
+                {row}
+              </View>
+            ))}
+          </View>
+        ) : null;
+      }}
+      {props.note ? <Text class="px-1 text-[13px] text-muted-foreground">{props.note}</Text> : null}
+    </View>
+  );
+}
+
+export function Row(props: { title: string; hint?: string; control?: JSX.Element; disabled?: boolean; accessibilityLabel?: string }) {
+  return (
+    <View
+      class={`min-h-[42px] py-[7px] px-3 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5 ${props.disabled ? "opacity-40" : ""}`}
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={{ disabled: Boolean(props.disabled) }}
+    >
+      <View class="flex-1 min-w-[150px] gap-0.5">
+        <Text class="text-[13px] text-foreground">{props.title}</Text>
+        {props.hint ? <Text class="text-[11px] text-muted-foreground">{props.hint}</Text> : null}
+      </View>
+      {props.control ? <View class="shrink-0 max-w-full ml-auto items-end">{props.control}</View> : null}
+    </View>
+  );
+}
+
+export function Toggle(props: { checked: boolean; disabled?: boolean; accessibilityLabel: string; onChange: (v: boolean) => void }) {
+  return (
+    <BaseSwitch
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel}
+      onChange={(e) => props.onChange(e.checked)}
+      class="rounded-full focus-visible:ring-2 focus-visible:ring-ring"
+      trackClass="w-10 h-6 rounded-full p-0.5 justify-center bg-secondary checked:bg-primary transition-colors duration-150"
+      thumbClass="w-6 h-5 rounded-full bg-white border border-black/15 checked:translate-x-3 transition-transform duration-150"
+    />
+  );
+}
+
+export function Segmented(props: { value: string; options: readonly Option[]; disabled?: boolean; accessibilityLabel: string; onChange: (v: string) => void }) {
+  return (
+    <BaseRadioGroup axis="horizontal" accessibilityLabel={props.accessibilityLabel} class="min-h-7 rounded-[8px] p-[2px] bg-muted flex-row flex-wrap items-center self-end">
+      {props.options.map((opt) => {
+        const checked = () => props.value === opt.value;
+        return (
+          <BaseRadio
+            checked={checked()}
+            disabled={props.disabled}
+            accessibilityLabel={opt.label}
+            onChange={(e) => {
+              if (e.checked) props.onChange(opt.value);
+            }}
+            class={`h-6 px-3 rounded-[6px] items-center justify-center focus-visible:ring-2 focus-visible:ring-ring ${checked() ? "bg-elevated-surface border border-border" : "bg-transparent border border-transparent"}`}
+          >
+            <Text class={`text-[13px] whitespace-nowrap ${checked() ? "text-foreground font-semibold" : "text-muted-foreground"}`}>{opt.label}</Text>
+          </BaseRadio>
+        );
+      })}
+    </BaseRadioGroup>
+  );
+}
+
+export function rangeText(value: number, unit?: string): string {
+  const v = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  if (!unit) return v;
+  return unit === "%" ? `${v}%` : `${v} ${unit}`;
+}
+
+export function InlineSlider(props: { value: number; min?: number; max?: number; step?: number; unit?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
+  return (
+    <View class="flex-row items-center gap-2.5">
+      <View class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}>
+        <Slider accessibilityLabel={props.accessibilityLabel} value={props.value} min={props.min} max={props.max} step={props.step} unit={props.unit} showValue={false} disabled={props.disabled} onChange={props.onChange} />
+      </View>
+      <Text class="w-[44px] text-right text-[13px] text-muted-foreground tabular-nums">{rangeText(props.value, props.unit)}</Text>
+    </View>
+  );
+}
+
+export function ActionButton(props: { label: string; accessibilityLabel?: string; disabled?: boolean; primary?: boolean; onPress: () => void }) {
+  return (
+    <BaseButton
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      disabled={props.disabled}
+      onPress={() => props.onPress()}
+      class={`h-[26px] px-3 rounded-[7px] items-center justify-center border disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.primary ? "bg-primary border-primary" : "bg-muted border-border hover:bg-secondary"}`}
+    >
+      <Text class={`text-[13px] whitespace-nowrap ${props.primary ? "text-primary-foreground font-semibold" : "text-foreground"}`}>{props.label}</Text>
+    </BaseButton>
+  );
+}
+
+export function CompactSelect(props: { value: string; options: readonly Option[]; disabled?: boolean; accessibilityLabel: string; onChange: (v: string) => void }) {
+  const open = signal(false);
+  const label = () => props.options.find((o) => o.value === props.value)?.label ?? props.value;
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(v) => open.set(v)}
+      placement="bottom"
+      align="end"
+      trigger={
+        <BaseButton
+          accessibilityLabel={props.accessibilityLabel}
+          hasPopup
+          expanded={open()}
+          disabled={props.disabled}
+          class="h-6 px-2 rounded-[7px] flex-row items-center gap-1 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Text class="text-[13px] text-muted-foreground whitespace-nowrap">{label()}</Text>
+          <Icon name="chevrons-up-down" size={12} tone="muted" />
+        </BaseButton>
+      }
+    >
+      <View class="min-w-[160px] gap-0.5">
+        {props.options.map((o) => (
+          <BaseButton
+            accessibilityLabel={o.label}
+            role="menuitemradio"
+            accessibilityState={{ checked: o.value === props.value }}
+            onPress={() => {
+              props.onChange(o.value);
+              open.set(false);
+            }}
+            class={`h-7 px-2 rounded-[6px] flex-row items-center gap-2 ${o.value === props.value ? "bg-primary" : "hover:bg-secondary"}`}
+          >
+            <Text class={`text-[13px] ${o.value === props.value ? "text-primary-foreground" : "text-foreground"}`}>{o.label}</Text>
+          </BaseButton>
+        ))}
+      </View>
+    </Popover>
+  );
+}
+
+function mixAlpha(hex: string, alpha: number): string {
+  const n = hex.replace("#", "");
+  const a = Math.round(alpha * 255).toString(16).padStart(2, "0");
+  return `#${n.slice(0, 6)}${a}`;
+}
+
+export function ThemeWindow(props: { t: OmarchyTheme; w: number; h: number }) {
+  const s = props.w / 36;
+  const accentText = luminance(props.t.accent) > 0.5 ? "#111113" : "#ffffff";
+  return (
+    <View
+      class="overflow-hidden flex-row"
+      style={{ width: props.w, height: props.h, borderRadius: Math.max(3, 4 * s), backgroundColor: props.t.background, borderWidth: 1, borderColor: mixAlpha(props.t.foreground, 0.18) }}
+      accessibilityElementsHidden
+    >
+      <View style={{ width: "30%", height: "100%", backgroundColor: mixAlpha(props.t.foreground, 0.07), padding: 2 * s, gap: 2 * s }}>
+        <View class="flex-row" style={{ gap: s }}>
+          {["#ff5f57", "#febc2e", "#28c840"].map((c) => <View style={{ width: 2.2 * s, height: 2.2 * s, borderRadius: 2 * s, backgroundColor: c }} />)}
+        </View>
+        <View style={{ height: 2.6 * s, borderRadius: 1.3 * s, backgroundColor: props.t.accent }} />
+        <View style={{ height: 1.6 * s, width: "70%", borderRadius: s, backgroundColor: mixAlpha(props.t.foreground, 0.3) }} />
+      </View>
+      <View class="flex-1" style={{ padding: 2.5 * s, gap: 2 * s }}>
+        <View style={{ height: 1.8 * s, width: "60%", borderRadius: s, backgroundColor: mixAlpha(props.t.foreground, 0.7) }} />
+        <View class="flex-1" style={{ borderRadius: 1.5 * s, backgroundColor: mixAlpha(props.t.foreground, 0.08) }} />
+        <View class="self-end" style={{ height: 3 * s, width: 7 * s, borderRadius: 1.5 * s, backgroundColor: props.t.accent }}>
+          <View style={{ height: 0.8 * s, width: 3 * s, margin: 1.1 * s, marginLeft: 2 * s, backgroundColor: accentText, opacity: 0.8 }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; current: OmarchyTheme; label: string; footer: string; onChange: (id: string) => void }) {
+  const open = signal(false);
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(v) => open.set(v)}
+      placement="bottom"
+      align="end"
+      popupClass="w-[320px] max-w-[92vw]"
+      trigger={
+        <BaseButton
+          accessibilityLabel={props.label}
+          hasPopup
+          expanded={open()}
+          class="h-8 rounded-[8px] px-1.5 bg-muted border border-border flex-row items-center gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ThemeWindow t={props.current} w={36} h={24} />
+          <Text class="text-[13px] text-foreground whitespace-nowrap">{props.current.name}</Text>
+          <View class="w-4 h-5 rounded-[5px] bg-primary items-center justify-center">
+            <Image src={chevrons} class="w-3 h-3" />
+          </View>
+        </BaseButton>
+      }
+    >
+      <View class="gap-2 p-1" accessibilityLabel={`${props.label} grid`}>
+        <View class="flex-row flex-wrap gap-2">
+          {props.themes.map((t) => (
+            <BaseButton
+              accessibilityLabel={`Theme ${t.name}`}
+              role="menuitemradio"
+              accessibilityState={{ checked: t.id === props.value }}
+              onPress={() => {
+                props.onChange(t.id);
+                open.set(false);
+              }}
+              class="w-[94px] items-center gap-1"
+            >
+              <View class={`rounded-[7px] p-[2px] border-2 ${t.id === props.value ? "border-primary" : "border-transparent"}`}>
+                <ThemeWindow t={t} w={86} h={54} />
+              </View>
+              <Text class="text-[11px] text-foreground truncate max-w-[94px]">{t.name}</Text>
+            </BaseButton>
+          ))}
+        </View>
+        <View class="h-px bg-border" />
+        <Text class="text-[11px] text-muted-foreground">{props.footer}</Text>
+      </View>
+    </Popover>
+  );
+}
+
+const MODS: Record<string, string> = { Meta: "SUPER", Super: "SUPER", OS: "SUPER", Control: "CTRL", Shift: "SHIFT", Alt: "ALT" };
+
+export function chordFromKey(e: { key: string; modifiers: { shift?: boolean; ctrl?: boolean; control?: boolean; alt?: boolean; meta?: boolean; super?: boolean } }): string | null {
+  if (MODS[e.key]) return null;
+  const parts: string[] = [];
+  const m = e.modifiers ?? {};
+  if (m.meta || m.super) parts.push("SUPER");
+  if (m.ctrl || m.control) parts.push("CTRL");
+  if (m.alt) parts.push("ALT");
+  if (m.shift) parts.push("SHIFT");
+  const key = e.key === " " ? "SPACE" : e.key === "`" ? "code:49" : e.key.length === 1 ? e.key.toUpperCase() : e.key.toUpperCase();
+  parts.push(key);
+  return parts.join(" + ");
+}
+
+export function Recorder(props: { label: string; value: string; onCommit: (v: string) => void; onCancel: () => void }) {
+  const draft = signal(props.value);
+  return (
+    <View
+      class="h-7 rounded-full bg-muted border border-border pl-2.5 pr-1 flex-row items-center gap-1.5"
+      captureKeys={["mod+a", "mod+q", "mod+w"]}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") return props.onCancel();
+        if (e.key === "Backspace" && !draft()) return props.onCommit("");
+        const chord = chordFromKey(e as never);
+        if (chord && (chord.includes(" + ") || e.key.length > 1) && e.key !== "Enter" && e.key !== "Backspace") draft.set(chord);
+      }}
+    >
+      <View class="w-2 h-2 rounded-full bg-danger" />
+      <BaseInput
+        accessibilityLabel={`${props.label} shortcut`}
+        value={draft()}
+        placeholder="Type the new shortcut"
+        autoFocus
+        onChange={(e) => draft.set(e.value)}
+        onSubmit={() => props.onCommit(draft())}
+        class="w-[150px] h-6 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground"
+      />
+      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-5 px-2 rounded-full bg-secondary items-center justify-center">
+        <Text class="text-[11px] text-foreground">Cancel</Text>
+      </BaseButton>
+    </View>
+  );
+}
