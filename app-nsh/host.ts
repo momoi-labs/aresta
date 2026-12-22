@@ -1,5 +1,5 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, parseDesktopEntry, parseSettings, shortPath, sortApps, themeFromColors, themeName, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, parseSettings, savedApp, shortPath, sortApps, themeFromColors, themeName, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
 
 export interface HostSnapshot {
   source: "host" | "fixtures";
@@ -32,9 +32,30 @@ export const SEARCH_PLUGIN = "dev.momoi-labs.aresta.menu";
 export const DOCK_PLUGIN = "dev.momoi-labs.aresta.dock";
 export const POLKIT_PLUGIN = "dev.momoi-labs.aresta.polkit";
 
-async function readText(fs: typeof import("fs/promises"), path: string): Promise<string | null> {
+type Files = Pick<typeof import("fs/promises"), "readdir" | "readFile" | "readlink" | "stat">;
+
+const errorCode = (error: unknown) => (error as { code?: string } | null)?.code;
+
+async function followed<T>(fs: Files, path: string, read: (path: string) => Promise<T>, hops = 8): Promise<T> {
   try {
-    return await fs.readFile(path, "utf8");
+    return await read(path);
+  } catch (error) {
+    const link = errorCode(error) === "EACCES" && hops > 0 ? await fs.readlink(path).catch(() => null) : null;
+    if (!link) throw error;
+    const parts: string[] = [];
+    for (const part of (link.startsWith("/") ? link : `${path.slice(0, path.lastIndexOf("/"))}/${link}`).split("/")) {
+      if (part === "..") parts.pop();
+      else if (part && part !== ".") parts.push(part);
+    }
+    return followed(fs, `/${parts.join("/")}`, read, hops - 1).catch((next) => {
+      throw errorCode(next) === "ERR_ACCESS_DENIED" ? error : next;
+    });
+  }
+}
+
+async function readText(fs: Files, path: string): Promise<string | null> {
+  try {
+    return await followed(fs, path, (at) => fs.readFile(at, "utf8"));
   } catch {
     return null;
   }
@@ -74,7 +95,7 @@ export function pluginState(shellJson: string | null): Settings | null {
   };
 }
 
-async function desktopFiles(fs: typeof import("fs/promises"), dir: string, prefix = "", depth = 0): Promise<{ id: string; path: string }[]> {
+async function desktopFiles(fs: Files, dir: string, prefix = "", depth = 0): Promise<{ id: string; path: string }[]> {
   if (depth > 2) return [];
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
   const nested = await Promise.all(
@@ -87,20 +108,139 @@ async function desktopFiles(fs: typeof import("fs/promises"), dir: string, prefi
   return nested.flat();
 }
 
-export async function readDesktopApps(fs: typeof import("fs/promises"), home: string): Promise<DesktopApp[]> {
+export interface AppHost {
+  fs: Files;
+  home: string;
+  dirs: string[];
+  path: string | undefined;
+  desktops: string[];
+}
+
+export function applicationDirs(home: string, dataHome: string | undefined, dataDirs: string | undefined): string[] {
+  const roots = [
+    dataHome?.startsWith("/") ? dataHome : `${home}/.local/share`,
+    ...(dataDirs || "/usr/local/share:/usr/share").split(":").filter((dir) => dir.startsWith("/")),
+    `${home}/.local/share/flatpak/exports/share`,
+    "/var/lib/flatpak/exports/share",
+  ];
+  return [...new Set(roots.map((dir) => `${dir.replace(/\/+$/, "")}/applications`))];
+}
+
+type FileState = "executable" | "file" | "missing" | "linked" | "denied";
+
+async function fileState(fs: Files, path: string): Promise<FileState> {
+  if (!path.startsWith("/")) return "missing";
+  try {
+    const info = await followed(fs, path, (at) => fs.stat(at));
+    return !info.isFile() ? "missing" : info.mode & 0o111 ? "executable" : "file";
+  } catch (error) {
+    const code = errorCode(error);
+    return code === "ERR_ACCESS_DENIED" ? "denied" : code === "EACCES" ? "linked" : "missing";
+  }
+}
+
+export async function executableExists(program: string, path: string | undefined, fs: Files): Promise<boolean> {
+  if (!program) return true;
+  if (program.includes("/")) return !["file", "missing"].includes(await fileState(fs, program));
+  const dirs = (path ?? "").split(":").filter((dir) => dir.startsWith("/"));
+  const states = await Promise.all(dirs.map((dir) => fileState(fs, `${dir}/${program}`)));
+  return states.some((state) => state === "executable" || state === "linked") || (states.length > 0 && states.every((state) => state === "denied"));
+}
+
+export async function readDesktopApps({ fs, home, dirs, path: searchPath, desktops }: AppHost): Promise<DesktopApp[]> {
   const apps = new Map<string, DesktopApp | null>();
-  for (const dir of [`${home}/.local/share/applications`, "/usr/local/share/applications", "/usr/share/applications"]) {
+  for (const dir of dirs) {
     const files = (await desktopFiles(fs, dir)).filter(({ id }) => !apps.has(id));
-    const names = await Promise.all(files.map(async ({ path }) => parseDesktopEntry((await readText(fs, path)) ?? "")));
-    files.forEach(({ id, path }, i) => apps.set(id, names[i] ? { id, name: names[i], path, shortPath: shortPath(path, home) } : null));
+    const found = await Promise.all(
+      files.map(async ({ id, path }) => {
+        const entry = parseDesktopEntry((await readText(fs, path)) ?? "");
+        const listed = entry.type === "Application" && entry.name && entry.exec && !entry.hidden && !entry.noDisplay && visibleInDesktop(entry, desktops);
+        return listed && (await executableExists(entry.tryExec, searchPath, fs)) ? { id, name: entry.name, path, shortPath: shortPath(path, home) } : null;
+      }),
+    );
+    files.forEach(({ id }, i) => apps.set(id, found[i]));
   }
   return sortApps([...apps.values()].filter((app) => app !== null));
 }
 
+async function findDesktop(fs: Files, id: string, dirs: string[]): Promise<{ path: string; state: FileState }> {
+  let state: FileState = "missing";
+  for (const dir of dirs) {
+    for (const name of new Set([id, id.replaceAll("-", "/")])) {
+      const path = `${dir}/${name}`;
+      const found = await fileState(fs, path);
+      if (found === "denied") state = found;
+      else if (found !== "missing") return { path, state: found };
+    }
+  }
+  return { path: id, state };
+}
+
+export async function describeApp(spec: string, { fs, home, dirs, path: searchPath }: AppHost): Promise<AppSummary> {
+  const value = spec.trim();
+  if (!value) return savedApp("");
+  const summary = (label: string, detail: string, missing = true): AppSummary => ({ label, detail, isDefault: false, missing });
+  if (/["\n\r]/.test(value)) return summary(value, "Invalid path · double quotes and newlines are not supported");
+  const desktop = /\.desktop$/i.test(value);
+  const anchored = /^(\/|~\/)/.test(value);
+  if (!desktop && !anchored) return summary(value, "Choose an executable file path or a .desktop shortcut");
+  const expanded = value.startsWith("~/") ? `${home}/${value.slice(2)}` : value;
+  const { path, state } = desktop && !value.includes("/") ? await findDesktop(fs, value, dirs) : { path: expanded, state: await fileState(fs, expanded) };
+  const file = path.split("/").filter(Boolean).pop() ?? path;
+  const label = desktop ? file.replace(/(.)\.[^.]*$/, "$1") : file;
+  const shown = shortPath(path, home);
+  if (state === "denied" || state === "linked") return summary(label, `Outside the folders Aresta Settings can check · ${shown}`, false);
+  if (state === "missing") return summary(label, `Not found · ${shown}`);
+  if (!desktop) return state === "executable" ? summary(label, shown, false) : summary(label, `Not executable · ${shown}`);
+  const text = await readText(fs, path);
+  if (text === null) return summary(label, `Not found · ${shown}`);
+  const entry = parseDesktopEntry(text);
+  const name = entry.name || label;
+  if (entry.hidden) return summary(name, `Hidden desktop shortcut · ${shown}`);
+  if (entry.type !== "Application") return summary(name, `Not an Application shortcut · ${shown}`);
+  if (!entry.exec) return summary(name, `Desktop shortcut has no Exec command · ${shown}`);
+  if (!(await executableExists(entry.tryExec, searchPath, fs))) return summary(name, `App binary not found (${entry.tryExec}) · ${shown}`);
+  return summary(name, shown, false);
+}
+
+const FIXTURE_FILES: Record<string, { mode: number; text: string }> = {
+  "/usr/bin/foot": { mode: 0o755, text: "" },
+  "/home/seba/bin/my-term": { mode: 0o755, text: "" },
+  "/home/seba/notes.txt": { mode: 0o644, text: "" },
+  ...Object.fromEntries(FIXTURE_APPS.map((app) => [app.path, { mode: 0o644, text: `[Desktop Entry]\nType=Application\nName=${app.name}\nExec=${app.id}\n` }])),
+};
+
+const fixtureFile = async (path: string) => {
+  if (!FIXTURE_FILES[path]) throw Object.assign(new Error(path), { code: "ENOENT" });
+  return FIXTURE_FILES[path];
+};
+
+const FIXTURE_HOST: AppHost = {
+  fs: {
+    readdir: async () => [],
+    readlink: async (path: string) => path,
+    readFile: async (path: string) => (await fixtureFile(path)).text,
+    stat: async (path: string) => ({ mode: (await fixtureFile(path)).mode, isFile: () => true }),
+  } as never,
+  home: "/home/seba",
+  dirs: ["/usr/share/applications"],
+  path: "/usr/bin",
+  desktops: ["Hyprland"],
+};
+
+async function appHost(): Promise<AppHost> {
+  if (!isLinuxRuntime()) return FIXTURE_HOST;
+  const home = (await import("os")).homedir();
+  const { PATH, XDG_CURRENT_DESKTOP, XDG_DATA_DIRS, XDG_DATA_HOME } = process.env;
+  return { fs: await import("fs/promises"), home, dirs: applicationDirs(home, XDG_DATA_HOME, XDG_DATA_DIRS), path: PATH, desktops: currentDesktops(XDG_CURRENT_DESKTOP) };
+}
+
+export const loadAppSummary = async (value: string): Promise<AppSummary> => describeApp(value, await appHost());
+
 export async function loadDesktopApps(): Promise<DesktopApp[]> {
   if (!isLinuxRuntime()) return FIXTURE_APPS;
   try {
-    return await readDesktopApps(await import("fs/promises"), (await import("os")).homedir());
+    return await readDesktopApps(await appHost());
   } catch {
     return [];
   }

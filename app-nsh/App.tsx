@@ -1,5 +1,6 @@
 import { Canvas, computed, effect, Image, mount, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
 import {
   Alert,
   AppShell,
@@ -14,8 +15,8 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type DesktopApp, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
-import { bootState, FIXTURE_SNAPSHOT, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, quakeMinWidth, quakeWidth, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { bootState, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { palette, svg, type Draw } from "./drawing";
 import { PREVIEWS, ThemeStage, wallpaperImage } from "./previews";
 import { createPreviewMotion } from "./preview-motion";
@@ -59,7 +60,20 @@ export function App() {
   });
 
   const refreshApps = () => void loadDesktopApps().then((next) => apps.set(next));
-  refreshApps();
+  const described = signal<{ value: string; summary: AppSummary } | null>(null);
+  const quakeApp = computed(() => String(settings().quake_app ?? ""));
+  const saved = () => (described()?.value === quakeApp() ? described()!.summary : savedApp(quakeApp(), apps()));
+  const describeSaved = () => {
+    const value = quakeApp();
+    void loadAppSummary(value).then((summary) => (value === quakeApp() ? described.set({ value, summary }) : undefined)).catch(() => undefined);
+  };
+  effect(() => {
+    if (section() === "quake") untracked(refreshApps);
+  });
+  effect(() => {
+    quakeApp();
+    if (section() === "quake") untracked(describeSaved);
+  });
 
   const recheck = () =>
     loadHostSnapshot().then((next) => {
@@ -79,7 +93,9 @@ export function App() {
   const flag = (key: string) => get(key) === true;
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
-  const screen = () => ({ ...QUAKE_SCREEN, consoleArea: Math.max(1, QUAKE_SCREEN.height - num("bar_height")) });
+  const win = currentWindow();
+  const display = computed(() => screenSize(win.state()?.display?.bounds.size), { equals: (a, b) => a.width === b.width && a.height === b.height });
+  const screen = () => ({ ...display(), consoleArea: Math.max(1, display().height - num("bar_height")) });
   const set = (key: string, value: string | number | boolean) => {
     const next = { ...settings(), [key]: value };
     const sc = screen();
@@ -302,7 +318,10 @@ export function App() {
           </View>
         );
       case "app":
-        return <AppPicker label={row.label} value={str(key)} apps={apps()} onOpen={refreshApps} disabled={disabled} onChange={(v) => set(key, v)} />;
+        return <AppPicker label={row.label} value={str(key)} apps={apps()} saved={saved()} onOpen={() => {
+          refreshApps();
+          describeSaved();
+        }} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "shortcut":
         return shortcutControl(row, key, disabled);
       case "omarchy":
@@ -355,7 +374,7 @@ export function App() {
     if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
     if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
-    if (row.type === "app") return undefined;
+    if (row.type === "app") return saved().isDefault ? undefined : saved().detail;
     return row.hint;
   }
 
@@ -364,7 +383,7 @@ export function App() {
     const disabled = groupDisabled || !requiresMet(row.requires);
     const preview = PREVIEWS[row.type];
     if (preview) return preview(previewProps(disabled)) as JSX.Element;
-    const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
+    const item = <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled} control={control(row, disabled)} />;
     return found(row, item);
   }
 

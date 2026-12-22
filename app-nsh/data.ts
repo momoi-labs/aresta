@@ -597,6 +597,10 @@ export const FIXTURE_NOW = "2026-12-22T14:00:00";
 
 export const QUAKE_SCREEN = { width: 1920, height: 1080 };
 
+export function screenSize(size: { width: number; height: number } | null | undefined): { width: number; height: number } {
+  return size && size.width > 0 && size.height > 0 ? { width: size.width, height: size.height } : QUAKE_SCREEN;
+}
+
 const defaultConsoleArea = () => Math.max(1, QUAKE_SCREEN.height - Number(DEFAULTS.bar_height ?? 0));
 
 export function quakeMinWidth(screenWidth = QUAKE_SCREEN.width): number {
@@ -629,6 +633,24 @@ export interface DesktopApp {
   shortPath: string;
 }
 
+export interface AppSummary {
+  label: string;
+  detail: string;
+  isDefault: boolean;
+  missing: boolean;
+}
+
+export interface DesktopEntry {
+  type: string;
+  name: string;
+  exec: string;
+  tryExec: string;
+  onlyShowIn: string[];
+  notShowIn: string[];
+  hidden: boolean;
+  noDisplay: boolean;
+}
+
 export interface PickerItem {
   kind: "default" | "current" | "desktop" | "custom";
   name: string;
@@ -643,7 +665,7 @@ export function shortPath(path: string, home: string): string {
   return home && path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
 }
 
-export function parseDesktopEntry(text: string): string | null {
+export function parseDesktopEntry(text: string): DesktopEntry {
   const entry: Record<string, string> = {};
   let section = "";
   for (const raw of text.split("\n")) {
@@ -657,14 +679,34 @@ export function parseDesktopEntry(text: string): string | null {
     const at = line.indexOf("=");
     if (section !== "Desktop Entry" || at < 0) continue;
     const key = line.slice(0, at).trim();
-    entry[key] ||= line.slice(at + 1).trim();
+    const value = line.slice(at + 1).trim();
+    if (key === "Hidden" || key === "NoDisplay") entry[key] = value;
+    else entry[key] ||= value;
   }
-  const lists = (key: string) => (entry[key] ?? "").toLowerCase().split(";").map((name) => name.trim()).filter(Boolean);
-  if (entry.Type !== "Application" || !entry.Name || !entry.Exec || entry.Hidden === "true" || entry.NoDisplay === "true") return null;
-  if (lists("OnlyShowIn").length && !lists("OnlyShowIn").includes("hyprland")) return null;
-  if (lists("NotShowIn").includes("hyprland")) return null;
+  const list = (key: string) => (entry[key] ?? "").split(";").map((name) => name.trim()).filter(Boolean);
   const escapes: Record<string, string> = { s: " ", n: "\n", t: "\t", r: "\r", "\\": "\\" };
-  return entry.Name.replace(/\\([sntr\\])/g, (_, key: string) => escapes[key]);
+  const string = (key: string) => (entry[key] ?? "").replace(/\\([sntr\\])/g, (_, escape: string) => escapes[escape]);
+  return {
+    type: entry.Type ?? "",
+    name: string("Name"),
+    exec: string("Exec"),
+    tryExec: string("TryExec"),
+    onlyShowIn: list("OnlyShowIn"),
+    notShowIn: list("NotShowIn"),
+    hidden: entry.Hidden === "true",
+    noDisplay: entry.NoDisplay === "true",
+  };
+}
+
+export function currentDesktops(environment: string | undefined): string[] {
+  const names = (environment ?? "").split(":").map((name) => name.trim()).filter(Boolean);
+  return names.length ? names : ["Hyprland"];
+}
+
+export function visibleInDesktop(entry: DesktopEntry, desktops: string[]): boolean {
+  const current = desktops.map((name) => name.toLowerCase());
+  const names = (list: string[]) => list.some((name) => current.includes(name.toLowerCase()));
+  return (!entry.onlyShowIn.length || names(entry.onlyShowIn)) && !names(entry.notShowIn);
 }
 
 export function sortApps(apps: DesktopApp[]): DesktopApp[] {
@@ -679,13 +721,18 @@ export function appName(value: string, apps: DesktopApp[] = []): string {
   return apps.find((app) => isApp(app, value))?.name ?? (value.split("/").pop() || value).replace(/\.(desktop|appimage)$/i, "");
 }
 
-export function pickerItems(apps: DesktopApp[], value: string, query: string): PickerItem[] {
+export function savedApp(value: string, apps: DesktopApp[] = []): AppSummary {
+  if (!value.trim()) return { label: "Omarchy default", detail: "Opens Omarchy's default agent when the console starts empty.", isDefault: true, missing: false };
+  return { label: appName(value, apps), detail: apps.find((app) => isApp(app, value))?.shortPath ?? value, isDefault: false, missing: false };
+}
+
+export function pickerItems(apps: DesktopApp[], value: string, query: string, saved = savedApp(value, apps)): PickerItem[] {
   const raw = query.trim();
   const needle = raw.toLowerCase();
   const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(needle));
   const items: PickerItem[] = [];
   if (matches("omarchy default agent omarchy-agent")) items.push({ kind: "default", name: "Omarchy default", detail: "omarchy-agent", value: "", selected: value === "" });
-  if (value && !apps.some((app) => isApp(app, value)) && matches(appName(value), value)) items.push({ kind: "current", name: appName(value), detail: value, value, selected: true });
+  if (value && !apps.some((app) => isApp(app, value)) && matches(saved.label, saved.detail, value)) items.push({ kind: "current", name: saved.label, detail: saved.detail, value, selected: true });
   for (const app of apps) if (matches(app.name, app.id, app.shortPath, app.path)) items.push({ kind: "desktop", name: app.name, detail: app.shortPath, value: app.path, selected: isApp(app, value) });
   const listed = raw === value || apps.some((app) => isApp(app, raw));
   if (/^\/|^~\/|\.desktop$/i.test(raw) && !listed && !raw.includes('"')) items.push({ kind: "custom", name: `Use "${raw}"`, detail: "Executable path or desktop shortcut", value: raw, selected: false });

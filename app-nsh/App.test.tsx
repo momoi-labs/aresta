@@ -1,12 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, parseSettings, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, parseSettings, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop } from "./data";
 import { createPreviewMotion } from "./preview-motion";
 import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
-import { accountName, bootState, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, refreshHostSnapshot } from "./host";
+import { accountName, applicationDirs, bootState, describeApp, executableExists, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, refreshHostSnapshot } from "./host";
 import manifest from "./nsh.json";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -116,6 +116,35 @@ function findNode(root: any, predicate: (node: any) => boolean): any {
 
 function node(app: any, role: string, name: string): any {
   return findNode(app.accessibility(), (n) => n.role === role && n.name === name);
+}
+
+function fakeFiles(tree: Record<string, string | number | { link: string }>) {
+  const fail = (code: string) => Object.assign(new Error(code), { code });
+  const at = (path: string) => {
+    if (path.startsWith("/opt/")) throw fail("ERR_ACCESS_DENIED");
+    const file = tree[path];
+    if (typeof file === "object") throw fail("EACCES");
+    return file;
+  };
+  const inside = (dir: string) => Object.keys(tree).filter((path) => path.startsWith(`${dir}/`)).map((path) => path.slice(dir.length + 1));
+  return {
+    readdir: async (dir: string) => {
+      const names = new Set(inside(dir).map((path) => path.split("/")[0]));
+      if (!names.size) throw fail("ENOENT");
+      return [...names].map((name) => ({ name, isDirectory: () => inside(`${dir}/${name}`).length > 0 }));
+    },
+    readFile: async (path: string) => {
+      const file = at(path);
+      if (typeof file !== "string") throw fail("ENOENT");
+      return file;
+    },
+    readlink: async (path: string) => (tree[path] as { link: string }).link,
+    stat: async (path: string) => {
+      const file = at(path);
+      if (file === undefined && !inside(path).length) throw fail("ENOENT");
+      return { mode: typeof file === "number" ? file : 0o644, isFile: () => file !== undefined };
+    },
+  } as never;
 }
 
 const DESKTOP = { width: 1280, height: 860, platform: "macos" as const };
@@ -493,6 +522,16 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(quakeWidth(0, 800, 400)).toBe(50);
   });
 
+  test("the Quake geometry reads the display and falls back to 1920x1080", () => {
+    const width = (size: Parameters<typeof screenSize>[0]) => {
+      const screen = screenSize(size);
+      return Math.round(quakeWidth(0, screen.width, screen.height - 29));
+    };
+    expect(width({ width: 2560, height: 1080 })).toBe(41);
+    expect(width({ width: 1920, height: 1080 })).toBe(55);
+    for (const size of [null, undefined, { width: 0, height: 0 }, { width: 2560, height: 0 }, { width: -1, height: 1080 }]) expect(JSON.stringify(screenSize(size))).toBe('{"width":1920,"height":1080}');
+  });
+
   test("the Quake width slider follows the screen, not the window size", async () => {
     expect(quakeMinWidth()).toBe(34);
     expect(quakeMinWidth(1280)).toBe(34);
@@ -761,6 +800,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(formatClock(afternoon, "HH:mm:ss.z")).toBe("14:05:08.123");
     const fractions: [number, string, string][] = [[0, "000", "0"], [7, "007", "007"], [45, "045", "045"], [200, "200", "2"], [450, "450", "45"]];
     for (const [ms, padded, short] of fractions) {
+      expect(formatClock(new Date(2026, 11, 22, 14, 5, 8, ms), "zz")).toBe(short);
       expect(formatClock(new Date(2026, 11, 22, 14, 5, 8, ms), "zzz")).toBe(padded);
       expect(formatClock(new Date(2026, 11, 22, 14, 5, 8, ms), "z")).toBe(short);
     }
@@ -922,20 +962,148 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
 
   test("desktop entries follow the rules of app/src/apps.rs", async () => {
     const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n${extra}\n[Desktop Action new]\nName=New`;
-    expect(parseDesktopEntry(entry())).toBe("Foot");
-    for (const extra of ["NoDisplay=true", "Hidden=true", "OnlyShowIn=GNOME;", "NotShowIn=Hyprland;"]) expect(parseDesktopEntry(entry(extra))).toBe(null);
-    expect(parseDesktopEntry(entry("OnlyShowIn=GNOME;Hyprland;"))).toBe("Foot");
-    expect(parseDesktopEntry("[Desktop Entry]\nType=Link\nName=Docs")).toBe(null);
-    const tree: Record<string, string[]> = { "/home/alex/.local/share/applications": ["foot.desktop", "kde/"], "/home/alex/.local/share/applications/kde": ["okular.desktop"], "/usr/share/applications": ["foot.desktop", "zed.desktop", "readme.txt"] };
-    const fs = {
-      readdir: async (dir: string) => {
-        if (!tree[dir]) throw new Error("ENOENT");
-        return tree[dir].map((name) => ({ name: name.replace("/", ""), isDirectory: () => name.endsWith("/") }));
-      },
-      readFile: async (path: string) => entry().replace("Name=Foot", `Name=${path.split("/").pop()!.replace(".desktop", "")}`),
+    expect(parseDesktopEntry(entry()).name).toBe("Foot");
+    expect(parseDesktopEntry(entry("TryExec=my\\sfoot")).tryExec).toBe("my foot");
+    const visible = (extra: string, desktop?: string) => visibleInDesktop(parseDesktopEntry(entry(extra)), currentDesktops(desktop));
+    expect(currentDesktops(undefined).join()).toBe("Hyprland");
+    expect(currentDesktops(" : ").join()).toBe("Hyprland");
+    expect(currentDesktops("sway: GNOME :").join()).toBe("sway,GNOME");
+    expect(visible("OnlyShowIn=GNOME;")).toBe(false);
+    expect(visible("OnlyShowIn=GNOME;hyprland;")).toBe(true);
+    expect(visible("OnlyShowIn=GNOME;", "ubuntu:gnome")).toBe(true);
+    expect(visible("NotShowIn=Hyprland;")).toBe(false);
+    expect(visible("NotShowIn=Hyprland;", "GNOME")).toBe(true);
+    const fs = fakeFiles({
+      "/home/alex/.local/share/applications/foot.desktop": entry().replace("Name=Foot", "Name=Mine"),
+      "/home/alex/.local/share/applications/kde/okular.desktop": entry().replace("Name=Foot", "Name=Okular"),
+      "/usr/share/applications/foot.desktop": entry(),
+      "/usr/share/applications/zed.desktop": entry("TryExec=zed").replace("Name=Foot", "Name=Zed"),
+      "/usr/share/applications/readme.txt": entry(),
+      "/usr/share/applications/hidden.desktop": entry("Hidden=true"),
+      "/usr/share/applications/nodisplay.desktop": entry("NoDisplay=true"),
+      "/usr/share/applications/gnome.desktop": entry("OnlyShowIn=GNOME;").replace("Name=Foot", "Name=Gnome"),
+      "/usr/share/applications/link.desktop": "[Desktop Entry]\nType=Link\nName=Docs",
+      "/usr/share/applications/gone.desktop": entry("TryExec=gone"),
+      "/usr/share/applications/plain.desktop": entry("TryExec=/usr/bin/plain"),
+      "/usr/share/applications/outside.desktop": entry("TryExec=/opt/x/app").replace("Name=Foot", "Name=Outside"),
+      "/usr/bin/zed": 0o755,
+      "/usr/bin/plain": 0o644,
+    });
+    const host = { fs, home: "/home/alex", dirs: applicationDirs("/home/alex", undefined, undefined), path: "/opt/bin:/usr/bin", desktops: ["Hyprland"] };
+    expect((await readDesktopApps(host)).map((app) => `${app.id} ${app.name} ${app.shortPath}`).join(",")).toBe(
+      "foot.desktop Mine ~/.local/share/applications/foot.desktop,kde-okular.desktop Okular ~/.local/share/applications/kde/okular.desktop,outside.desktop Outside /usr/share/applications/outside.desktop,zed.desktop Zed /usr/share/applications/zed.desktop",
+    );
+    expect((await readDesktopApps({ ...host, desktops: ["GNOME"] })).some((app) => app.name === "Gnome")).toBe(true);
+  });
+
+  test("application folders keep the precedence of app/src/apps.rs", () => {
+    const flatpak = ["/home/alex/.local/share/flatpak/exports/share/applications", "/var/lib/flatpak/exports/share/applications"];
+    const dirs = (dataHome?: string, dataDirs?: string) => applicationDirs("/home/alex", dataHome, dataDirs).join();
+    const defaults = ["/home/alex/.local/share/applications", "/usr/local/share/applications", "/usr/share/applications", ...flatpak].join();
+    expect(dirs()).toBe(defaults);
+    expect(dirs("relative", "")).toBe(defaults);
+    expect(dirs("/data", "/opt/share:relative::/usr/share/")).toBe(["/data/applications", "/opt/share/applications", "/usr/share/applications", ...flatpak].join());
+    expect(dirs("/usr/share", "/usr/share:/var/lib/flatpak/exports/share:/usr/share")).toBe(["/usr/share/applications", flatpak[1], flatpak[0]].join());
+    for (const dir of flatpak) expect(manifest.capabilities.fs.read.includes(dir.replace("/home/alex", "${homeDir}"))).toBe(true);
+  });
+
+  test("Flatpak exports are read through their links", async () => {
+    const root = "/var/lib/flatpak";
+    const text = "[Desktop Entry]\nType=Application\nName=Zen\nExec=flatpak run zen";
+    const target = `${root}/app/zen/current/active/export/share/applications/zen.desktop`;
+    const fs = fakeFiles({ [target]: text, [`${root}/exports/share/applications/zen.desktop`]: { link: "../../../app/zen/current/active/export/share/applications/zen.desktop" }, [`${root}/exports/share/applications/away.desktop`]: { link: "/opt/away.desktop" } });
+    const host = { fs, home: "/home/alex", dirs: applicationDirs("/home/alex", undefined, undefined), path: "/usr/bin", desktops: ["Hyprland"] };
+    expect((await readDesktopApps(host)).map((app) => app.name).join()).toBe("Zen");
+    expect((await describeApp("zen.desktop", host)).detail).toBe(`${root}/exports/share/applications/zen.desktop`);
+    const away = await describeApp("away.desktop", host);
+    expect(away.missing).toBe(false);
+    expect(away.detail.startsWith("Outside the folders")).toBe(true);
+  });
+
+  test("TryExec needs an executable file, and unreadable folders do not hide an app", async () => {
+    const fs = fakeFiles({ "/usr/bin/foot": 0o755, "/usr/bin/plain": 0o644, "/usr/bin/away": { link: "/opt/away" }, "/usr/bin/broken": { link: "gone" } });
+    const found = (program: string, path: string | undefined = "/opt/bin:/usr/bin") => executableExists(program, path, fs);
+    for (const program of ["", "foot", "/usr/bin/foot", "/opt/bin/foot", "away"]) expect(await found(program)).toBe(true);
+    for (const program of ["gone", "plain", "broken", "/usr/bin/gone", "/usr/bin/plain", "bin/foot"]) expect(await found(program)).toBe(false);
+    expect(await found("gone", "/opt/bin")).toBe(true);
+    expect(await found("foot", "")).toBe(false);
+    expect(await executableExists("foot", undefined, fs)).toBe(false);
+  });
+
+  test("saved apps are described like describe_with in app/src/apps.rs", async () => {
+    const dir = "/usr/share/applications";
+    const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n${extra}`;
+    const fs = fakeFiles({
+      [`${dir}/foot.desktop`]: entry("TryExec=foot"),
+      [`${dir}/kde/okular.desktop`]: entry(),
+      [`${dir}/hidden.desktop`]: entry("Hidden=true"),
+      [`${dir}/link.desktop`]: "[Desktop Entry]\nType=Link\nName=Docs",
+      [`${dir}/noexec.desktop`]: "[Desktop Entry]\nType=Application\nName=Empty",
+      [`${dir}/unnamed.desktop`]: "[Desktop Entry]\nType=Application\nExec=foot",
+      [`${dir}/gone.desktop`]: entry("TryExec=gone"),
+      "/home/alex/.local/share/applications/mine.desktop": entry(),
+      "/home/alex/.local/bin/term": 0o755,
+      "/usr/bin/foot": 0o755,
+      "/usr/bin/notes": 0o644,
+    });
+    const host = { fs, home: "/home/alex", dirs: applicationDirs("/home/alex", undefined, undefined), path: "/usr/bin", desktops: ["Hyprland"] };
+    const cases: [string, string, string, boolean][] = [
+      [`${dir}/foot.desktop`, "Foot", `${dir}/foot.desktop`, false],
+      ["foot.desktop", "Foot", `${dir}/foot.desktop`, false],
+      ["kde-okular.desktop", "Foot", `${dir}/kde/okular.desktop`, false],
+      ["~/.local/share/applications/mine.desktop", "Foot", "~/.local/share/applications/mine.desktop", false],
+      [`${dir}/unnamed.desktop`, "unnamed", `${dir}/unnamed.desktop`, false],
+      ["hidden.desktop", "Foot", `Hidden desktop shortcut · ${dir}/hidden.desktop`, true],
+      ["link.desktop", "Docs", `Not an Application shortcut · ${dir}/link.desktop`, true],
+      ["noexec.desktop", "Empty", `Desktop shortcut has no Exec command · ${dir}/noexec.desktop`, true],
+      ["gone.desktop", "Foot", `App binary not found (gone) · ${dir}/gone.desktop`, true],
+      ["nowhere.desktop", "nowhere", "Not found · nowhere.desktop", true],
+      [`${dir}/nowhere.desktop`, "nowhere", `Not found · ${dir}/nowhere.desktop`, true],
+      [" ~/.local/bin/term ", "term", "~/.local/bin/term", false],
+      ["/usr/bin/foot", "foot", "/usr/bin/foot", false],
+      ["/usr/bin/notes", "notes", "Not executable · /usr/bin/notes", true],
+      ["/usr/bin/gone", "gone", "Not found · /usr/bin/gone", true],
+      ["/usr/bin", "bin", "Not found · /usr/bin", true],
+      ["/opt/term", "term", "Outside the folders Aresta Settings can check · /opt/term", false],
+      ['/usr/bin/"foot"', '/usr/bin/"foot"', "Invalid path · double quotes and newlines are not supported", true],
+      ["/usr/bin/a\nb", "/usr/bin/a\nb", "Invalid path · double quotes and newlines are not supported", true],
+      ["foot", "foot", "Choose an executable file path or a .desktop shortcut", true],
+    ];
+    for (const [spec, label, detail, missing] of cases) expect(JSON.stringify(await describeApp(spec, host))).toBe(JSON.stringify({ label, detail, isDefault: false, missing }));
+    for (const spec of ["", "  "]) {
+      const summary = await describeApp(spec, host);
+      expect(summary.label).toBe("Omarchy default");
+      expect(summary.isDefault && !summary.missing).toBe(true);
+    }
+    const item = pickerItems([], "/usr/bin/gone", "not found", await describeApp("/usr/bin/gone", host))[0];
+    expect(`${item.kind} ${item.name} ${item.detail}`).toBe("current gone Not found · /usr/bin/gone");
+    expect(savedApp("/usr/bin/foot").missing).toBe(false);
+  });
+
+  test("the Default app row warns about a saved app that cannot open", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    const search = "label:Search desktop apps or enter a path";
+    const pick = async (from: string, path: string, to: string) => {
+      await app.press(`role:button[Default app: ${from}]`);
+      await app.waitFor(search);
+      await app.type(search, path);
+      await app.press(`text:Use "${path}"`);
+      await app.waitFor(`role:button[Default app: ${to}]`);
     };
-    const apps = await readDesktopApps(fs as never, "/home/alex");
-    expect(apps.map((app) => `${app.id} ${app.shortPath}`).join(",")).toBe("foot.desktop ~/.local/share/applications/foot.desktop,kde-okular.desktop ~/.local/share/applications/kde/okular.desktop,zed.desktop /usr/share/applications/zed.desktop");
+    await pick("Omarchy default", "/usr/bin/gone", "gone");
+    await app.waitFor("text:Not found · /usr/bin/gone");
+    await app.press("role:button[Default app: gone]");
+    await app.waitFor(search);
+    await app.waitUntil(() => app.texts().filter((text) => text === "Not found · /usr/bin/gone").length === 2);
+    await app.type(search, "~/notes.txt");
+    await app.press('text:Use "~/notes.txt"');
+    await app.waitFor("text:Not executable · ~/notes.txt");
+    expect(app.shows("text:Not found · /usr/bin/gone")).toBe(false);
+    await pick("notes.txt", "~/bin/my-term", "my-term");
+    await app.waitFor("text:~/bin/my-term");
+    expect(app.shows("text:Not executable · ~/notes.txt")).toBe(false);
   });
 
   test("the app picker selects another app and a custom path from fresh settings", async () => {

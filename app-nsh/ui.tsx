@@ -2,7 +2,7 @@ import { computed, Image, signal, Text, untracked, View, type JSX } from "nsh";
 import { Button as BaseButton, Command, type CommandRef, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
 import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
 import chevrons from "./assets/chevrons.svg";
-import { appName, luminance, pickerItems, type DesktopApp, type OmarchyTheme, type Option } from "./data";
+import { luminance, pickerItems, type AppSummary, type DesktopApp, type OmarchyTheme, type Option } from "./data";
 
 export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
@@ -26,7 +26,7 @@ export function Card(props: { title?: string; note?: string; rows: JSX.Element[]
   );
 }
 
-export function Row(props: { title: string; hint?: string; control?: JSX.Element; disabled?: boolean; accessibilityLabel?: string }) {
+export function Row(props: { title: string; hint?: string; hintDanger?: boolean; control?: JSX.Element; disabled?: boolean; accessibilityLabel?: string }) {
   return (
     <View
       class={`min-h-[42px] py-[7px] px-3 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5 ${props.disabled ? "opacity-40" : ""}`}
@@ -35,7 +35,7 @@ export function Row(props: { title: string; hint?: string; control?: JSX.Element
     >
       <View class="flex-1 min-w-[150px]">
         <Text class="text-[13px] leading-[16px] text-foreground">{props.title}</Text>
-        {props.hint ? <Text class="text-[11px] leading-[15px] text-muted-foreground">{props.hint}</Text> : null}
+        {props.hint ? <Text class={`text-[11px] leading-[15px] ${props.hintDanger ? "text-danger" : "text-muted-foreground"}`}>{props.hint}</Text> : null}
       </View>
       {props.control ? <View class="shrink-0 max-w-full min-h-7 ml-auto items-end justify-center">{props.control}</View> : null}
     </View>
@@ -121,11 +121,11 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
   );
 }
 
-export function AppPicker(props: { value: string; apps: DesktopApp[]; disabled?: boolean; label: string; onOpen: () => void; onChange: (v: string) => void }) {
+export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: AppSummary; disabled?: boolean; label: string; onOpen: () => void; onChange: (v: string) => void }) {
   const open = signal(false);
   const query = signal("");
-  const items = computed(() => pickerItems(props.apps, props.value, query()));
-  const label = () => appName(props.value, props.apps);
+  const items = computed(() => pickerItems(props.apps, props.value, query(), props.saved));
+  const label = () => props.saved.label;
   let list: CommandRef | undefined;
   const show = (visible: boolean) => {
     if (visible) {

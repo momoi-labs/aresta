@@ -120,6 +120,7 @@ export function formatClock(now: Date, format: string) {
   const hour = /[aA]/.test(format.replace(quoted, "")) ? now.getHours() % 12 || 12 : now.getHours();
   const half = now.getHours() < 12 ? "AM" : "PM";
   const millis = String(now.getMilliseconds()).padStart(3, "0");
+  const fraction = millis.replace(/(\d)0+$/, "$1").replace(/^0+$/, "0");
   const parts: Record<string, string> = {
     dddd: now.toLocaleDateString("en-US", { weekday: "long" }),
     ddd: DAYS[now.getDay()],
@@ -140,7 +141,8 @@ export function formatClock(now: Date, format: string) {
     ss: two(now.getSeconds()),
     s: String(now.getSeconds()),
     zzz: millis,
-    z: millis.replace(/(\d)0+$/, "$1").replace(/^0+$/, "0"),
+    zz: fraction,
+    z: fraction,
     AP: half,
     Ap: half,
     aP: half,
@@ -148,7 +150,7 @@ export function formatClock(now: Date, format: string) {
     ap: half.toLowerCase(),
     a: half.toLowerCase(),
   };
-  return format.replace(/'((?:[^']|'')*)(?:'|$)|dddd|ddd|dd|d|MMMM|MMM|MM|M|yyyy|yy|HH|H|hh|h|mm|m|ss|s|zzz|z|[aA][pP]|[aA]/g, (token, text) => (token === "''" ? "'" : text?.replace(/''/g, "'") ?? parts[token]));
+  return format.replace(/'((?:[^']|'')*)(?:'|$)|dddd|ddd|dd|d|MMMM|MMM|MM|M|yyyy|yy|HH|H|hh|h|mm|m|ss|s|zzz|zz|z|[aA][pP]|[aA]/g, (token, text) => (token === "''" ? "'" : text?.replace(/''/g, "'") ?? parts[token]));
 }
 
 const WIFI = "M1 4.5 Q8 -1.5 15 4.5 M3.5 7 Q8 3.5 12.5 7 M6 9.5 Q8 8 10 9.5";
