@@ -1,10 +1,11 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_CHECKS, FIXTURE_THEMES, parseSettings, themeFromColors, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { FIXTURE_CHECKS, FIXTURE_THEMES, parseSettings, themeFromColors, themeName, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
 
 export interface HostSnapshot {
   source: "host" | "fixtures";
   themes: OmarchyTheme[];
   current: OmarchyTheme | null;
+  currentName: string | null;
   settings: Settings;
   checks: DoctorCheck[];
 }
@@ -13,6 +14,7 @@ export const FIXTURE_SNAPSHOT: HostSnapshot = {
   source: "fixtures",
   themes: FIXTURE_THEMES,
   current: null,
+  currentName: null,
   settings: {},
   checks: FIXTURE_CHECKS,
 };
@@ -33,7 +35,7 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     const home = os.homedir();
     const themes: OmarchyTheme[] = [];
     const seen = new Set<string>();
-    for (const dir of [`${home}/.config/omarchy/themes`, `${home}/.local/share/omarchy/themes`]) {
+    for (const dir of [`${home}/.config/omarchy/themes`, `${home}/.local/share/omarchy/themes`, "/usr/share/omarchy/themes"]) {
       let names: string[] = [];
       try {
         names = await fs.readdir(dir);
@@ -52,8 +54,11 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
         }
       }
     }
-    const currentText = await readText(fs, `${home}/.config/omarchy/current/theme/colors.toml`);
-    const current = currentText ? themeFromColors("current", currentText) : null;
+    const currentText =
+      (await readText(fs, `${home}/.local/state/omarchy/current/theme/colors.toml`)) ??
+      (await readText(fs, `${home}/.config/omarchy/current/theme/colors.toml`));
+    const currentName = (await readText(fs, `${home}/.local/state/omarchy/current/theme.name`))?.trim() || null;
+    const current = currentText ? themeFromColors(currentName ? themeSlug(currentName) : "current", currentText) : null;
     const settingsText = await readText(fs, `${home}/.config/aresta/settings.toml`);
     const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
     const checks: DoctorCheck[] = [
@@ -63,8 +68,25 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
       { id: "current", category: "Themes", label: "Current Omarchy theme", detail: currentText ? "colors.toml found" : "No current theme link", level: currentText ? "ok" : "warn" },
     ];
     if (!themes.length) return FIXTURE_SNAPSHOT;
-    return { source: "host", themes, current, settings: settingsText ? parseSettings(settingsText) : {}, checks };
+    return { source: "host", themes, current, currentName, settings: settingsText ? parseSettings(settingsText) : {}, checks };
   } catch {
     return FIXTURE_SNAPSHOT;
   }
+}
+
+export function themeSlug(name: string): string {
+  return name.trim().toLowerCase().replace(/ /g, "-");
+}
+
+export function bootState(snap: HostSnapshot, defaults: Settings): { themes: OmarchyTheme[]; settings: Settings } {
+  const settings: Settings = { ...defaults, ...snap.settings };
+  const live = snap.current;
+  if (!live) return { themes: snap.themes, settings };
+  const id = snap.currentName ? themeSlug(snap.currentName) : live.id;
+  const installed = snap.themes.find((t) => t.id === id);
+  const theme: OmarchyTheme = installed ?? { ...live, id, name: snap.currentName ? themeName(id) : "Current Theme" };
+  const themes = installed ? snap.themes : [...snap.themes, theme];
+  settings.appearance_mode = theme.light ? "light" : "dark";
+  settings[theme.light ? "light_theme" : "dark_theme"] = id;
+  return { themes, settings };
 }

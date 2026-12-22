@@ -1,6 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_THEMES, parseColors, parseSettings, SECTIONS, sectionMatches, themeFromColors } from "./data";
+import { DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, parseColors, parseSettings, SECTIONS, sectionMatches, themeFromColors } from "./data";
+import { bootState, FIXTURE_SNAPSHOT } from "./host";
 
 function findNode(root: any, predicate: (node: any) => boolean): any {
   if (!root) return null;
@@ -34,6 +35,41 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(settings.panels_translucent).toBe(false);
     expect(settings.panels_opacity).toBe(55);
     expect(settings.title_align).toBe("left");
+  });
+
+  test("reads Omarchy v4 mode and named ANSI keys", () => {
+    const v4 = (mode: string, bg: string) =>
+      `mode = "${mode}"\naccent = "#9a8058"\nbackground = "${bg}"\nforeground = "#2a2d31"\nred = "#c4473a"\nyellow = "#a67a10"\norange = "#c8661a"\ngreen = "#5f7a45"\ncyan = "#4f7f88"\nblue = "#4f6b82"\nmagenta = "#9a5a73"\ncolor1 = "#000001"\n`;
+    const light = themeFromColors("nosferatu-light", v4("light", "#17191b"));
+    expect(light?.light).toBe(true);
+    expect(light?.ansi.join(",")).toBe("#c4473a,#c8661a,#a67a10,#5f7a45,#4f7f88,#4f6b82,#9a5a73");
+    const dark = themeFromColors("nosferatu", v4("dark", "#f4f1ea"));
+    expect(dark?.light).toBe(false);
+    expect(dark?.ansi.length).toBe(7);
+    const legacy = themeFromColors("old", 'background = "#ffffff"\nforeground = "#000000"\naccent = "#007aff"\ncolor1 = "#ff0000"\ncolor2 = "#00ff00"\n');
+    expect(legacy?.ansi.join(",")).toBe("#ff0000,#00ff00");
+  });
+
+  test("formats Hyprland shortcut strings into clean chords", () => {
+    expect(formatShortcutKeys("SUPER + code:49").join("|")).toBe("Super|`");
+    expect(formatShortcutKeys("SUPER + Q").join("|")).toBe("Super|Q");
+    expect(formatShortcutKeys("SUPER + SHIFT + code:23").join("|")).toBe("Super|Shift|Tab");
+    expect(formatShortcutKeys("control+alt + T").join("|")).toBe("Ctrl|Alt|T");
+    expect(formatShortcutKeys(String(DEFAULTS.shortcut_cycle)).join("|")).toBe("Super|`");
+  });
+
+  test("boots into the live Omarchy theme from the host", () => {
+    const live = themeFromColors("nosferatu", 'mode = "dark"\nbackground = "#17191b"\nforeground = "#d2d0cb"\naccent = "#ee9440"\n')!;
+    const installed = bootState({ ...FIXTURE_SNAPSHOT, source: "host", current: live, currentName: "Nosferatu" }, DEFAULTS);
+    expect(installed.settings.appearance_mode).toBe("dark");
+    expect(installed.settings.dark_theme).toBe("nosferatu");
+    expect(installed.themes.length).toBe(FIXTURE_THEMES.length);
+    const custom = themeFromColors("my-theme", 'mode = "light"\nbackground = "#fafafa"\nforeground = "#111111"\naccent = "#ff00aa"\n')!;
+    const added = bootState({ ...FIXTURE_SNAPSHOT, source: "host", current: custom, currentName: "My Theme" }, DEFAULTS);
+    expect(added.settings.appearance_mode).toBe("light");
+    expect(added.settings.light_theme).toBe("my-theme");
+    expect(added.themes.find((t) => t.id === "my-theme")?.name).toBe("My Theme");
+    expect(bootState(FIXTURE_SNAPSHOT, DEFAULTS).settings.light_theme).toBe("aresta-light");
   });
 
   test("boots with the Aresta preset, all 14 sections and the Appearance screen", async () => {
@@ -99,10 +135,21 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitUntil(() => !app.enabled("role:switch[Blur behind panels]"));
     expect(app.enabled("role:adjustable[Panel background opacity]")).toBe(false);
 
+    await app.press("text:Windows");
+    await app.waitFor("text:Window Corners");
+    await app.press("role:switch[Rounded corners]");
+    await app.waitUntil(() => !app.enabled("role:adjustable[Window corner radius]"));
+    await app.press("text:Appearance");
+    await app.waitFor("text:Translucent panels");
+
     await app.press("role:button[Restore Defaults]");
     await app.waitUntil(() => app.enabled("role:switch[Blur behind panels]"));
     expect(node(app, "switch", "Translucent panels")?.checked).toBe("true");
     expect(node(app, "radio", "Light")?.checked).toBe("true");
+    await app.press("text:Windows");
+    await app.waitFor("text:Window Corners");
+    expect(node(app, "switch", "Rounded corners")?.checked).toBe("false");
+    expect(app.enabled("role:adjustable[Window corner radius]")).toBe(false);
   });
 
   test("Windows sliders and steppers follow their parent toggles", async () => {
@@ -127,6 +174,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Keyboard Shortcuts");
     expect(app.shows("label:Quit app: Super+Q")).toBe(true);
     expect(app.shows("label:Close window: Super+W")).toBe(true);
+    expect(app.shows("label:Cycle windows of the same app: Super+`")).toBe(true);
     expect(app.shows("text:Super")).toBe(true);
     await app.press("text:Doctor");
     await app.waitFor("text:2 issue(s) found");
@@ -140,5 +188,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     const app = await open("App.tsx", PHONE);
     await app.waitFor("text:Translucent panels");
     expect(app.shows("text:Panel background opacity")).toBe(true);
+    expect(app.shows("text:Theme Preview")).toBe(true);
+    expect(app.shows("role:button[Apply]")).toBe(true);
   });
 });

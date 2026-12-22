@@ -5,6 +5,6 @@
   "theme": "node_modules/@momoi-labs/kiso-nsh/tokens/theme.json",
   "capabilities": {
     "homeDir": true,
-    "fs": { "read": ["${homeDir}/.config/omarchy", "${homeDir}/.config/aresta", "${homeDir}/.local/share/omarchy/themes"] }
+    "fs": { "read": ["${homeDir}/.config/omarchy", "${homeDir}/.config/aresta", "${homeDir}/.local/share/omarchy/themes", "${homeDir}/.local/state/omarchy", "/usr/share/omarchy/themes"] }
   }
 }

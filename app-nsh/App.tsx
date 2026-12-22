@@ -7,6 +7,7 @@ import {
   Button,
   IconButton,
   Input,
+  isPhoneViewport,
   KbdGroup,
   KISO_APPEARANCE_PRESETS,
   loadBundledKisoFonts,
@@ -20,13 +21,15 @@ import {
   Switch,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { DEFAULTS, FIXTURE_THEMES, lightness, SECTIONS, sectionMatches, type Group, type OmarchyTheme, type Requires, type Row, type Settings } from "./data";
-import { FIXTURE_SNAPSHOT, loadHostSnapshot, type HostSnapshot } from "./host";
+import { DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, lightness, SECTIONS, sectionMatches, type Group, type OmarchyTheme, type Requires, type Row, type Settings } from "./data";
+import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, type HostSnapshot } from "./host";
 import { SectionIcon } from "./section-icons";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
 setKisoAppearance({ visualStyle: "aresta" });
+
+const APPEARANCE_KEYS = ["appearance_auto", "appearance_mode", "light_theme", "dark_theme", "panels_translucent", "panels_blur", "panels_opacity", "panels_align_right"];
 
 export function App() {
   const snapshot = signal<HostSnapshot>(FIXTURE_SNAPSHOT);
@@ -39,8 +42,9 @@ export function App() {
 
   void loadBundledKisoFonts().then((names) => fonts.set(names.join(", ")), () => fonts.set(""));
   void loadHostSnapshot().then((snap) => {
-    snapshot.set(snap);
-    settings.set({ ...DEFAULTS, ...snap.settings });
+    const boot = bootState(snap, DEFAULTS);
+    snapshot.set({ ...snap, themes: boot.themes });
+    settings.set(boot.settings);
   });
 
   const get = (key: string) => settings()[key];
@@ -52,7 +56,7 @@ export function App() {
   const themes = () => snapshot().themes;
   const themeById = (id: string): OmarchyTheme => themes().find((t) => t.id === id) ?? FIXTURE_THEMES.find((t) => t.id === id) ?? FIXTURE_THEMES[0];
   const mode = () => (flag("appearance_auto") ? "auto" : str("appearance_mode") === "dark" ? "dark" : "light");
-  const activeTheme = computed(() => themeById(mode() === "dark" ? str("dark_theme") : str("light_theme")));
+  const activeTheme = computed(() => themeById(str("appearance_mode") === "dark" ? str("dark_theme") : str("light_theme")));
 
   effect(() => {
     const t = activeTheme();
@@ -135,7 +139,11 @@ export function App() {
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "segment":
       case "schedule":
-        return <RadioGroup accessibilityLabel={row.label} variant="segmented" orientation="horizontal" value={str(key)} options={(row.options ?? []).map((o) => ({ ...o, disabled }))} onChange={(v) => set(key, v)} />;
+        return (
+          <View class={row.type === "schedule" ? (isPhoneViewport() ? "w-[240px] max-w-full" : "w-[260px] max-w-full") : "max-w-full"}>
+            <RadioGroup accessibilityLabel={row.label} variant="segmented" orientation="horizontal" value={str(key)} options={(row.options ?? []).map((o) => ({ ...o, disabled }))} onChange={(v) => set(key, v)} />
+          </View>
+        );
       case "select":
         return (
           <View class="w-[180px]">
@@ -150,7 +158,7 @@ export function App() {
           </View>
         );
       case "shortcut":
-        return <KbdGroup accessibilityLabel={`${row.label}: ${str(key)}`} keys={str(key).split("+")} />;
+        return <KbdGroup accessibilityLabel={`${row.label}: ${formatShortcutKeys(str(key)).join("+")}`} keys={formatShortcutKeys(str(key))} />;
       case "omarchy":
         return <KbdGroup accessibilityLabel={`${row.label}: ${(row.keys ?? []).join("+")}`} keys={row.keys ?? []} />;
       case "button":
@@ -218,14 +226,14 @@ export function App() {
           const ui = [t.accent, t.foreground, t.background];
           return (
             <View class="gap-3">
-              <View class="rounded-[10px] border border-border p-3 flex-row gap-3 bg-muted overflow-hidden" accessibilityLabel="Theme preview">
-                <View class="flex-1 min-w-0 rounded-[8px] border border-border bg-card p-3 gap-1">
+              <View class={`rounded-[10px] border border-border p-3 gap-3 bg-muted overflow-hidden ${isPhoneViewport() ? "flex-col" : "flex-row"}`} accessibilityLabel="Theme preview">
+                <View class={`${isPhoneViewport() ? "w-full" : "flex-1"} min-w-0 rounded-[8px] border border-border bg-card p-3 gap-1`}>
                   <Text class="font-mono text-xs text-muted-foreground">~/aresta main {">"} cargo test --quiet</Text>
                   <Text class="font-mono text-xs text-foreground">test theme::load_toml ... ok</Text>
                   <Text class="font-mono text-xs text-foreground">test bar::live_preview ... ok</Text>
                   <Text class="font-mono text-xs text-danger">test contrast::aa_min ... FAILED</Text>
                 </View>
-                <View class="w-[44%] min-w-0 rounded-[8px] border border-border bg-background p-3 gap-2">
+                <View class={`${isPhoneViewport() ? "w-full" : "w-[44%]"} min-w-0 rounded-[8px] border border-border bg-background p-3 gap-2`}>
                   <View class="flex-row items-center justify-between gap-2">
                     <Text class="text-sm font-bold text-foreground">Theme Preview</Text>
                     <Badge tone="neutral">{t.light ? "light" : "dark"}</Badge>
@@ -265,7 +273,7 @@ export function App() {
               description={snapshot().source === "host" ? "Checked your live Omarchy and Aresta files" : "Sample checks (no host files read)"}
             />
             <View class="flex-row gap-2 justify-end">
-              <Button size="sm" variant="secondary" label="Re-check" onPress={() => void loadHostSnapshot().then((s) => snapshot.set(s))} />
+              <Button size="sm" variant="secondary" label="Re-check" onPress={() => void loadHostSnapshot().then((s) => snapshot.set({ ...s, themes: bootState(s, DEFAULTS).themes }))} />
               <Button size="sm" variant="primary" label="First Aid" disabled={issues().length === 0} onPress={() => undefined} />
             </View>
           </View>
@@ -323,7 +331,7 @@ export function App() {
                 {current().groups.map((g, i) => renderGroup(g, i))}
                 {section() === "appearance" ? (
                   <View class="flex-row justify-end">
-                    <Button variant="secondary" size="sm" label="Restore Defaults" onPress={() => settings.set({ ...DEFAULTS, ...snapshot().settings, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark", panels_translucent: true, panels_blur: true, panels_opacity: 70, panels_align_right: true })} />
+                    <Button variant="secondary" size="sm" label="Restore Defaults" onPress={() => settings.set({ ...settings(), ...Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, DEFAULTS[k]])) })} />
                   </View>
                 ) : null}
               </View>

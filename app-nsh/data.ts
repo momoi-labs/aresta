@@ -160,7 +160,7 @@ export const DEFAULTS: Settings = {
   quit_enabled: true,
   shortcut_quit: "Super+Q",
   cycle_enabled: true,
-  shortcut_cycle: "Super+Space",
+  shortcut_cycle: "Super+`",
 };
 
 const positions: Option[] = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
@@ -352,19 +352,42 @@ export function parseColors(text: string): Record<string, string> {
   return out;
 }
 
+const ANSI_NAMES = ["red", "orange", "yellow", "green", "cyan", "blue", "magenta"];
+
+export function parseMode(text: string): boolean | undefined {
+  const m = text.match(/^\s*mode\s*=\s*"?(light|dark)"?/m);
+  return m ? m[1] === "light" : undefined;
+}
+
+export function themeName(id: string): string {
+  return id.split(/[-_ ]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+
 export function themeFromColors(id: string, text: string, light?: boolean): OmarchyTheme | null {
   const c = parseColors(text);
   if (!c.background || !c.foreground || !c.accent) return null;
-  const ansi = [1, 2, 3, 4, 5, 6, 7].map((i) => c[`color${i}`]).filter((v): v is string => !!v);
+  const named = ANSI_NAMES.map((n) => c[n]).filter((v): v is string => !!v);
+  const ansi = named.length ? named : [1, 2, 3, 4, 5, 6, 7].map((i) => c[`color${i}`]).filter((v): v is string => !!v);
   return {
     id,
-    name: id.split(/[-_ ]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" "),
+    name: themeName(id),
     background: c.background,
     foreground: c.foreground,
     accent: c.accent,
     ansi,
-    light: light ?? lightness(c.background) > 0.5,
+    light: parseMode(text) ?? light ?? lightness(c.background) > 0.5,
   };
+}
+
+const MODIFIERS: Record<string, string> = { SUPER: "Super", SHIFT: "Shift", ALT: "Alt", CTRL: "Ctrl", CONTROL: "Ctrl" };
+const KEYCODES: Record<string, string> = { "code:49": "`", "code:23": "Tab" };
+
+export function formatShortcutKeys(raw: string): string[] {
+  return raw
+    .split("+")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => MODIFIERS[t.toUpperCase()] ?? KEYCODES[t.toLowerCase()] ?? t);
 }
 
 export function parseSettings(text: string): Settings {
