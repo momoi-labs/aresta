@@ -462,7 +462,7 @@ export function App() {
             value={str(key)}
             disabled={disabled()}
             onChange={(e) => set(key, e.value)}
-            class={`h-[26px] px-2 rounded-[7px] bg-muted border focus:border-primary text-foreground ${row.type === "time" ? "w-16 text-center text-[13px] tabular-nums" : "w-[190px] max-w-full font-mono text-[12px]"} ${row.type === "time" && !validTime(str(key)) ? "border-danger" : "border-border"}`}
+            class={`h-[26px] px-2 rounded-[7px] bg-muted border focus:border-primary text-foreground ${row.type === "time" ? "w-16 text-center text-[13px] tabular-nums" : "w-[190px] max-w-full font-mono text-[12px]"} ${row.type === "time" && !validTime(str(key)) ? "border-danger" : "border-foreground/[0.064]"}`}
           />
         );
       case "app":
@@ -706,11 +706,11 @@ export function App() {
       );
     };
     const button = (label: string, size: string, onPress: () => void, name = label) => (
-      <BaseButton accessibilityLabel={name} onPress={onPress} class={`shrink-0 items-center justify-center border border-border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring ${size}`}>
-        <Text class="text-[12px] text-foreground whitespace-nowrap">{label}</Text>
+      <BaseButton accessibilityLabel={name} onPress={onPress} class={`shrink-0 items-center justify-center border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring ${size}`}>
+        <Text class="mb-px text-[12px] text-foreground whitespace-nowrap">{label}</Text>
       </BaseButton>
     );
-    const large = "h-7 px-2.5 rounded-[7px] bg-muted";
+    const large = "h-7 px-2.5 rounded-[7px] bg-muted border-foreground/[0.064]";
     const issue = (c: DoctorCheck) => (
       <View class="p-3 gap-2">
         <View class="flex-row items-center gap-3">
@@ -721,7 +721,7 @@ export function App() {
               <Text class="text-[12px] leading-[17px] text-muted-foreground">{c.detail}</Text>
             </View>
           </View>
-          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted", () => turnOff([c.toggle ?? ""])) : null}
+          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted border-foreground/[0.064]", () => turnOff([c.toggle ?? ""])) : null}
         </View>
         {c.affects?.length ? (
           <View class="pl-7 gap-1">
@@ -735,9 +735,9 @@ export function App() {
           </View>
         ) : null}
         {c.command && !c.toggle ? (
-          <View class="ml-7 min-h-[34px] pl-[9px] pr-1 py-1 rounded-[6px] bg-muted border border-border flex-row items-center gap-2.5">
-            <Text class="flex-1 min-w-0 font-mono text-[12px] text-foreground">{c.command}</Text>
-            {button("Copy", "h-6 px-2 rounded-[6px] bg-secondary", () => void copyCommand(c.command ?? ""), `Copy ${c.command}`)}
+          <View class="ml-7 min-h-[34px] pl-[9px] pr-1 py-1 rounded-[6px] bg-muted border border-foreground/[0.064] flex-row items-center gap-2.5">
+            <Text class="flex-1 min-w-0 mb-px font-mono text-[12px] text-foreground">{c.command}</Text>
+            {button("Copy", "h-6 px-2 rounded-[6px] bg-secondary border-foreground/[0.046]", () => void copyCommand(c.command ?? ""), `Copy ${c.command}`)}
           </View>
         ) : null}
       </View>
@@ -822,7 +822,7 @@ export function App() {
   }
 
   const searchBox = (
-    <View class="h-[30px] rounded-full bg-secondary border border-border focus-within:border-primary pl-[9px] pr-2.5 flex-row items-center gap-1.5">
+    <View class="h-[30px] rounded-full bg-secondary border border-foreground/[0.018] focus-within:border-primary pl-[9px] pr-2.5 flex-row items-center gap-1.5">
       <Image src={find} class="w-3.5 h-3.5 tint-muted-foreground" />
       <BaseInput accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(e) => query.set(e.value)} class="flex-1 h-[26px] bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground" />
     </View>
@@ -874,7 +874,7 @@ export function App() {
   };
 
   const sidebar = () => (
-    <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-border pt-[11px] overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
+    <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-foreground/[0.045] pt-[11px] overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
       <View class="px-[9px] pb-3">{searchBox}</View>
       {() => (query().trim() && !hits().length ? noResults() : (
         <Scroll class="flex-1">
@@ -888,7 +888,7 @@ export function App() {
 
   const header = (
     <View class="flex-row items-center min-w-0">
-      <View class="w-[72px] h-8 rounded-full bg-card border border-border flex-row items-center">
+      <View class="w-[72px] h-8 rounded-full bg-card border border-foreground/[0.052] flex-row items-center">
         <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full hover:bg-foreground/6">
           <Image src={navBack} class={`w-2 h-[13px] ${back().length ? "tint-foreground" : "tint-subtle-foreground"}`} />
         </BaseButton>
