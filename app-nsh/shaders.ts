@@ -1,3 +1,49 @@
+export type Point = [x: number, y: number];
+
+const SLANT = -0.18;
+const KATANA_ANGLE = -Math.PI / 6;
+const FAR = 4;
+
+export function wipePieces(w: number, h: number, progress: number): Point[][] {
+  const reach = (w / 2 + (Math.abs(SLANT) * h) / 2 + 4) * progress;
+  const center = (y: number) => w / 2 + SLANT * (y - h / 2);
+  const far = FAR * (w + h);
+  return [-1, 1].map((side) => [
+    [side * far, 0],
+    [center(0) + side * reach, 0],
+    [center(h) + side * reach, h],
+    [side * far, h],
+  ]);
+}
+
+function katanaCenter(aspect: number): Point {
+  const fract = (value: number) => value - Math.floor(value);
+  const q = [0.1031, 0.103, 0.0973].map((scale) => fract(7 * scale));
+  const mixed = q[0] * (q[1] + 33.33) + q[1] * (q[2] + 33.33) + q[2] * (q[0] + 33.33);
+  const [x, y, z] = q.map((value) => value + mixed);
+  return [(fract((x + y) * z) - 0.5) * 0.1 * aspect, (fract((x + z) * y) - 0.5) * 0.1];
+}
+
+export function katanaPieces(w: number, h: number, progress: number): { clip: Point[]; dx: number; dy: number }[] {
+  const aspect = w / h;
+  const d = [Math.cos(KATANA_ANGLE), Math.sin(KATANA_ANGLE)];
+  const n = [-d[1], d[0]];
+  const c = katanaCenter(aspect);
+  const extent = (axis: number[]) => 0.5 * (Math.abs(axis[0]) * aspect + Math.abs(axis[1])) + Math.abs(c[0] * axis[0] + c[1] * axis[1]);
+  const x = Math.min(1, Math.max(0, (progress - 0.26) / 0.74));
+  const eased = (x * x * (3 - 2 * x) + x * x) / 2;
+  const apart = extent(n) * 1.03 * eased;
+  const along = extent(d) * 0.9 * eased;
+  const origin = [w / 2 + c[0] * h, h / 2 + c[1] * h];
+  const far = FAR * (w + h);
+  const at = (alongLine: number, away: number): Point => [origin[0] + d[0] * alongLine + n[0] * away, origin[1] + d[1] * alongLine + n[1] * away];
+  return [-1, 1].map((side) => ({
+    clip: [at(-far, 0), at(far, 0), at(far, side * far), at(-far, side * far)],
+    dx: side * (n[0] * apart + d[0] * along) * h,
+    dy: side * (n[1] * apart + d[1] * along) * h,
+  }));
+}
+
 export const WIPE = `
 fn shade(uv: vec2f) -> vec4f {
   let color = sample_content(uv);

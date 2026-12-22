@@ -135,11 +135,11 @@ export function glyph(cx: Draw, name: Glyph, x: number, middle: number, o: { siz
   cx.restore();
 }
 
-export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; under?: () => JSX.Element; children?: JSX.Element }) {
+export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; children?: JSX.Element }) {
   const look = palette(p.t);
   const lettered = signal(0);
   return (
-    <View class="px-3 pb-3" style={{ paddingTop: p.top ?? 12 }} accessibilityLabel={p.label}>
+    <View class="px-3 pb-3" style={{ paddingTop: p.top ?? 12, opacity: p.disabled ? 0.4 : 1 }} accessibilityLabel={p.label}>
       <View class="relative overflow-hidden" style={{ height: p.height, borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)}>
         <Image src={p.image as string} class="absolute" style={{ left: 1, top: 1, right: 1, bottom: 1, borderRadius: 9, objectFit: "cover" }} />
         {() => (p.under && p.width() > 0 ? p.under() : null)}
@@ -189,12 +189,15 @@ export function softShadow(cx: Draw, path: string, reach: number, strength: numb
   cx.save();
   if (hollow) cx.clip(new Path2D(`M-4000 -4000 H8000 V8000 H-4000 Z ${hollow}`), "evenodd");
   cx.translate(-OFFSCREEN, 0);
-  cx.shadowColor = black(Math.min(1, strength));
   cx.shadowBlur = reach;
   cx.shadowOffsetX = OFFSCREEN;
   cx.shadowOffsetY = dy;
   cx.fillStyle = "#000000";
-  cx.fill(new Path2D(path));
+  for (const pass of [Math.min(1, strength), Math.min(1, strength - 1)]) {
+    if (pass <= 0) continue;
+    cx.shadowColor = black(pass);
+    cx.fill(new Path2D(path));
+  }
   cx.restore();
 }
 
@@ -204,33 +207,45 @@ const CONTROLS = [
   { icon: "□", color: "#28c840" },
 ];
 
-export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: number; y: number; w: number; h: number; focused: boolean; title: string }) {
-  const { s, t, w, h, focused } = o;
+const TITLE_BAR = 30;
+
+function windowFrame(s: Settings) {
   const flag = (key: string) => s[key] === true;
   const num = (key: string) => Number(s[key] ?? 0);
-  const aresta = flag("traffic_lights_enabled");
-  const content = String(s.title_bar_content);
-  const showTitle = aresta && content !== "icon";
-  const showIcon = !aresta || content !== "title";
-  const right = s.traffic_lights_position === "right";
-  const size = Math.floor(num("traffic_light_size"));
   const styled = flag("windows_enabled");
   const corners = styled && flag("corners_enabled");
   const power = corners ? Math.max(1, Math.min(10, num("window_rounding_power"))) : 2;
   const radius = corners ? (Math.min(20, Math.round((num("window_rounding") * 2) / power)) * power) / 2 : 0;
   const neutral = styled && flag("border_enabled");
   const border = neutral ? Math.floor(num("border_size")) : 2;
-  const outer = styled ? radius + border : 0;
-  const barRadius = Math.max(0, Math.floor(radius - 2));
-  const bodyRadius = Math.max(0, Math.floor(radius) - 1);
-  const bar = 30;
-  const inset = Math.round((bar - size) / 2);
+  const size = Math.floor(num("traffic_light_size"));
+  const inset = Math.round((TITLE_BAR - size) / 2);
   const edge = radius + border;
   const row = border + inset + size / 2;
   const side = row >= edge ? inset : inset + Math.round(edge - edge * (1 - ((edge - row) / edge) ** power) ** (1 / power));
   const gap = inset + border;
   const lights = flag("title_bar_tile_button") ? [...CONTROLS, { icon: "◫", color: "#8e8e93" }] : CONTROLS;
-  const lightsWidth = lights.length * size + (lights.length - 1) * gap;
+  return { styled, power, radius, neutral, border, size, inset, side, gap, lights, lightsWidth: lights.length * size + (lights.length - 1) * gap };
+}
+
+export function lightsRow(s: Settings, w: number) {
+  const { side, inset, size, lightsWidth } = windowFrame(s);
+  return { x: s.traffic_lights_position === "right" ? w - lightsWidth - side : side, y: inset, w: lightsWidth, h: size };
+}
+
+export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: number; y: number; w: number; h: number; focused: boolean; title: string; hovered?: boolean }) {
+  const { s, t, w, h, focused } = o;
+  const flag = (key: string) => s[key] === true;
+  const num = (key: string) => Number(s[key] ?? 0);
+  const { styled, power, radius, neutral, border, size, inset, side, gap, lights, lightsWidth } = windowFrame(s);
+  const aresta = flag("traffic_lights_enabled");
+  const content = String(s.title_bar_content);
+  const showTitle = aresta && content !== "icon";
+  const showIcon = !aresta || content !== "title";
+  const right = s.traffic_lights_position === "right";
+  const outer = styled ? radius + border : 0;
+  const barRadius = Math.max(0, Math.floor(radius - 2));
+  const bodyRadius = Math.max(0, Math.floor(radius) - 1);
   const barColor = t.lighter_background && t.lighter_background !== t.background ? t.lighter_background : t.selection || t.background;
   const edgeColor = neutral ? black(num(t.light ? "border_light_opacity" : "border_dark_opacity") / 100) : focused ? t.accent : "rgba(89,89,89,0.667)";
 
@@ -260,7 +275,7 @@ export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: numbe
   cx.fillStyle = barColor;
   cx.fill(new Path2D(superellipse(0, 0, w, h, [barRadius, barRadius, bodyRadius, bodyRadius], power)));
   cx.fillStyle = t.background;
-  cx.fill(new Path2D(superellipse(0, bar, w, h, [0, 0, bodyRadius, bodyRadius], power)));
+  cx.fill(new Path2D(superellipse(0, TITLE_BAR, w, h, [0, 0, bodyRadius, bodyRadius], power)));
   if (border > 0) {
     cx.fillStyle = edgeColor;
     cx.fill(
@@ -286,11 +301,11 @@ export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: numbe
   if (showTitle) textMiddle(cx, o.title, x, 15, { ...lettering, width: titleWidth + 0.5 });
 
   if (aresta) {
-    const start = right ? w - lightsWidth - side : side;
+    const start = lightsRow(s, w).x;
     (right ? [...lights].reverse() : lights).forEach((light, i) => {
       const at = start + i * (size + gap);
       rounded(cx, at, inset, size, size, Math.floor(size / 2), focused || !flag("traffic_lights_grey_inactive") ? light.color : "rgba(142,142,147,0.6)");
-      if (!flag("traffic_light_icons_on_hover")) textMiddle(cx, light.icon, at + size / 2, inset + size / 2, { size: Math.round(size * 0.62), face: "sans", color: black(0.6), align: "center" });
+      if (o.hovered || !flag("traffic_light_icons_on_hover")) textMiddle(cx, light.icon, at + size / 2, inset + size / 2, { size: Math.round(size * 0.62), face: "sans", color: black(0.6), align: "center" });
     });
   } else {
     ["−", "□", "◫", "×"].forEach((glyph, i) => {

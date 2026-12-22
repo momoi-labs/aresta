@@ -1,9 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
 import { createPreviewMotion } from "./preview-motion";
+import { drawAuthorization, drawTheme, formatClock } from "./previews";
+import { katanaPieces, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
-import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
+import { drawWindow, lightsRow, softShadow } from "./drawing";
+import { accountName, bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
   windows_enabled: true,
@@ -274,11 +277,12 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("label:Cycle windows of the same app: Super+`")).toBe(true);
     expect(app.shows("text:Super")).toBe(true);
     await app.press("text:Doctor");
-    await app.waitFor("text:2 issue(s) found");
+    await app.waitFor("text:2 issues found");
     expect(app.shows("text:Polkit agent running")).toBe(true);
-    expect(app.shows("text:err")).toBe(true);
+    expect(app.shows("text:err")).toBe(false);
+    expect(app.shows("text:warn")).toBe(false);
     expect(app.shows("text:Backup & Restore")).toBe(true);
-    expect(app.shows("role:button[First Aid]")).toBe(true);
+    expect(app.shows("role:button[First Aid]")).toBe(false);
   });
 
   test("defaults match app/src/settings.rs and every page restores only its keys", () => {
@@ -413,7 +417,6 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.enabled("role:button[Reset position]")).toBe(false);
     await app.press("text:Doctor");
     await app.waitFor("text:Backup & Restore");
-    expect(app.enabled("role:button[First Aid]")).toBe(false);
     expect(app.enabled("role:button[Export…]")).toBe(false);
     expect(app.enabled("role:button[Import…]")).toBe(false);
     expect(app.enabled("role:button[Check Again]")).toBe(true);
@@ -439,8 +442,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("text:Wallpaper");
     await app.waitFor("label:Wallpaper gallery");
     expect(app.shows("text:1 Aurora")).toBe(true);
-    expect(app.shows("role:button[Wallpaper 5 Chamfer]")).toBe(false);
-    await app.press("role:button[Show All (5)]");
+    expect(app.shows("role:button[Show All (5)]")).toBe(false);
     await app.press("role:button[Wallpaper 5 Chamfer]");
     await app.waitFor("text:5 Chamfer");
     expect(app.shows("role:button[Add Photo…]")).toBe(true);
@@ -475,16 +477,17 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
   test("quake_width 0 resolves to the automatic Quake.js width", () => {
     expect(Math.round(quakeWidth(0) * 100) / 100).toBe(54.74);
     expect(quakeWidth(20)).toBe(34);
-    expect(JSON.stringify(quakeCenterBounds(0))).toBe('{"min":30,"max":70}');
-    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }).quake_center).toBe(30);
+    expect(JSON.stringify(quakeCenterBounds(0))).toBe('{"min":29.4,"max":70.6}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }).quake_center).toBe(29.4);
   });
 
   test("quake auto width and center bounds use the real screen and console area", () => {
     expect(quakeWidth(0, 1280, Math.max(1, 1024 - 29))).toBe(75);
     expect(quakeWidth(0, 1280, Math.max(1, 1024 - 0))).toBe(75);
-    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024 - 29))).toBe('{"min":40,"max":60}');
-    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024))).toBe('{"min":40,"max":60}');
-    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }, 1280, 995).quake_center).toBe(40);
+    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024 - 29))).toBe('{"min":39.5,"max":60.5}');
+    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024))).toBe('{"min":39.5,"max":60.5}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }, 1280, 995).quake_center).toBe(39.5);
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 95, quake_center: 49.5 }).quake_center).toBe(49.5);
     expect(Math.round(quakeWidth(0, 2560, 1440 - 29) * 100) / 100).toBe(55.12);
     expect(quakeWidth(0, 800, 400)).toBe(50);
   });
@@ -681,6 +684,22 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(dropped > 50 && dropped < 68).toBe(true);
   });
 
+  test("the quake grip keeps tenths at 95% width", async () => {
+    const grip = "label:Move Quake horizontally";
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.waitFor("label:Quake preview");
+    await app.press("role:radio[Free]");
+    await app.waitFor(grip);
+    for (let x = 60; x < 80 && node(app, "adjustable", "Width")?.value !== "95%"; x++) await app.drag("role:adjustable[Width]", { x, y: 0 });
+    expect(node(app, "adjustable", "Width")?.value).toBe("95%");
+    await app.drag(grip, { x: -300, y: 0 });
+    expect(app.accessibility(grip)?.value).toBe("49.5%");
+    await app.drag(grip, { x: 300, y: 0 });
+    expect(app.accessibility(grip)?.value).toBe("50.5%");
+  });
+
   test("the preview motion closes, waits and opens the quake, and slides the dock", async () => {
     const until = async (done: () => boolean) => {
       for (let i = 0; i < 400 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -709,7 +728,159 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(motion.dockHidden()).toBe(1);
     await until(() => motion.dockHidden() === 0);
   });
+
+  test("clock formats follow the Qt.formatDateTime tokens", () => {
+    const now = new Date("2026-12-22T14:05:08");
+    const cases = {
+      "h:m:s": "14:5:8",
+      "h:mm AP": "2:05 PM",
+      "hh:mm ap": "02:05 pm",
+      "H:mm a": "14:05 pm",
+      "h A": "2 PM",
+      "HH:mm:ss": "14:05:08",
+      "ddd d MMM  HH:mm": "Tue 22 Dec  14:05",
+      "h 'at' m": "14 at 5",
+      "h 'o''clock'": "14 o'clock",
+      "h''m": "14'5",
+    };
+    for (const [format, expected] of Object.entries(cases)) expect(formatClock(now, format)).toBe(expected);
+    expect(formatClock(new Date("2026-12-22T00:05:08"), "h:mm AP")).toBe("12:05 AM");
+  });
+
+  test("window shadows keep getting darker past 50%", () => {
+    const cover = (strength: number, blurred: number) => {
+      const { cx, shadows } = recorder();
+      softShadow(cx, "M0 0 H10 V10 Z", 10, strength, 0);
+      return 1 - shadows.reduce((left, alpha) => left * (1 - alpha * blurred), 1);
+    };
+    expect(cover(0.4, 0.5).toFixed(3)).toBe("0.200");
+    expect(cover(1, 0.5).toFixed(3)).toBe("0.500");
+    expect(cover(1.5, 0.5).toFixed(3)).toBe("0.625");
+    expect(cover(2, 0.5).toFixed(3)).toBe("0.750");
+    const drawn = (opacity: number) => {
+      const { cx, shadows } = recorder();
+      drawWindow(cx, { ...WINDOW, s: { ...DEFAULTS, shadow_active_opacity: opacity } });
+      return shadows.join();
+    };
+    expect(drawn(50) === drawn(100)).toBe(false);
+  });
+
+  test("traffic light icons show while the pointer is over their row", async () => {
+    const icons = (hovered: boolean, settings = {}) => {
+      const { cx, texts } = recorder();
+      drawWindow(cx, { ...WINDOW, s: { ...DEFAULTS, ...settings }, hovered });
+      return texts.filter((text) => "×−□◫".includes(text)).join("");
+    };
+    expect(icons(false)).toBe("");
+    expect(icons(true)).toBe("×−□");
+    expect(icons(true, { title_bar_tile_button: true })).toBe("×−□◫");
+    expect(icons(false, { traffic_light_icons_on_hover: false })).toBe("×−□");
+    const left = lightsRow(DEFAULTS, 300);
+    const right = lightsRow({ ...DEFAULTS, traffic_lights_position: "right" }, 300);
+    expect(right.x).toBe(300 - left.w - left.x);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Title Bars");
+    await app.waitFor("label:Title bar preview");
+    const redraws = async (selector: string) => {
+      const before = app.workCounts().ops;
+      await app.hover(selector);
+      return app.workCounts().ops - before;
+    };
+    await app.hover("text:Doctor");
+    expect((await redraws("id:lights-front")) > 0).toBe(true);
+    expect((await redraws("id:lights-back")) > 0).toBe(true);
+  });
+
+  test("Appearance draws without any host theme", () => {
+    const { cx, colors } = recorder();
+    drawTheme(cx, previewProps({ themes: [], t: { ...FIXTURE_THEMES[0], ansi: [] } }), 680, 236, []);
+    expect(colors.includes(FIXTURE_THEMES[0].ansi[0])).toBe(true);
+  });
+
+  test("Authorization shows the current account", () => {
+    expect(accountName(" alex ", "/home/seba")).toBe("alex");
+    expect(accountName(undefined, "/home/alex")).toBe("alex");
+    expect(accountName("", "/")).toBe("user");
+    expect(FIXTURE_SNAPSHOT.user).toBe("seba");
+    const { cx, texts } = recorder();
+    drawAuthorization(cx, previewProps({ user: "alex" }), 680);
+    expect(texts.includes("alex")).toBe(true);
+    expect(texts.includes("A")).toBe(true);
+    expect(texts.includes("seba")).toBe(false);
+  });
+
+  test("blocked previews dim to 0.4 when the menu bar is off", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Menu Bar");
+    await app.waitFor("label:Menu bar preview");
+    const opacity = (selector: string) => app.viewStyle(selector)?.opacity.toFixed(2);
+    expect(opacity("label:Menu bar preview")).toBe("1.00");
+    await app.press("role:switch[Use the Aresta menu bar]");
+    await app.waitUntil(() => opacity("label:Menu bar preview") === "0.40");
+    await app.press("text:Control Center");
+    await app.waitFor("label:Control Center preview");
+    expect(opacity("label:Control Center preview")).toBe("0.40");
+  });
+
+  test("the canvas fallbacks keep the slanted wipe and the two katana halves", () => {
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const [left, right] = wipePieces(400, 200, 0.5);
+    expect(round(left[1][0] - left[2][0])).toBe(36);
+    expect(round(right[1][0] - right[2][0])).toBe(36);
+    expect(round(right[1][0] - left[1][0])).toBe(222);
+    const [upper, lower] = katanaPieces(400, 200, 0.6);
+    const angle = (piece: { clip: [number, number][] }) => (Math.atan2(piece.clip[1][1] - piece.clip[0][1], piece.clip[1][0] - piece.clip[0][0]) * 180) / Math.PI;
+    expect(round(angle(upper))).toBe(-30);
+    expect(round(angle(lower))).toBe(-30);
+    expect(round(upper.dx + lower.dx)).toBe(0);
+    expect(round(upper.dy + lower.dy)).toBe(0);
+    expect(lower.dy > 0 && lower.dx > 0).toBe(true);
+    expect(katanaPieces(400, 200, 0.2).every((piece) => Math.abs(piece.dx) + Math.abs(piece.dy) === 0)).toBe(true);
+  });
+
+  test("the default app picker is one line and stays searchable", async () => {
+    expect(appName("")).toBe("Omarchy default");
+    expect(appName("/usr/share/applications/foot.desktop")).toBe("foot");
+    expect(searchHits("desktop shortcuts", () => true).some((hit) => hit.label === "Default app")).toBe(true);
+    for (const label of ["Add Photo", "Add Folder"]) expect(searchHits(label, () => true).some((hit) => hit.label === label)).toBe(true);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.waitFor("role:button[Default app: Omarchy default]");
+    expect(app.enabled("role:button[Choose app file or desktop shortcut]")).toBe(false);
+    expect(findNode(app.accessibility(), (n) => String(n.name ?? "").startsWith("Opens when the Aresta Quake"))).toBe(null);
+  });
 });
+
+const WINDOW = { s: DEFAULTS, t: FIXTURE_THEMES[0], x: 0, y: 0, w: 300, h: 124, focused: true, title: "Terminal" };
+
+function recorder() {
+  const texts: string[] = [];
+  const shadows: number[] = [];
+  const colors: string[] = [];
+  const state: Record<string, unknown> = {};
+  const cx = new Proxy(state, {
+    get: (target, key: string) => {
+      if (key === "measureText") return (text: string) => ({ width: text.length * 7 });
+      if (key === "createLinearGradient") return () => ({ addColorStop: () => undefined });
+      if (key === "fillText")
+        return (text: string) => {
+          texts.push(text);
+          colors.push(String(target.fillStyle));
+        };
+      if (key === "fill") return () => (target.shadowColor ? shadows.push(Number(/([\d.]+)\)$/.exec(String(target.shadowColor))?.[1])) : undefined);
+      if (key === "restore") return () => delete target.shadowColor;
+      return key in target ? target[key] : () => undefined;
+    },
+  });
+  return { cx: cx as never, texts, shadows, colors };
+}
+
+function previewProps(over: Record<string, unknown>) {
+  return { s: DEFAULTS, t: FIXTURE_THEMES[0], themes: FIXTURE_THEMES, disabled: false, set: () => undefined, motion: createPreviewMotion(() => DEFAULTS), now: () => new Date(FIXTURE_NOW), user: "seba", width: () => 680, onWidth: () => undefined, ...over } as never;
+}
 
 const QUAKE_VECTORS: {
   panels: [[number, number, string, number, number, number], number[]][];

@@ -9,6 +9,7 @@ export interface HostSnapshot {
   settings: Settings;
   checks: DoctorCheck[];
   blocked: string[];
+  user: string;
 }
 
 export const FIXTURE_SNAPSHOT: HostSnapshot = {
@@ -19,7 +20,12 @@ export const FIXTURE_SNAPSHOT: HostSnapshot = {
   settings: {},
   checks: FIXTURE_CHECKS,
   blocked: [],
+  user: "seba",
 };
+
+export function accountName(environment: string | undefined, home: string): string {
+  return environment?.trim() || home.split("/").filter(Boolean).pop() || "user";
+}
 
 export const BAR_PLUGIN = "dev.momoi-labs.aresta";
 export const SEARCH_PLUGIN = "dev.momoi-labs.aresta.menu";
@@ -103,7 +109,8 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     const current = currentText ? themeFromColors(currentName ? themeSlug(currentName) : "current", currentText) : null;
     const settingsText = await readText(fs, `${home}/.config/aresta/settings.toml`);
     const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
-    if (!themes.length && !current && !settingsText && !shellJson) return FIXTURE_SNAPSHOT;
+    const user = accountName(process.env.USER, home);
+    if (!themes.length && !current && !settingsText && !shellJson) return { ...FIXTURE_SNAPSHOT, user };
     const plugins = pluginState(shellJson);
     const stillBlocked = blocked.filter((n) => !seen.has(n) && (!current || themeSlug(currentName ?? "") !== n));
     const checks: DoctorCheck[] = [
@@ -117,7 +124,7 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     ];
     if (stillBlocked.length)
       checks.push({ id: "blocked-themes", category: "Themes", label: "Inaccessible custom themes", detail: `${stillBlocked.join(", ")}: symlinked outside the allowed folders or missing colors.toml`, level: "warn" });
-    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? parseSettings(settingsText) : {}), ...(plugins ?? {}) }, checks, blocked: stillBlocked };
+    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? parseSettings(settingsText) : {}), ...(plugins ?? {}) }, checks, blocked: stillBlocked, user };
   } catch {
     return FIXTURE_SNAPSHOT;
   }

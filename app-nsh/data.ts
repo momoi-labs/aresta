@@ -40,7 +40,6 @@ export interface Row {
   plugin?: string;
   button?: string;
   unless?: [string, string];
-  placeholder?: string;
 }
 
 export interface Group {
@@ -48,6 +47,7 @@ export interface Group {
   requires?: Requires;
   warning?: string;
   note?: string;
+  inline?: boolean;
   rows: Row[];
 }
 
@@ -65,6 +65,7 @@ export interface DoctorCheck {
   label: string;
   detail: string;
   level: "ok" | "warn" | "err";
+  fixable?: boolean;
 }
 
 export const FIXTURE_THEMES: OmarchyTheme[] = [
@@ -226,9 +227,9 @@ export const SECTIONS: Section[] = [
       { type: "toggle", key: "wallpaper_keep", label: "Keep this wallpaper when the theme changes", hint: "Off: your light and dark themes show the matching wallpaper. Other themes show their own." },
     ] },
     { rows: [{ type: "wallpaper_gallery", label: "Wallpapers from the theme" }] },
-    { title: "Sources", rows: [
-      { type: "button", label: "Add Photo", button: "Add Photo…", hint: "Copies a picture into the theme's backgrounds folder" },
+    { title: "Sources", inline: true, rows: [
       { type: "button", label: "Add Folder", button: "Add Folder…", hint: "Shows the pictures of a folder next to the theme's wallpapers" },
+      { type: "button", label: "Add Photo", button: "Add Photo…", hint: "Copies a picture into the theme's backgrounds folder" },
     ] },
   ] },
   { id: "menubar", name: "Menu Bar", block: 1, groups: [
@@ -336,7 +337,7 @@ export const SECTIONS: Section[] = [
   { id: "quake", name: "Quake Console", block: 1, groups: [
     { requires: { plugin: "plugin_bar" }, warning: "Turn on the Aresta menu bar to expand the console from it.", rows: [
       { type: "toggle", key: "quake_expand", label: "Use the Aresta Quake console", hint: "Off restores Omarchy's layout and slide. Cycle windows keeps its shortcut." },
-      { type: "text", key: "quake_app", requires: "quake_expand", placeholder: "Terminal", label: "Default app", hint: "Opens when the Aresta Quake console starts empty. Supports desktop shortcuts (.desktop) or any executable file." },
+      { type: "app", key: "quake_app", requires: "quake_expand", label: "Default app", hint: "Opens when the Aresta Quake console starts empty. Supports desktop shortcuts (.desktop) or any executable file." },
       { type: "segment", key: "quake_position", requires: "quake_expand", label: "Console position", options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }, { value: "free", label: "Free" }] },
       { type: "quake_preview", key: "quake_center", requires: "quake_expand", label: "Quake preview" },
       { type: "slider", key: "quake_width", requires: "quake_expand", label: "Width", min: 34, max: 96, step: 1, unit: "%" },
@@ -379,7 +380,7 @@ export const SECTIONS: Section[] = [
       { type: "omarchy", label: "Minimize to the Dock", keys: ["Super", "M"] },
     ] },
   ] },
-  { id: "doctor", name: "Doctor", block: 3, groups: [], terms: ["Export settings", "Import settings", "Backup & Restore", "First Aid"] },
+  { id: "doctor", name: "Doctor", block: 3, groups: [], terms: ["Export settings", "Import settings", "Backup & Restore"] },
 ];
 
 export const FIXTURE_CHECKS: DoctorCheck[] = [
@@ -611,7 +612,7 @@ export function quakeWidth(size: number, screenWidth = QUAKE_SCREEN.width, conso
 export function quakeCenterBounds(size: number, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): { min: number; max: number } {
   const w = quakeWidth(size, screenWidth, consoleArea);
   const limit = 2 + w / 2;
-  return { min: Math.ceil(limit), max: Math.floor(100 - limit) };
+  return { min: Math.ceil(limit * 10) / 10, max: Math.floor((100 - limit) * 10) / 10 };
 }
 
 export function clampQuakeCenter(settings: Settings, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): Settings {
@@ -619,6 +620,10 @@ export function clampQuakeCenter(settings: Settings, screenWidth = QUAKE_SCREEN.
   const c = Number(settings.quake_center);
   const next = Math.max(b.min, Math.min(b.max, c));
   return next === c ? settings : { ...settings, quake_center: next };
+}
+
+export function appName(value: string): string {
+  return value ? (value.split("/").pop() ?? value).replace(/\.(desktop|appimage)$/i, "") : "Omarchy default";
 }
 
 export function rowText(row: Row): string {

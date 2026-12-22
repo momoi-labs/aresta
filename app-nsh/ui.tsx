@@ -2,7 +2,7 @@ import { Image, signal, Text, View, type JSX } from "nsh";
 import { Button as BaseButton, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
 import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
 import chevrons from "./assets/chevrons.svg";
-import { luminance, type OmarchyTheme, type Option } from "./data";
+import { appName, luminance, type OmarchyTheme, type Option } from "./data";
 
 export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
@@ -81,7 +81,7 @@ export function Segmented(props: { value: string; options: readonly Option[]; di
             onChange={(e) => {
               if (e.checked) props.onChange(opt.value);
             }}
-            class={`h-6 px-3 rounded-[6px] items-center justify-center focus-visible:ring-2 focus-visible:ring-ring ${checked() ? "bg-elevated-surface border border-border" : "bg-transparent border border-transparent"}`}
+            class={`h-6 px-[11px] rounded-[6px] items-center justify-center focus-visible:ring-2 focus-visible:ring-ring ${checked() ? "bg-elevated-surface border border-border" : "bg-transparent border border-transparent"}`}
           >
             <Text class={`text-[13px] whitespace-nowrap ${checked() ? "text-foreground font-semibold" : "text-muted-foreground"}`}>{opt.label}</Text>
           </BaseRadio>
@@ -118,6 +118,51 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
     >
       <Text class={`text-[13px] whitespace-nowrap ${props.primary ? "text-primary-foreground font-semibold" : "text-foreground"}`}>{props.label}</Text>
     </BaseButton>
+  );
+}
+
+export function AppPicker(props: { value: string; saved: string; disabled?: boolean; label: string; onChange: (v: string) => void }) {
+  const open = signal(false);
+  const options = ["", ...new Set([props.saved, props.value].filter(Boolean))];
+  return (
+    <View class="flex-row items-center gap-2 max-w-full">
+      <Popover
+        open={open()}
+        onOpenChange={(v) => open.set(v)}
+        placement="bottom"
+        align="end"
+        trigger={
+          <BaseButton
+            accessibilityLabel={`${props.label}: ${appName(props.value)}`}
+            hasPopup
+            expanded={open()}
+            disabled={props.disabled}
+            class="h-[26px] max-w-[200px] px-2 rounded-[7px] bg-muted border border-border flex-row items-center gap-1.5 hover:bg-secondary disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Text class="shrink min-w-0 text-[13px] text-foreground truncate">{appName(props.value)}</Text>
+            <Image src={chevrons} class="w-2.5 h-3.5 tint-muted-foreground" />
+          </BaseButton>
+        }
+      >
+        <View class="min-w-[160px] gap-0.5">
+          {options.map((value) => (
+            <BaseButton
+              accessibilityLabel={appName(value)}
+              role="menuitemradio"
+              selected={value === props.value}
+              onPress={() => {
+                open.set(false);
+                props.onChange(value);
+              }}
+              class="h-8 px-2 rounded-[7px] flex-row items-center hover:bg-secondary"
+            >
+              <Text class="text-[13px] text-foreground truncate">{appName(value)}</Text>
+            </BaseButton>
+          ))}
+        </View>
+      </Popover>
+      <ActionButton label="Choose…" accessibilityLabel="Choose app file or desktop shortcut" disabled onPress={() => undefined} />
+    </View>
   );
 }
 

@@ -20,7 +20,7 @@ import { palette, svg, type Draw } from "./drawing";
 import { PREVIEWS, ThemeStage, wallpaperImage } from "./previews";
 import { createPreviewMotion } from "./preview-motion";
 import { SectionIcon } from "./section-icons";
-import { ActionButton, Card, CompactSelect, InlineSlider, KeyCaps, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
+import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, KeyCaps, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
@@ -47,7 +47,6 @@ export function App() {
   const now = signal(clock());
   const checkedAt = signal(clock());
   const showPassed = signal(false);
-  const showAllWallpapers = signal(false);
 
   void loadBundledKisoFonts().catch(() => undefined);
   void loadHostSnapshot().then((snap) => {
@@ -65,7 +64,10 @@ export function App() {
       now.set(clock());
       checkedAt.set(clock());
     });
-  if (isLinuxRuntime() && typeof setInterval === "function") setInterval(() => (snapshot().source === "host" ? void recheck() : now.set(clock())), 15000);
+  if (isLinuxRuntime() && typeof setInterval === "function") {
+    setInterval(() => now.set(clock()), 1000);
+    setInterval(() => (snapshot().source === "host" ? void recheck() : undefined), 15000);
+  }
 
   const get = (key: string) => settings()[key];
   const flag = (key: string) => get(key) === true;
@@ -193,10 +195,10 @@ export function App() {
     })),
   );
 
-  const appearanceHint = () => {
+  const appearanceHint = computed(() => {
     if (mode() === "auto") return autoHint(settings(), now());
     return mode() === "dark" ? "Always uses your dark theme" : "Always uses your light theme";
-  };
+  });
 
   const themeList = (key: string) => {
     const dark = key === "dark_theme";
@@ -292,9 +294,11 @@ export function App() {
       case "time":
         return (
           <View class={row.type === "time" ? "w-[96px]" : isPhoneViewport() ? "w-[200px] max-w-full" : "w-[220px] max-w-full"}>
-            <Input accessibilityLabel={row.label} value={str(key)} placeholder={row.type === "time" ? "HH:mm" : row.placeholder} invalid={row.type === "time" && !validTime(str(key))} disabled={disabled} onChange={(v) => set(key, v)} />
+            <Input accessibilityLabel={row.label} value={str(key)} placeholder={row.type === "time" ? "HH:mm" : undefined} invalid={row.type === "time" && !validTime(str(key))} disabled={disabled} onChange={(v) => set(key, v)} />
           </View>
         );
+      case "app":
+        return <AppPicker label={row.label} value={str(key)} saved={String(snapshot().settings[key] ?? "")} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "shortcut":
         return shortcutControl(row, key, disabled);
       case "omarchy":
@@ -347,6 +351,7 @@ export function App() {
     if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
     if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
+    if (row.type === "app") return undefined;
     return row.hint;
   }
 
@@ -356,11 +361,16 @@ export function App() {
     const preview = PREVIEWS[row.type];
     if (preview) return preview(previewProps(disabled)) as JSX.Element;
     const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
+    return found(row, item);
+  }
+
+  function found(row: RowSpec, item: JSX.Element): JSX.Element {
     return highlight() === `${section()}:${row.label}` ? <View class="rounded-[12px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
 
   function renderGroup(group: Group) {
     const met = requiresMet(group.requires);
+    if (group.inline) return <View class="flex-row justify-end gap-2">{group.rows.map((row) => found(row, control(row, !met)))}</View>;
     const rows = group.rows.filter(rowShown);
     return (
       <View class="gap-2">
@@ -370,7 +380,7 @@ export function App() {
     );
   }
 
-  const previewProps = (disabled: boolean) => ({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, motion, now: now(), screen: screen(), width: stageWidth, onWidth: (w: number) => (w !== stageWidth() ? stageWidth.set(w) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) });
+  const previewProps = (disabled: boolean) => ({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, motion, now, user: snapshot().user, screen: screen(), width: stageWidth, onWidth: (w: number) => (w !== stageWidth() ? stageWidth.set(w) : undefined) });
 
   function AppearancePreview() {
     return (
@@ -493,7 +503,7 @@ export function App() {
               <View class="flex-row items-center gap-4 flex-1 min-w-0">
                 {circle(status(), 46)}
                 <View class="flex-1 min-w-0 gap-0.5">
-                  <Text class="text-[16px] font-semibold text-foreground">{issues().length === 0 ? "Your system is ready" : `${issues().length} issue(s) found`}</Text>
+                  <Text class="text-[16px] font-semibold text-foreground">{issues().length === 0 ? "Your system is ready" : issues().length === 1 ? "1 issue found" : `${issues().length} issues found`}</Text>
                   <Text class="text-[11px] text-muted-foreground">
                     {`${snapshot().source === "host" ? "" : "Sample checks (no host files read) · "}${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed${snapshot().source === "host" ? ` · Last checked today at ${hhmm(checkedAt())}` : ""}`}
                   </Text>
@@ -502,7 +512,7 @@ export function App() {
               <View class="flex-row flex-wrap gap-2 justify-end">
                 <ActionButton label="Copy Report" disabled onPress={() => undefined} />
                 <ActionButton label="Check Again" onPress={() => void recheck()} />
-                {issues().length ? <ActionButton label="First Aid" primary disabled onPress={() => undefined} /> : null}
+                {issues().some((c) => c.fixable) ? <ActionButton label="First Aid" primary disabled onPress={() => undefined} /> : null}
               </View>
             </View>,
           ]}
@@ -517,7 +527,6 @@ export function App() {
                   <Text class="text-[13px] text-foreground">{c.label}</Text>
                   <Text class="text-[11px] text-muted-foreground">{c.detail}</Text>
                 </View>
-                <Text class="text-[11px] text-muted-foreground">{c.level}</Text>
               </View>
             ))}
           />
