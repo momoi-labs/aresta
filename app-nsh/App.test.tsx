@@ -1,7 +1,102 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, parseColors, parseSettings, SECTIONS, sectionMatches, themeFromColors } from "./data";
-import { bootState, FIXTURE_SNAPSHOT } from "./host";
+import { autoHint, DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, parseColors, parseSettings, restorePage, searchHits, SECTIONS, sectionMatches, themeFromColors, validTime } from "./data";
+import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
+
+const RUST_DEFAULTS: Record<string, string | number | boolean> = {
+  windows_enabled: true,
+  corners_enabled: true,
+  border_enabled: true,
+  traffic_lights_enabled: true,
+  switcher_enabled: true,
+  quit_enabled: true,
+  cycle_enabled: true,
+  quake_enabled: false,
+  quake_expand: true,
+  quake_app: "",
+  panels_translucent: true,
+  panels_blur: true,
+  window_rounding: 24,
+  window_rounding_power: 3.1,
+  border_size: 1,
+  border_light_opacity: 5,
+  border_dark_opacity: 15,
+  shadow_enabled: true,
+  shadow_range: 45,
+  shadow_offset: 18,
+  shadow_active_opacity: 20,
+  shadow_inactive_opacity: 13,
+  traffic_light_size: 14,
+  traffic_lights_position: "left",
+  traffic_lights_grey_inactive: true,
+  traffic_light_icons_on_hover: true,
+  title_align: "center",
+  title_bar_content: "title",
+  title_bar_tile_button: false,
+  title_bars_always: false,
+  shortcut_quit: "SUPER + Q",
+  shortcut_cycle: "SUPER + code:49",
+  shortcut_switcher_next: "SUPER + code:23",
+  shortcut_switcher_previous: "SUPER + SHIFT + code:23",
+  shortcut_quake_toggle: "SUPER + ALT + code:49",
+  shortcut_quake_move: "SUPER + SHIFT + code:49",
+  bar_height: 29,
+  bar_opacity: 50,
+  clock_format: "ddd d MMM  HH:mm",
+  status_icon_scale: 120,
+  status_item_space: 28,
+  bar_desktops: false,
+  bar_desktops_position: "menus",
+  bar_desktops_style: "numbers",
+  bar_desktops_occupied_only: false,
+  search_size: 100,
+  search_selection: "gray",
+  search_filters: false,
+  search_menu_on_open: true,
+  search_shortcuts: false,
+  search_movable: true,
+  dock_autohide: false,
+  dock_recents: true,
+  dock_indicators: true,
+  dock_magnification: true,
+  dock_size: 58,
+  light_theme: "aresta-light",
+  dark_theme: "aresta-dark",
+  appearance_auto: false,
+  appearance_auto_schedule: "solar",
+  appearance_auto_light: "07:00",
+  appearance_auto_dark: "19:00",
+  panels_opacity: 70,
+  panels_align_right: true,
+  authorization_original: false,
+  authorization_summary: false,
+  authorization_ai: true,
+  quake_position: "center",
+  quake_center: 50,
+  quake_width: 60,
+  quake_height: 60,
+  quake_radius: 24,
+  quake_style: "dynamic",
+  quake_duration: 180,
+  quake_match_window: true,
+  transitions_enabled: true,
+  transitions_style: "crossfade",
+  wallpaper_keep: true,
+  control_center_enabled: true,
+  control_center_halo: false,
+  cc_wifi: true,
+  cc_bluetooth: true,
+  cc_focus: true,
+  cc_display: true,
+  cc_sound: true,
+  cc_media: true,
+  cc_bar_network: false,
+  cc_bar_bluetooth: false,
+  cc_bar_audio: false,
+  cc_bar_monitor: false,
+  cc_bar_power: true,
+};
+
 
 function findNode(root: any, predicate: (node: any) => boolean): any {
   if (!root) return null;
@@ -121,7 +216,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:Schedule")).toBe(false);
     await app.press("role:radio[Auto]");
     await app.waitFor("text:Schedule");
-    expect(app.shows("text:Switches to Dark today at sunset")).toBe(true);
+    expect(app.shows("text:Switches to Dark today at sunset") || app.shows("text:Switches to Light today at sunrise") || app.shows("text:Switches to Light tomorrow at sunrise")).toBe(true);
     await app.press("role:radio[Custom]");
     await app.waitFor("text:Light at");
     expect(app.shows("text:Dark at")).toBe(true);
@@ -182,6 +277,139 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:err")).toBe(true);
     expect(app.shows("text:Backup & Restore")).toBe(true);
     expect(app.shows("role:button[First Aid]")).toBe(true);
+  });
+
+  test("defaults match app/src/settings.rs and every page restores only its keys", () => {
+    for (const [key, value] of Object.entries(RUST_DEFAULTS)) expect(`${key}=${DEFAULTS[key]}`).toBe(`${key}=${value}`);
+    expect(Object.keys(PAGES).length).toBe(13);
+    for (const s of SECTIONS.filter((x) => x.id !== "doctor")) expect(PAGES[s.id] !== undefined).toBe(true);
+    const dirty = { ...DEFAULTS, appearance_auto: true, appearance_auto_schedule: "custom", appearance_auto_light: "06:00", window_rounding: 3 };
+    const restored = restorePage(dirty, "appearance");
+    expect(restored.appearance_auto).toBe(false);
+    expect(restored.appearance_auto_schedule).toBe("solar");
+    expect(restored.appearance_auto_light).toBe("07:00");
+    expect(restored.window_rounding).toBe(3);
+    expect(restorePage(dirty, "windows").window_rounding).toBe(24);
+  });
+
+  test("option values mirror Main.qml so saved settings select their control", () => {
+    const opts = (key: string) => SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.rows)).find((r) => r.key === key)?.options?.map((o) => o.value).join(",");
+    expect(opts("bar_desktops_position")).toBe("menus,center,status");
+    expect(opts("search_selection")).toBe("gray,accent");
+    expect(opts("title_bar_content")).toBe("title,icon,both");
+    expect(opts("transitions_style")).toBe("crossfade,wipe,katana");
+    expect(opts("quake_position")).toBe("left,center,right,free");
+    expect(opts("quake_style")).toBe("slide,fade,curtain,dynamic,none");
+    expect(opts("traffic_lights_position")).toBe("left,right");
+    expect(opts("title_align")).toBe("left,center,right");
+    expect(opts("bar_desktops_style")).toBe("numbers,dots");
+  });
+
+  test("WCAG luminance, HH:mm validation and the Auto hint follow the clock", () => {
+    expect(luminance("#f4f1ea").toFixed(2)).toBe("0.88");
+    expect(luminance("#1e1e1e") < 0.5).toBe(true);
+    expect(validTime("07:00")).toBe(true);
+    expect(validTime("23:59")).toBe(true);
+    expect(validTime("24:00")).toBe(false);
+    expect(validTime("7:00")).toBe(false);
+    const custom = { ...DEFAULTS, appearance_auto: true, appearance_auto_schedule: "custom", appearance_auto_light: "07:00", appearance_auto_dark: "19:00" };
+    const at = (h: number, m = 0) => new Date(2026, 11, 22, h, m);
+    expect(autoHint(custom, at(6))).toBe("Switches to Light today at 07:00");
+    expect(autoHint(custom, at(12))).toBe("Switches to Dark today at 19:00");
+    expect(autoHint(custom, at(21))).toBe("Switches to Light tomorrow at 07:00");
+    expect(autoHint({ ...custom, appearance_auto_dark: "25:00" }, at(12))).toBe("Fix the times below to schedule the switch");
+    expect(autoHint({ ...custom, appearance_auto_schedule: "solar" }, at(12))).toBe("Switches to Dark today at sunset");
+    expect(autoHint({ ...custom, appearance_auto_schedule: "solar" }, at(22))).toBe("Switches to Light tomorrow at sunrise");
+  });
+
+  test("live current palette wins and refresh keeps local edits", () => {
+    const override = themeFromColors("nosferatu-light", 'mode = "light"\nbackground = "#fffaf0"\nforeground = "#2a2d31"\naccent = "#123456"\n')!;
+    const snap = { ...FIXTURE_SNAPSHOT, source: "host" as const, current: override, currentName: "Nosferatu Light" };
+    const boot = bootState(snap, DEFAULTS);
+    expect(boot.themes.find((t) => t.id === "nosferatu-light")?.accent).toBe("#123456");
+    expect(boot.themes.find((t) => t.id === "nosferatu-light")?.name).toBe("Nosferatu Light");
+    const edited = { ...boot.settings, window_rounding: 9 };
+    const dark = themeFromColors("nosferatu", 'mode = "dark"\nbackground = "#17191b"\nforeground = "#d2d0cb"\naccent = "#ee9440"\n')!;
+    const next = refreshHostSnapshot(snap, edited, { ...snap, current: dark, currentName: "Nosferatu" });
+    expect(next.settings.appearance_mode).toBe("dark");
+    expect(next.settings.dark_theme).toBe("nosferatu");
+    expect(next.settings.window_rounding).toBe(9);
+    const same = refreshHostSnapshot(snap, { ...edited, light_theme: "aresta-light" }, snap);
+    expect(same.settings.light_theme).toBe("aresta-light");
+  });
+
+  test("plugin and authorization state come from shell.json", () => {
+    const shell = JSON.stringify({
+      bar: { id: "dev.momoi-labs.aresta", layout: { left: [{ id: "dev.momoi-labs.aresta.menu" }] } },
+      plugins: [{ id: "dev.momoi-labs.aresta.polkit" }],
+      cloneSourceRestores: ["dev.momoi-labs.aresta.dock"],
+      disabledPlugins: ["omarchy.polkit", "dev.momoi-labs.aresta.dock"],
+    });
+    const state = pluginState(shell)!;
+    expect(state.plugin_bar).toBe(true);
+    expect(state.plugin_search).toBe(true);
+    expect(state.plugin_dock).toBe(false);
+    expect(state.authorization_enabled).toBe(true);
+    expect(pluginState(null)).toBe(null);
+    expect(pluginState("{")).toBe(null);
+  });
+
+  test("search lists visible rows, navigates and highlights the target", async () => {
+    const hidden = searchHits("light at", (r) => r.type !== "time");
+    expect(hidden.length).toBe(0);
+    expect(searchHits("squircle", () => true)[0]?.label).toBe("Window corner shape");
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.type("label:Search", "squircle");
+    await app.waitFor("label:Window corner shape in Windows");
+    await app.press("label:Window corner shape in Windows");
+    await app.waitFor("text:Window Corners");
+    expect(app.shows("label:Found: Window corner shape")).toBe(true);
+    expect(node(app, "textbox", "Search")?.value ?? "").toBe("");
+  });
+
+  test("shortcuts edit and reset, read-only actions are disabled, previews react", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Shortcuts");
+    await app.waitFor("text:Keyboard Shortcuts");
+    await app.press("role:button[Edit Quit app]");
+    await app.waitFor("label:Quit app shortcut");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + X");
+    await app.press("role:button[Done]");
+    await app.waitFor("label:Quit app: Super+X");
+    await app.press("role:button[Reset Quit app]");
+    await app.waitFor("label:Quit app: Super+Q");
+    await app.press("role:switch[Use Quit app]");
+    await app.waitUntil(() => !app.enabled("role:button[Edit Quit app]"));
+    expect(app.shows("role:button[Edit Close window]")).toBe(false);
+    await app.press("text:Search");
+    await app.waitFor("label:Search preview");
+    expect(app.enabled("role:button[Reset position]")).toBe(false);
+    await app.press("text:Doctor");
+    await app.waitFor("text:Backup & Restore");
+    expect(app.enabled("role:button[First Aid]")).toBe(false);
+    expect(app.enabled("role:button[Export…]")).toBe(false);
+    expect(app.enabled("role:button[Re-check]")).toBe(true);
+    await app.press("text:Quake Console");
+    await app.waitFor("label:Quake preview");
+    expect(app.shows("label:Console center")).toBe(false);
+    await app.press("role:radio[Free]");
+    await app.waitFor("label:Console center");
+    await app.press("text:Animations");
+    await app.waitFor("label:Transition preview");
+    await app.press("role:radio[Katana]");
+    await app.press("role:button[Preview]");
+    expect(app.shows("text:Aresta Light to Nosferatu Light") || app.shows("text:Nosferatu Light to Aresta Dark")).toBe(true);
+    await app.press("text:Wallpaper");
+    await app.waitFor("label:Wallpaper gallery");
+    await app.press("role:button[Wallpaper Nosferatu]");
+    await app.waitFor("text:Kept when the theme changes");
+    for (const id of ["Menu Bar", "Dock", "Title Bars", "Control Center", "App Switcher", "Authorization"]) {
+      await app.press(`text:${id}`);
+      await app.waitFor("role:button[Restore Defaults]");
+    }
   });
 
   test("compact phone layout renders Appearance", async () => {

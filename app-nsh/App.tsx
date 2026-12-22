@@ -21,15 +21,16 @@ import {
   Switch,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, lightness, SECTIONS, sectionMatches, type Group, type OmarchyTheme, type Requires, type Row, type Settings } from "./data";
-import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, type HostSnapshot } from "./host";
+import { autoHint, DEFAULTS, FIXTURE_THEMES, formatShortcutKeys, luminance, restorePage, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row, type Settings } from "./data";
+import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
+import { PREVIEWS } from "./previews";
 import { SectionIcon } from "./section-icons";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
 setKisoAppearance({ visualStyle: "aresta" });
 
-const APPEARANCE_KEYS = ["appearance_auto", "appearance_mode", "light_theme", "dark_theme", "panels_translucent", "panels_blur", "panels_opacity", "panels_align_right"];
+const READ_ONLY = "Unavailable in read-only preview mode";
 
 export function App() {
   const snapshot = signal<HostSnapshot>(FIXTURE_SNAPSHOT);
@@ -39,6 +40,10 @@ export function App() {
   const forward = signal<string[]>([]);
   const query = signal("");
   const fonts = signal("");
+  const editing = signal("");
+  const highlight = signal("");
+  const tick = signal(0);
+  const now = signal(new Date());
 
   void loadBundledKisoFonts().then((names) => fonts.set(names.join(", ")), () => fonts.set(""));
   void loadHostSnapshot().then((snap) => {
@@ -46,6 +51,15 @@ export function App() {
     snapshot.set({ ...snap, themes: boot.themes });
     settings.set(boot.settings);
   });
+
+  const recheck = () =>
+    loadHostSnapshot().then((next) => {
+      const r = refreshHostSnapshot(snapshot(), settings(), next);
+      snapshot.set(r.snapshot);
+      settings.set(r.settings);
+      now.set(new Date());
+    });
+  if (typeof setInterval === "function") setInterval(() => (snapshot().source === "host" ? void recheck() : now.set(new Date())), 15000);
 
   const get = (key: string) => settings()[key];
   const flag = (key: string) => get(key) === true;
@@ -64,6 +78,7 @@ export function App() {
   });
 
   const go = (id: string) => {
+    editing.set("");
     if (id === section()) return;
     back.set([...back(), section()]);
     forward.set([]);
@@ -112,17 +127,46 @@ export function App() {
   const rowShown = (row: Row) => {
     if (row.type === "schedule") return mode() === "auto";
     if (row.type === "time") return mode() === "auto" && str("appearance_auto_schedule") === "custom";
+    if (row.unless && str(row.unless[0]) === row.unless[1]) return false;
     return true;
   };
 
+  const hits = computed(() => searchHits(query(), rowShown));
+
   const appearanceHint = () => {
-    if (mode() === "auto") {
-      return str("appearance_auto_schedule") === "custom"
-        ? `Switches to Dark today at ${str("appearance_auto_dark")}`
-        : "Switches to Dark today at sunset";
-    }
+    if (mode() === "auto") return autoHint(settings(), now());
     return mode() === "dark" ? "Always uses your dark theme" : "Always uses your light theme";
   };
+
+  const themeOptions = (key: string) => {
+    const dark = key === "dark_theme";
+    const list = themes().filter((t) => t.light !== dark).map((t) => ({ value: t.id, label: t.name }));
+    const value = str(key);
+    if (value && !list.some((o) => o.value === value)) list.push({ value, label: `${themeName(value)} (not readable)` });
+    return list;
+  };
+
+  function shortcutControl(row: Row, key: string, disabled: boolean) {
+    const keys = formatShortcutKeys(str(key));
+    const modified = str(key) !== String(DEFAULTS[key] ?? "");
+    if (editing() === key && !disabled) {
+      return (
+        <View class="flex-row items-center gap-1.5">
+          <View class="w-[150px]">
+            <Input accessibilityLabel={`${row.label} shortcut`} value={str(key)} placeholder="SUPER + Q" onChange={(v) => set(key, v)} onSubmit={() => editing.set("")} />
+          </View>
+          <Button size="sm" variant="secondary" label="Done" onPress={() => editing.set("")} />
+        </View>
+      );
+    }
+    return (
+      <View class="flex-row items-center gap-1.5">
+        <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} />
+        <Button size="sm" variant="ghost" label="Edit" accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => editing.set(key)} />
+        {modified ? <Button size="sm" variant="ghost" label="Reset" accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => set(key, DEFAULTS[key])} /> : null}
+      </View>
+    );
+  }
 
   function control(row: Row, disabled: boolean) {
     const key = row.key ?? "";
@@ -154,17 +198,15 @@ export function App() {
       case "time":
         return (
           <View class={row.type === "time" ? "w-[96px]" : "w-[220px] max-w-full"}>
-            <Input accessibilityLabel={row.label} value={str(key)} disabled={disabled} onChange={(v) => set(key, v)} />
+            <Input accessibilityLabel={row.label} value={str(key)} placeholder={row.type === "time" ? "HH:mm" : row.placeholder} invalid={row.type === "time" && !validTime(str(key))} disabled={disabled} onChange={(v) => set(key, v)} />
           </View>
         );
       case "shortcut":
-        return <KbdGroup accessibilityLabel={`${row.label}: ${formatShortcutKeys(str(key)).join("+")}`} keys={formatShortcutKeys(str(key))} />;
+        return shortcutControl(row, key, disabled);
       case "omarchy":
         return <KbdGroup accessibilityLabel={`${row.label}: ${(row.keys ?? []).join("+")}`} keys={row.keys ?? []} />;
       case "button":
-        return <Button size="sm" variant="secondary" label={row.button ?? row.label} disabled={disabled} onPress={() => undefined} />;
-      case "info":
-        return <Badge tone="neutral">{activeTheme().name}</Badge>;
+        return <Button size="sm" variant="secondary" label={row.button ?? row.label} disabled onPress={() => undefined} />;
       case "appearance":
         return (
           <RadioGroup
@@ -176,15 +218,12 @@ export function App() {
             onChange={(v) => settings.set({ ...settings(), appearance_auto: v === "auto", appearance_mode: v === "auto" ? str("appearance_mode") : v })}
           />
         );
-      case "theme": {
-        const dark = key === "dark_theme";
-        const list = themes().filter((t) => t.light !== dark);
+      case "theme":
         return (
           <View class="w-[200px]">
-            <Select accessibilityLabel={row.label} value={str(key)} options={list.map((t) => ({ value: t.id, label: t.name }))} onChange={(v) => v && set(key, v)} />
+            <Select accessibilityLabel={row.label} value={str(key)} options={themeOptions(key)} onChange={(v) => v && set(key, v)} />
           </View>
         );
-      }
       default:
         return <View />;
     }
@@ -195,15 +234,22 @@ export function App() {
     if (row.type === "theme") {
       const dark = row.key === "dark_theme";
       const n = themes().filter((t) => t.light !== dark).length;
-      return `${n} ${dark ? "dark" : "light"} theme(s) installed`;
+      const missing = !themes().some((t) => t.id === str(row.key ?? ""));
+      return missing ? `${themeName(str(row.key ?? ""))} is saved but its files are not readable here` : `${n} ${dark ? "dark" : "light"} theme(s) installed`;
     }
+    if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
+    if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
     return row.hint;
   }
 
   function renderRow(row: Row, groupDisabled: boolean) {
     if (row.type === "appearance_preview") return <AppearancePreview />;
     const disabled = groupDisabled || !requiresMet(row.requires);
-    return <SettingsRow title={row.label} description={description(row)} disabled={disabled} control={control(row, disabled)} />;
+    const preview = PREVIEWS[row.type];
+    if (preview)
+      return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play: () => tick.set(tick() + 1) });
+    const item = <SettingsRow title={row.label} description={description(row)} disabled={disabled} control={control(row, disabled)} />;
+    return highlight() === `${section()}:${row.label}` ? <View class="rounded-[8px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
 
   function renderGroup(group: Group, index: number) {
@@ -253,7 +299,7 @@ export function App() {
                 <Text class="text-xs text-muted-foreground ml-2">ANSI</Text>
                 {t.ansi.map((c) => <View class="h-4 w-4 rounded-[4px]" style={{ backgroundColor: c }} />)}
                 <View class="flex-1" />
-                <Text class="text-xs text-muted-foreground">{`${t.name} · L ${lightness(t.background).toFixed(2)}`}</Text>
+                <Text class="text-xs text-muted-foreground">{`${t.name} · L ${luminance(t.background).toFixed(2)}`}</Text>
               </View>
             </View>
           );
@@ -273,9 +319,10 @@ export function App() {
               description={snapshot().source === "host" ? "Checked your live Omarchy and Aresta files" : "Sample checks (no host files read)"}
             />
             <View class="flex-row gap-2 justify-end">
-              <Button size="sm" variant="secondary" label="Re-check" onPress={() => void loadHostSnapshot().then((s) => snapshot.set({ ...s, themes: bootState(s, DEFAULTS).themes }))} />
-              <Button size="sm" variant="primary" label="First Aid" disabled={issues().length === 0} onPress={() => undefined} />
+              <Button size="sm" variant="secondary" label="Re-check" onPress={() => void recheck()} />
+              <Button size="sm" variant="primary" label="First Aid" disabled onPress={() => undefined} />
             </View>
+            <Text class="text-xs text-muted-foreground text-right">{`First Aid: ${READ_ONLY.toLowerCase()}`}</Text>
           </View>
         </SettingsSection>
         {[...new Set(snapshot().checks.map((c) => c.category))].map((cat) => (
@@ -290,8 +337,8 @@ export function App() {
           </SettingsSection>
         ))}
         <SettingsSection title="Backup & Restore" note="Exports ~/.config/aresta/settings.toml. Importing replaces your current settings.">
-          <SettingsRow title="Export settings" description="Save a copy of your Aresta settings" control={<Button size="sm" variant="secondary" label="Export…" onPress={() => undefined} />} />
-          <SettingsRow title="Import settings" description="Restore settings from a file" control={<Button size="sm" variant="secondary" label="Import…" onPress={() => undefined} />} />
+          <SettingsRow title="Export settings" description={`Save a copy of your Aresta settings. ${READ_ONLY}`} control={<Button size="sm" variant="secondary" label="Export…" disabled onPress={() => undefined} />} />
+          <SettingsRow title="Import settings" description={`Restore settings from a file. ${READ_ONLY}`} control={<Button size="sm" variant="secondary" label="Import…" disabled onPress={() => undefined} />} />
         </SettingsSection>
       </View>
     );
@@ -300,7 +347,26 @@ export function App() {
   const sidebarHeader = (
     <View class="gap-2 pb-2">
       <Input accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(v) => query.set(v)} />
-      {() => (navItems().length === 0 ? <Text class="px-2 text-xs text-muted-foreground">{`No settings match "${query()}"`}</Text> : null)}
+      {() => (navItems().length === 0 && hits().length === 0 ? <Text class="px-2 text-xs text-muted-foreground">{`No settings match "${query()}"`}</Text> : null)}
+      {() =>
+        hits().length ? (
+          <View class="gap-0.5" accessibilityLabel="Search results">
+            {hits().slice(0, 8).map((h) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                accessibilityLabel={`${h.label} in ${h.sectionName}`}
+                label={`${h.label} · ${h.sectionName}`}
+                onPress={() => {
+                  query.set("");
+                  go(h.section);
+                  highlight.set(`${h.section}:${h.label}`);
+                }}
+              />
+            ))}
+          </View>
+        ) : null
+      }
     </View>
   );
 
@@ -329,11 +395,9 @@ export function App() {
             ) : (
               <View class="gap-6">
                 {current().groups.map((g, i) => renderGroup(g, i))}
-                {section() === "appearance" ? (
-                  <View class="flex-row justify-end">
-                    <Button variant="secondary" size="sm" label="Restore Defaults" onPress={() => settings.set({ ...settings(), ...Object.fromEntries(APPEARANCE_KEYS.map((k) => [k, DEFAULTS[k]])) })} />
-                  </View>
-                ) : null}
+                <View class="flex-row justify-end">
+                  <Button variant="secondary" size="sm" label="Restore Defaults" onPress={() => settings.set(restorePage(settings(), section()))} />
+                </View>
               </View>
             )
           }
