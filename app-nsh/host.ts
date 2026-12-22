@@ -153,12 +153,17 @@ export async function readDesktopApps({ fs, home, dirs, path: searchPath, deskto
     const files = (await desktopFiles(fs, dir)).filter(({ id }) => !apps.has(id));
     const found = await Promise.all(
       files.map(async ({ id, path }) => {
-        const entry = parseDesktopEntry((await readText(fs, path)) ?? "");
+        const text = await readText(fs, path);
+        if (text === null) return undefined;
+        const entry = parseDesktopEntry(text);
         const listed = entry.type === "Application" && entry.name && entry.exec && !entry.hidden && !entry.noDisplay && visibleInDesktop(entry, desktops);
         return listed && (await executableExists(entry.tryExec, searchPath, fs)) ? { id, name: entry.name, path, shortPath: shortPath(path, home) } : null;
       }),
     );
-    files.forEach(({ id }, i) => apps.set(id, found[i]));
+    files.forEach(({ id }, i) => {
+      const app = found[i];
+      if (app !== undefined) apps.set(id, app);
+    });
   }
   return sortApps([...apps.values()].filter((app) => app !== null));
 }

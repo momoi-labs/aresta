@@ -1020,6 +1020,19 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(away.detail.startsWith("Outside the folders")).toBe(true);
   });
 
+  test("only a readable desktop entry hides the same app in a later folder", async () => {
+    const flatpak = "/var/lib/flatpak/exports/share";
+    const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Zen\nExec=zen\n${extra}`;
+    const listed = async (first: string | number | { link: string }) => {
+      const fs = fakeFiles({ [`${flatpak}/applications/zen.desktop`]: first, "/usr/share/applications/zen.desktop": entry() });
+      const host = { fs, home: "/home/alex", dirs: applicationDirs("/home/alex", undefined, `${flatpak}:/usr/share`), path: "/usr/bin", desktops: ["Hyprland"] };
+      return (await readDesktopApps(host)).map((app) => app.path).join();
+    };
+    expect(await listed(entry())).toBe(`${flatpak}/applications/zen.desktop`);
+    for (const broken of [{ link: "../../../app/zen/gone.desktop" }, { link: "/opt/zen.desktop" }, 0o000]) expect(await listed(broken)).toBe("/usr/share/applications/zen.desktop");
+    for (const override of [entry("Hidden=true"), entry("NoDisplay=true"), entry("OnlyShowIn=GNOME;"), ""]) expect(await listed(override)).toBe("");
+  });
+
   test("TryExec needs an executable file, and unreadable folders do not hide an app", async () => {
     const fs = fakeFiles({ "/usr/bin/foot": 0o755, "/usr/bin/plain": 0o644, "/usr/bin/away": { link: "/opt/away" }, "/usr/bin/broken": { link: "gone" } });
     const found = (program: string, path: string | undefined = "/opt/bin:/usr/bin") => executableExists(program, path, fs);
