@@ -190,15 +190,6 @@ export function restorePage(settings: Settings, page: string): Settings {
   return next;
 }
 
-export const WALLPAPERS = [
-  { id: "aresta-light", name: "Aresta Light", from: "#dfe9f5", to: "#9ec3ea" },
-  { id: "aresta-dark", name: "Aresta Dark", from: "#1b2333", to: "#3a4b6b" },
-  { id: "nosferatu-light", name: "Nosferatu Light", from: "#f4f1ea", to: "#cbb994" },
-  { id: "nosferatu", name: "Nosferatu", from: "#17191b", to: "#5a4128" },
-  { id: "omarchy-dunes", name: "Dunes", from: "#e8c9a0", to: "#a0603a" },
-  { id: "omarchy-night", name: "Night", from: "#0f1424", to: "#2c3c6c" },
-];
-
 const titleAlignOptions: Option[] = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
 const titleContentOptions: Option[] = [{ value: "title", label: "Title" }, { value: "icon", label: "App icon" }, { value: "both", label: "Both" }];
 const buttonPositionOptions: Option[] = [{ value: "left", label: "Left" }, { value: "right", label: "Right" }];

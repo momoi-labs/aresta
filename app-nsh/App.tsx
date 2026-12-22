@@ -183,6 +183,12 @@ export function App() {
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "segment":
       case "schedule":
+        if (key === "bar_desktops_position" || key === "search_selection")
+          return (
+            <View class="w-[200px] max-w-full">
+              <Select accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled} onChange={(v) => v && set(key, v)} />
+            </View>
+          );
         return (
           <View class={row.type === "schedule" ? (isPhoneViewport() ? "w-[240px] max-w-full" : "w-[260px] max-w-full") : "max-w-full"}>
             <RadioGroup accessibilityLabel={row.label} variant="segmented" orientation="horizontal" value={str(key)} options={(row.options ?? []).map((o) => ({ ...o, disabled }))} onChange={(v) => set(key, v)} />

@@ -95,8 +95,9 @@ export function BarPreview(p: PreviewProps) {
   const pos = String(p.s.bar_desktops_position);
   return (
     <Frame label="Menu bar preview" disabled={p.disabled}>
-      <Desk t={p.t} class="h-[72px]">
-        <View class="flex-row items-center gap-2 px-2" style={{ height: Math.max(20, Math.min(36, num(p.s, "bar_height"))), backgroundColor: p.t.background, opacity: Math.max(0.25, num(p.s, "bar_opacity") / 100) }}>
+      <View class="h-[72px] rounded-[8px] overflow-hidden" style={{ backgroundColor: p.t.accent }}>
+        <View class="relative flex-row items-center gap-2 px-2" style={{ height: Math.max(20, Math.min(36, num(p.s, "bar_height"))) }}>
+          <View class="absolute inset-0" style={{ backgroundColor: p.t.background, opacity: num(p.s, "bar_opacity") / 100 }} />
           <Icon name="command" size={12} tone="inherit" />
           <Text class="text-xs font-bold" style={{ color: p.t.foreground }}>Files</Text>
           {pos === "menus" ? strip : null}
@@ -104,7 +105,7 @@ export function BarPreview(p: PreviewProps) {
           {pos === "status" ? strip : null}
           <Text class="text-xs" style={{ color: p.t.foreground }}>Tue 22 Dec  13:20</Text>
         </View>
-      </Desk>
+      </View>
     </Frame>
   );
 }
