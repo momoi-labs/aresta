@@ -1,4 +1,4 @@
-import { computed, effect, Image, mount, Scroll, signal, Text, View, type JSX } from "nsh";
+import { computed, effect, Image, mount, Scroll, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import {
   Alert,
@@ -15,7 +15,7 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, quakeWidth, restorePage, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, QUAKE_SCREEN, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { PREVIEWS, wallpaperImage } from "./previews";
 import { SectionIcon } from "./section-icons";
@@ -40,23 +40,29 @@ export function App() {
   const highlight = signal("");
   const tick = signal(1);
   const animDark = signal(false);
-  const stage = signal({ width: 0, height: 120 });
+  const stage = signal({ width: 0, height: 0 });
   const rootWidth = signal(1040);
   const shortcutError = signal("");
+  const notice = signal<{ key: string; text: string }>({ key: "", text: "" });
   let anim: ReturnType<typeof setInterval> | undefined;
+  function stopAnimation() {
+    if (anim) clearInterval(anim);
+    anim = undefined;
+    if (tick() !== 1) tick.set(1);
+  }
   function play() {
     if (!flag("transitions_enabled")) return;
-    if (anim) clearInterval(anim);
+    stopAnimation();
+    const katana = str("transitions_style") === "katana";
+    const duration = katana ? 600 : 840;
+    const started = Date.now();
     animDark.set(!animDark());
     tick.set(0);
     anim = setInterval(() => {
-      const next = Math.min(1, tick() + 0.04);
-      tick.set(next);
-      if (next >= 1 && anim) {
-        clearInterval(anim);
-        anim = undefined;
-      }
-    }, 30);
+      const t = Math.min(1, (Date.now() - started) / duration);
+      tick.set(katana ? t : 1 - (1 - t) ** 3);
+      if (t >= 1) stopAnimation();
+    }, 16);
   }
   const now = signal(clock());
   const checkedAt = signal(clock());
@@ -68,6 +74,7 @@ export function App() {
     const boot = bootState(snap, DEFAULTS);
     snapshot.set({ ...snap, themes: boot.themes });
     settings.set(boot.settings);
+    styleArmed = true;
   });
 
   const recheck = () =>
@@ -84,10 +91,32 @@ export function App() {
   const flag = (key: string) => get(key) === true;
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
+  const screen = () => {
+    const size = windowSize();
+    const width = Math.max(1, Math.round(size?.width || QUAKE_SCREEN.width));
+    const height = Math.max(1, Math.round(size?.height || QUAKE_SCREEN.height));
+    return { width, height, consoleArea: Math.max(1, height - num("bar_height")) };
+  };
   const set = (key: string, value: string | number | boolean) => {
     const next = { ...settings(), [key]: value };
-    settings.set(key === "quake_width" ? clampQuakeCenter(next) : next);
+    const sc = screen();
+    settings.set(key === "quake_width" ? clampQuakeCenter(next, sc.width, sc.consoleArea) : next);
   };
+  let styleArmed = false;
+  let lastStyle = "";
+  effect(() => {
+    const enabled = flag("transitions_enabled");
+    const style = str("transitions_style");
+    untracked(() => {
+      if (!enabled) stopAnimation();
+      else if (styleArmed && style !== lastStyle) play();
+      lastStyle = style;
+    });
+  });
+  effect(() => {
+    section();
+    untracked(() => (notice().text ? notice.set({ key: "", text: "" }) : undefined));
+  });
 
   const themes = () => snapshot().themes;
   const themeById = (id: string): OmarchyTheme => themes().find((t) => t.id === id) ?? FIXTURE_THEMES.find((t) => t.id === id) ?? FIXTURE_THEMES[0];
@@ -168,9 +197,23 @@ export function App() {
     return list;
   };
 
+  function resetShortcut(row: RowSpec, key: string) {
+    const value = String(DEFAULTS[key] ?? "");
+    const taken = value ? shortcutConflict(settings(), key, value) : null;
+    if (taken) return notice.set({ key, text: `${formatShortcutKeys(value).join("+")} is already used by ${taken}, so ${row.label} kept its shortcut` });
+    notice.set({ key: "", text: "" });
+    set(key, value);
+  }
+
+  function restoreSection() {
+    const r = restoreDefaults(settings(), section());
+    settings.set(r.settings);
+    notice.set(r.held.length ? { key: "restore", text: `${r.held.map((b) => formatShortcutKeys(b).join("+")).join(", ")} ${r.held.length > 1 ? "are" : "is"} already in use, so ${r.held.length > 1 ? "those shortcuts were" : "that shortcut was"} not restored` } : { key: "", text: "" });
+  }
+
   function shortcutControl(row: RowSpec, key: string, disabled: boolean) {
     const keys = formatShortcutKeys(str(key));
-    const modified = str(key) !== String(DEFAULTS[key] ?? "");
+    const modified = (canonicalChord(str(key)) ?? str(key)) !== (canonicalChord(String(DEFAULTS[key] ?? "")) ?? String(DEFAULTS[key] ?? ""));
     if (editing() === key && !disabled)
       return (
         <Recorder
@@ -202,12 +245,13 @@ export function App() {
       <View class="flex-row items-center gap-1.5">
         <BaseButton accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => {
           shortcutError.set("");
+          notice.set({ key: "", text: "" });
           editing.set(key);
         }} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
           {keys.length ? <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>}
         </BaseButton>
         {modified ? (
-          <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => set(key, DEFAULTS[key])} class="h-5 w-5 rounded-full bg-secondary items-center justify-center">
+          <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => resetShortcut(row, key)} class="h-5 w-5 rounded-full bg-secondary items-center justify-center">
             <Icon name="rotate-ccw" size={11} tone="muted" />
           </BaseButton>
         ) : null}
@@ -221,7 +265,7 @@ export function App() {
       case "toggle":
         return <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "slider":
-        if (key === "quake_width" && num(key) <= 0) return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(0))} text="Auto" min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
+        if (key === "quake_width" && num(key) <= 0) return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(0, screen().width, screen().consoleArea))} text="Auto" min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={num(key)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "stepper":
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
@@ -288,6 +332,7 @@ export function App() {
     if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
     if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
+    if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
     return row.hint;
   }
 
@@ -295,7 +340,7 @@ export function App() {
     if (row.type === "appearance_preview") return <AppearancePreview />;
     const disabled = groupDisabled || !requiresMet(row.requires);
     const preview = PREVIEWS[row.type];
-    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, dark: animDark(), stage: stage(), onStage: (v) => (v.width !== stage().width || v.height !== stage().height ? stage.set(v) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
+    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, dark: animDark(), stage: stage(), screen: screen(), onStage: (v) => (v.width !== stage().width || v.height !== stage().height ? stage.set(v) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
     const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
     return highlight() === `${section()}:${row.label}` ? <View class="rounded-[12px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
@@ -575,8 +620,9 @@ export function App() {
       ) : (
         <View class="gap-6">
           {current().groups.map((g) => renderGroup(g))}
+          {notice().key === "restore" ? <Alert tone="warning" description={notice().text} /> : null}
           <View class="flex-row justify-end">
-            <ActionButton label="Restore Defaults" onPress={() => settings.set(restorePage(settings(), section()))} />
+            <ActionButton label="Restore Defaults" onPress={restoreSection} />
           </View>
         </View>
       )}

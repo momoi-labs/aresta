@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeWidth, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -424,12 +424,13 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("label:Console center");
     await app.press("text:Animations");
     await app.waitFor("label:Transition preview");
-    await app.press("role:radio[Katana]");
     expect(app.shows("text:Next: Aresta Light to Aresta Dark")).toBe(true);
-    await app.press("role:button[Preview]");
+    await app.press("role:radio[Katana]");
     await app.waitFor("text:Next: Aresta Dark to Aresta Light");
     await app.press("role:button[Preview]");
     await app.waitFor("text:Next: Aresta Light to Aresta Dark");
+    await app.press("role:button[Preview]");
+    await app.waitFor("text:Next: Aresta Dark to Aresta Light");
     await app.press("role:switch[Use Aresta transitions]");
     await app.waitFor("text:Turn on Aresta transitions to preview them");
     expect(app.enabled("role:button[Preview]")).toBe(false);
@@ -465,15 +466,59 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
   });
 
   test("quake_width 0 resolves to the automatic Quake.js width", () => {
-    expect(quakeWidth(0)).toBe(56.25);
-    expect(quakeWidth(0, { width: 1280, height: 1024 })).toBe(75);
+    expect(Math.round(quakeWidth(0) * 100) / 100).toBe(54.74);
     expect(quakeWidth(20)).toBe(34);
-    expect(JSON.stringify(quakeCenterBounds(0))).toBe('{"min":31,"max":69}');
-    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }).quake_center).toBe(31);
+    expect(JSON.stringify(quakeCenterBounds(0))).toBe('{"min":30,"max":70}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }).quake_center).toBe(30);
+  });
+
+  test("quake auto width and center bounds use the real screen and console area", () => {
+    expect(quakeWidth(0, 1280, Math.max(1, 1024 - 29))).toBe(75);
+    expect(quakeWidth(0, 1280, Math.max(1, 1024 - 0))).toBe(75);
+    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024 - 29))).toBe('{"min":40,"max":60}');
+    expect(JSON.stringify(quakeCenterBounds(0, 1280, 1024))).toBe('{"min":40,"max":60}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }, 1280, 995).quake_center).toBe(40);
+    expect(Math.round(quakeWidth(0, 2560, 1440 - 29) * 100) / 100).toBe(55.12);
+    expect(quakeWidth(0, 800, 400)).toBe(50);
+  });
+
+  test("changing the transition style plays it, and turning transitions off stops playback", async () => {
+    const app = await open("App.tsx", { ...DESKTOP, clock: {} });
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Animations");
+    await app.waitFor("label:Transition at rest");
+    await app.clock!.pause();
+    await app.press("role:radio[Omarchy wipe]");
+    expect(app.shows("label:Transition playing")).toBe(true);
+    expect(app.shows("text:Next: Aresta Dark to Aresta Light")).toBe(true);
+    await app.clock!.runFor(1000);
+    expect(app.shows("label:Transition at rest")).toBe(true);
+    await app.press("role:button[Preview]");
+    expect(app.shows("label:Transition playing")).toBe(true);
+    await app.clock!.runFor(200);
+    expect(app.shows("label:Transition playing")).toBe(true);
+    await app.press("role:switch[Use Aresta transitions]");
+    expect(app.shows("label:Transition at rest")).toBe(true);
+    await app.press("role:switch[Use Aresta transitions]");
+    expect(app.shows("label:Transition at rest")).toBe(true);
+    expect(app.shows("label:Transition playing")).toBe(false);
+    await app.press("role:radio[Katana]");
+    expect(app.shows("label:Transition playing")).toBe(true);
   });
 
   test("shortcut chords need a modifier and a key, and duplicates are refused", async () => {
-    expect(JSON.stringify(normalizeChord("super + x"))).toBe('{"chord":"SUPER + X"}');
+    expect(JSON.stringify(normalizeChord("super + x"))).toBe('{"chord":"SUPER + code:53"}');
+    expect(formatShortcutKeys("SUPER + code:53").join("+")).toBe("Super+X");
+    expect(formatShortcutKeys("SUPER + code:25").join("+")).toBe("Super+W");
+    expect(formatShortcutKeys("SUPER + code:44").join("+")).toBe("Super+J");
+    expect(JSON.stringify(normalizeChord("SHIFT + X"))).toBe('{"error":"Add Super, Ctrl or Alt to the key"}');
+    expect(JSON.stringify(normalizeChord("SUPER + code:50"))).toBe('{"error":"A modifier key cannot be the main key"}');
+    expect(JSON.stringify(normalizeChord("SUPER + code:133"))).toBe('{"error":"A modifier key cannot be the main key"}');
+    expect(JSON.stringify(normalizeChord("CTRL + code:8"))).toBe('{"error":"A modifier key cannot be the main key"}');
+    expect(canonicalChord("Super+W")).toBe(canonicalChord("SUPER + code:25"));
+    expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + code:25")).toBe("Close window (Omarchy)");
+    expect(shortcutConflict({ ...DEFAULTS, shortcut_cycle: "SUPER + code:44" }, "shortcut_quit", "SUPER + J")).toBe("Cycle windows of the same app");
+    expect(shortcutConflict({ ...DEFAULTS, shortcut_cycle: "SUPER + J" }, "shortcut_quit", "SUPER + code:44")).toBe("Cycle windows of the same app");
     expect(JSON.stringify(normalizeChord("ALT + SUPER + `"))).toBe('{"chord":"SUPER + ALT + code:49"}');
     expect("error" in normalizeChord("X")).toBe(true);
     expect("error" in normalizeChord("SUPER + SHIFT")).toBe(true);
@@ -488,7 +533,15 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("label:Quit app shortcut");
     await app.type("label:Quit app shortcut", "X");
     await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Add Super, Ctrl, Alt or Shift to the key");
+    await app.waitFor("text:Add Super, Ctrl or Alt to the key");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SHIFT + X");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("text:Add Super, Ctrl or Alt to the key");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + code:25");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("text:Super+W is already used by Close window (Omarchy)");
     await app.clear("label:Quit app shortcut");
     await app.type("label:Quit app shortcut", "SUPER + W");
     await app.submit("label:Quit app shortcut");
@@ -532,5 +585,37 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:Panel background opacity")).toBe(true);
     expect(app.shows("text:Theme Preview")).toBe(true);
     expect(app.shows("role:button[Apply]")).toBe(true);
+  });
+
+  test("Restore Defaults and Reset skip a default shortcut that is already in use", async () => {
+    const taken = { ...DEFAULTS, shortcut_switcher_next: "SUPER + K", shortcut_quit: "SUPER + code:23", switcher_enabled: false };
+    const r = restoreDefaults(taken, "switcher");
+    expect(r.settings.shortcut_switcher_next).toBe("SUPER + K");
+    expect(r.settings.switcher_enabled).toBe(true);
+    expect(JSON.stringify(r.held)).toBe('["SUPER + code:23"]');
+    const both = restoreDefaults({ ...DEFAULTS, shortcut_switcher_next: "SUPER + SHIFT + code:23", shortcut_switcher_previous: "SUPER + code:23" }, "switcher");
+    expect(both.held.length).toBe(0);
+    expect(both.settings.shortcut_switcher_next).toBe("SUPER + code:23");
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:App Switcher");
+    await app.press("role:button[Edit Switch apps]");
+    await app.type("label:Switch apps shortcut", "SUPER + K");
+    await app.submit("label:Switch apps shortcut");
+    await app.waitFor("label:Switch apps: Super+K");
+    await app.press("text:Shortcuts");
+    await app.press("role:button[Edit Quit app]");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + TAB");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("label:Quit app: Super+Tab");
+    await app.press("text:App Switcher");
+    await app.press("role:button[Reset Switch apps]");
+    await app.waitFor("text:Super+Tab is already used by Quit app, so Switch apps kept its shortcut");
+    expect(app.shows("label:Switch apps: Super+K")).toBe(true);
+    await app.press("role:button[Restore Defaults]");
+    await app.waitFor("text:Super+Tab is already in use, so that shortcut was not restored");
+    expect(app.shows("label:Switch apps: Super+K")).toBe(true);
+    expect(app.shows("label:Switch apps backwards: Super+Shift+Tab")).toBe(true);
   });
 });

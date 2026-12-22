@@ -191,10 +191,7 @@ export const PAGES: Record<string, string[]> = {
 };
 
 export function restorePage(settings: Settings, page: string): Settings {
-  const keys = PAGES[page] ?? [];
-  const next: Settings = { ...settings, ...Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])) };
-  if (page === "appearance") next.appearance_mode = DEFAULTS.appearance_mode;
-  return next;
+  return restoreDefaults(settings, page).settings;
 }
 
 const titleAlignOptions: Option[] = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
@@ -444,22 +441,50 @@ export function uiSwatches(t: OmarchyTheme): [string, string][] {
 }
 
 const MODIFIERS: Record<string, string> = { SUPER: "Super", SHIFT: "Shift", ALT: "Alt", CTRL: "Ctrl", CONTROL: "Ctrl" };
-const KEYCODES: Record<string, string> = { "code:49": "`", "code:23": "Tab" };
+const MODIFIER_KEYCODES = [37, 50, 62, 64, 105, 108, 133, 134];
+
+export function keycodeLabel(code: number): string {
+  const pick = (row: string, first: number) => row.charAt(code - first);
+  if (code === 9) return "Esc";
+  if (code >= 10 && code <= 21) return pick("1234567890-=", 10);
+  if (code === 22) return "Backspace";
+  if (code === 23) return "Tab";
+  if (code >= 24 && code <= 35) return pick("QWERTYUIOP[]", 24);
+  if (code === 36) return "Return";
+  if (code >= 38 && code <= 49) return pick("ASDFGHJKL;'`", 38);
+  if (code === 51) return "\\";
+  if (code >= 52 && code <= 61) return pick("ZXCVBNM,./", 52);
+  if (code === 65) return "Space";
+  if (code >= 67 && code <= 76) return `F${code - 66}`;
+  const named: Record<number, string> = { 95: "F11", 96: "F12", 110: "Home", 111: "Up", 112: "Page Up", 113: "Left", 114: "Right", 115: "End", 116: "Down", 117: "Page Down", 118: "Insert", 119: "Delete" };
+  return named[code] ?? `Key ${code}`;
+}
 
 export function formatShortcutKeys(raw: string): string[] {
   return raw
     .split("+")
     .map((t) => t.trim())
     .filter(Boolean)
-    .map((t) => MODIFIERS[t.toUpperCase()] ?? KEYCODES[t.toLowerCase()] ?? t);
+    .map((t) => {
+      const code = /^code:(\d+)$/i.exec(t);
+      return MODIFIERS[t.toUpperCase()] ?? (code ? keycodeLabel(Number(code[1])) : t);
+    });
 }
 
 const CHORD_MODIFIERS = ["SUPER", "CTRL", "ALT", "SHIFT"];
-const NAMED_KEYS: Record<string, string> = { "`": "code:49", TAB: "code:23", SPACE: "SPACE", RETURN: "RETURN", ENTER: "RETURN", ESC: "ESCAPE", ESCAPE: "ESCAPE", BACKSPACE: "BACKSPACE", HOME: "HOME", END: "END", UP: "UP", DOWN: "DOWN", LEFT: "LEFT", RIGHT: "RIGHT", "PAGE UP": "PAGE UP", "PAGE DOWN": "PAGE DOWN", INSERT: "INSERT", DELETE: "DELETE" };
+const KEY_ALIASES: Record<string, string> = { ENTER: "Return", ESCAPE: "Esc", PAGEUP: "Page Up", PAGEDOWN: "Page Down", PGUP: "Page Up", PGDN: "Page Down", DEL: "Delete", INS: "Insert" };
 export const OMARCHY_LOCKED: { label: string; chord: string }[] = [
   { label: "Close window", chord: "SUPER + W" },
   { label: "Minimize to the Dock", chord: "SUPER + M" },
 ];
+
+function keycodeFor(key: string): number | null {
+  const code = /^CODE:(\d+)$/i.exec(key);
+  if (code) return Number(code[1]);
+  const label = KEY_ALIASES[key.toUpperCase()] ?? key;
+  for (let c = 9; c <= 119; c++) if (keycodeLabel(c).toUpperCase() === label.toUpperCase()) return c;
+  return null;
+}
 
 export function normalizeChord(raw: string): { chord: string } | { error: string } {
   const parts = raw.split("+").map((t) => t.trim().toUpperCase()).filter(Boolean);
@@ -473,23 +498,46 @@ export function normalizeChord(raw: string): { chord: string } | { error: string
   }
   if (keys.length === 0) return { error: "Add a key after the modifiers, like Super+X" };
   if (keys.length > 1) return { error: "Use one key with the modifiers" };
-  const key = keys[0];
-  const named = NAMED_KEYS[key] ?? (/^F([1-9]|1[0-2])$/.test(key) || /^CODE:\d+$/.test(key) ? key.toLowerCase().replace(/^f/, "F") : /^[A-Z0-9\-=\[\];',./\\]$/.test(key) ? key : null);
-  if (!named) return { error: `"${keys[0]}" is not a key Aresta can bind` };
-  if (mods.size === 0) return { error: "Add Super, Ctrl, Alt or Shift to the key" };
-  return { chord: [...CHORD_MODIFIERS.filter((m) => mods.has(m)), named].join(" + ") };
+  const code = keycodeFor(keys[0]);
+  if (code === null) return { error: `"${keys[0]}" is not a key Aresta can bind` };
+  if (code <= 8 || MODIFIER_KEYCODES.includes(code)) return { error: "A modifier key cannot be the main key" };
+  if (![...mods].some((m) => m !== "SHIFT")) return { error: "Add Super, Ctrl or Alt to the key" };
+  return { chord: [...CHORD_MODIFIERS.filter((m) => mods.has(m)), `code:${code}`].join(" + ") };
+}
+
+export function canonicalChord(raw: string): string | null {
+  const n = normalizeChord(raw);
+  return "chord" in n ? n.chord : null;
 }
 
 export function shortcutConflict(settings: Settings, key: string, chord: string): string | null {
-  const target = normalizeChord(chord);
-  if (!("chord" in target)) return null;
-  for (const locked of OMARCHY_LOCKED) if (locked.chord === target.chord) return `${locked.label} (Omarchy)`;
+  const target = canonicalChord(chord);
+  if (!target) return null;
+  for (const locked of OMARCHY_LOCKED) if (canonicalChord(locked.chord) === target) return `${locked.label} (Omarchy)`;
   for (const [other, value] of Object.entries(settings)) {
     if (!other.startsWith("shortcut_") || other === key || typeof value !== "string" || !value) continue;
-    const n = normalizeChord(value);
-    if ("chord" in n && n.chord === target.chord) return shortcutLabel(other);
+    if (canonicalChord(value) === target) return shortcutLabel(other);
   }
   return null;
+}
+
+export function restoreDefaults(settings: Settings, page: string): { settings: Settings; held: string[] } {
+  const keys = (PAGES[page] ?? []).filter((k) => settings[k] !== DEFAULTS[k]);
+  const changes = new Set(keys);
+  const held: string[] = [];
+  const holds = (k: string) => {
+    const value = DEFAULTS[k];
+    if (!k.startsWith("shortcut_") || typeof value !== "string" || !value) return false;
+    const target = canonicalChord(value);
+    return Object.entries(settings).some(([other, v]) => other.startsWith("shortcut_") && other !== k && !changes.has(other) && typeof v === "string" && !!v && canonicalChord(v) === target);
+  };
+  for (let k = [...changes].find(holds); k; k = [...changes].find(holds)) {
+    changes.delete(k);
+    held.push(String(DEFAULTS[k]));
+  }
+  const next: Settings = { ...settings, ...Object.fromEntries([...changes].map((k) => [k, DEFAULTS[k]])) };
+  if (page === "appearance") next.appearance_mode = DEFAULTS.appearance_mode;
+  return { settings: next, held };
 }
 
 function shortcutLabel(key: string): string {
@@ -548,20 +596,22 @@ export const FIXTURE_NOW = "2026-12-22T14:00:00";
 
 export const QUAKE_SCREEN = { width: 1920, height: 1080 };
 
-export function quakeWidth(size: number, screen = QUAKE_SCREEN): number {
-  const minWidth = Math.min(79, Math.max(34, Math.ceil(25600 / screen.width)));
-  const automatic = Math.min(Math.max(75, minWidth), (screen.height * 100) / screen.width);
+const defaultConsoleArea = () => Math.max(1, QUAKE_SCREEN.height - Number(DEFAULTS.bar_height ?? 0));
+
+export function quakeWidth(size: number, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): number {
+  const minWidth = Math.min(79, Math.max(34, Math.ceil(25600 / screenWidth)));
+  const automatic = Math.min(Math.max(75, minWidth), (consoleArea * 100) / screenWidth);
   return Math.max(minWidth, Math.min(96, size > 0 ? size : automatic));
 }
 
-export function quakeCenterBounds(width: number): { min: number; max: number } {
-  const w = quakeWidth(width);
+export function quakeCenterBounds(size: number, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): { min: number; max: number } {
+  const w = quakeWidth(size, screenWidth, consoleArea);
   const limit = 2 + w / 2;
   return { min: Math.ceil(limit), max: Math.floor(100 - limit) };
 }
 
-export function clampQuakeCenter(settings: Settings): Settings {
-  const b = quakeCenterBounds(Number(settings.quake_width));
+export function clampQuakeCenter(settings: Settings, screenWidth = QUAKE_SCREEN.width, consoleArea = defaultConsoleArea()): Settings {
+  const b = quakeCenterBounds(Number(settings.quake_width), screenWidth, consoleArea);
   const c = Number(settings.quake_center);
   const next = Math.max(b.min, Math.min(b.max, c));
   return next === c ? settings : { ...settings, quake_center: next };
