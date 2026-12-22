@@ -28,6 +28,12 @@ export interface Gallery {
   place?: string;
 }
 
+export interface RevertedToggle {
+  toggle: string;
+  backup: string;
+  shown: string;
+}
+
 export interface BackendEvents {
   say: (message: Message) => void;
   rescan: () => void;
@@ -356,15 +362,39 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     return next;
   };
 
-  const turnOff = async (toggle: string) => {
-    const file = `${state}/toggles/hypr/${toggle}.lua`;
+  const togglePath = (toggle: string) => `${state}/toggles/hypr/${toggle}.lua`;
+
+  const turnOff = async (toggle: string): Promise<RevertedToggle[]> => {
+    const affected: string[] = [];
+    for (const name of toggle.startsWith("corners-") ? ["corners-sharp", "corners-rounded"] : [toggle]) if ((await fs.kind(togglePath(name))) === "file") affected.push(name);
+    if (!affected.length) throw new Error(`Toggle file not found: ${short(togglePath(toggle))}`);
     const folder = await freePath((suffix) => `${home}/.local/state/aresta/backups/toggles/${stamp(a.now())}${suffix}`);
     await fs.makeFolder(folder);
-    await fs.write(`${folder}/${toggle}.lua`, await fs.bytes(file));
+    for (const name of affected) await fs.write(`${folder}/${name}.lua`, await fs.bytes(togglePath(name)));
     const [command, ...args] = TOGGLES[toggle].off;
-    await run(command, ...args);
-    if ((await fs.kind(file)) !== "missing") await fs.remove(file);
-    await run("hyprctl", "reload");
+    const { code, stderr } = await a.run(command, args);
+    if (code !== 0 && code !== 127) throw new Error(stderr.trim() || `${command}: exit status ${code}`);
+    let removed = false;
+    for (const name of affected) {
+      if ((await fs.kind(togglePath(name))) === "missing") continue;
+      await fs.remove(togglePath(name));
+      removed = true;
+    }
+    if (code === 127 || removed) await run("hyprctl", "reload");
+    return affected.map((name) => ({ toggle: name, backup: `${folder}/${name}.lua`, shown: short(`${folder}/${name}.lua`) }));
+  };
+
+  const undoTurnOff = async ({ toggle, backup }: RevertedToggle): Promise<boolean> => {
+    const before = await fs.bytes(backup);
+    const [command, ...args] = TOGGLES[toggle].undo;
+    const { code } = await a.run(command, args);
+    const after = await fs.bytes(togglePath(toggle)).catch(() => null);
+    if (code !== 0 || after?.length !== before.length || !before.every((byte, i) => byte === after[i])) {
+      await fs.makeFolder(parent(togglePath(toggle)));
+      await fs.write(togglePath(toggle), before);
+      await run("hyprctl", "reload");
+    }
+    return true;
   };
 
   return {
@@ -435,13 +465,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           return file ? importText(file.name, new TextDecoder().decode(file.data)) : null;
         })(),
       ),
-    turnOff: (toggles: string[]) =>
-      track(
-        (async () => {
-          for (const toggle of toggles) await turnOff(toggle);
-          events.rescan();
-        })(),
-      ),
+    turnOff: (toggle: string) => track(turnOff(toggle)).finally(events.rescan),
+    undoTurnOff: (entry: RevertedToggle) => track(undoTurnOff(entry)).finally(events.rescan),
     previewQuake: () => track(run("omarchy-shell", "aresta.quake", "preview")),
     autoStatus: () => fs.text(`${home}/.local/state/aresta/auto-status`).catch(() => ""),
   };

@@ -304,6 +304,24 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(restorePage(dark, "appearance")).toEqual({ ...DEFAULTS, appearance_mode: "dark" });
   });
 
+  test("Doctor Turn Off shows the Reverted card and Undo restores the override", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Doctor");
+    await app.waitFor('text:Omarchy "Sharp corners" is on');
+    expect(app.shows("text:Reverted")).toBe(false);
+    await app.press("role:button[Turn Off Sharp corners]");
+    await app.waitFor("text:Reverted");
+    expect(app.shows("text:Sharp corners turned off")).toBe(true);
+    expect(app.shows("text:Backup: ~/.local/state/aresta/backups/toggles/20261222-140000/corners-sharp.lua")).toBe(true);
+    expect(app.shows('text:Omarchy "Sharp corners" is on')).toBe(false);
+    expect(app.shows("text:2 issues found")).toBe(true);
+    await app.press("role:button[Undo Sharp corners]");
+    await app.waitFor('text:Omarchy "Sharp corners" is on');
+    expect(app.shows("text:Reverted")).toBe(false);
+    expect(app.shows("text:3 issues found")).toBe(true);
+  });
+
   test("Windows sliders and steppers follow their parent toggles", async () => {
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
@@ -321,7 +339,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
   test("Shortcuts show Kbd chords and Doctor shows its badge and checks", async () => {
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
-    expect(app.shows("text:2")).toBe(true);
+    expect(app.shows("text:3")).toBe(true);
     await app.press("text:Shortcuts");
     await app.waitFor("text:Keyboard Shortcuts");
     expect(app.shows("label:Quit app: Super+Q")).toBe(true);
@@ -329,7 +347,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("label:Cycle windows of the same app: Super+`")).toBe(true);
     expect(app.shows("text:Super")).toBe(true);
     await app.press("text:Doctor");
-    await app.waitFor("text:2 issues found");
+    await app.waitFor("text:3 issues found");
     expect(app.shows("text:Polkit agent running")).toBe(true);
     expect(app.shows("text:err")).toBe(false);
     expect(app.shows("text:warn")).toBe(false);
@@ -1415,10 +1433,33 @@ describe("aresta-settings host backend", () => {
     expect(doctorReport(scan, "0.1.0", "14:00", HOME).includes("Fix: omarchy-hyprland-corners theme")).toBe(true);
     a.log.length = 0;
     a.replies["hyprctl"] = {};
-    await b.turnOff(["corners-sharp"]);
+    const backup = `${HOME}/.local/state/aresta/backups/toggles/20261222-140000/corners-sharp.lua`;
+    const entries = await b.turnOff("corners-sharp");
+    expect(entries).toEqual([{ toggle: "corners-sharp", backup, shown: backup.replace(HOME, "~") }]);
     expect(a.files.has(file)).toBe(false);
     expect(a.files.get(`${HOME}/.local/state/aresta/backups/toggles/20261222-140000/corners-sharp.lua`) !== undefined).toBe(true);
     expect(a.log.filter((line) => /^(omarchy|hyprctl)/.test(line))).toEqual(["omarchy-hyprland-corners theme", "hyprctl reload"]);
+    a.log.length = 0;
+    expect(await b.undoTurnOff(entries![0])).toBe(true);
+    expect(await a.fs.text(file)).toBe("-- sharp");
+    expect(a.log.filter((line) => /^(omarchy|hyprctl)/.test(line))).toEqual(["omarchy-hyprland-corners sharp", "hyprctl reload"]);
+    expect((await scanHost(a, DEFAULTS, false)).issues.some((issue) => issue.toggle === "corners-sharp")).toBe(true);
+  });
+
+  test("Turn Off backs up both corner toggles and a failed command keeps them", async () => {
+    const folder = `${HOME}/.local/state/omarchy/toggles/hypr`;
+    const { a, b, said } = backendOn({ [`${folder}/corners-sharp.lua`]: "-- sharp", [`${folder}/corners-rounded.lua`]: "-- rounded" });
+    a.replies["omarchy-hyprland-corners"] = { code: 1, stderr: "no luck" };
+    expect(await b.turnOff("corners-rounded")).toBe(undefined);
+    expect(said[said.length - 1]).toEqual({ text: "no luck", details: undefined, failed: true });
+    expect(a.files.has(`${folder}/corners-sharp.lua`)).toBe(true);
+    a.replies["omarchy-hyprland-corners"] = { code: 127 };
+    const entries = await b.turnOff("corners-rounded");
+    expect(entries?.map((entry) => entry.toggle)).toEqual(["corners-sharp", "corners-rounded"]);
+    expect([...a.files.keys()].some((path) => path.startsWith(folder))).toBe(false);
+    await b.undoTurnOff(entries![1]);
+    expect(await a.fs.text(`${folder}/corners-rounded.lua`)).toBe("-- rounded");
+    expect(a.files.has(`${folder}/corners-sharp.lua`)).toBe(false);
   });
 
   test("Doctor reports broken settings lines", async () => {

@@ -15,7 +15,7 @@ import {
 import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
-import { chooseMode, createBackend, type Gallery, type Message } from "./backend";
+import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost, TOGGLES, type Scan } from "./doctor";
 import { alpha, mix, palette, svg, type Draw } from "./drawing";
 import find from "./assets/find.svg";
@@ -64,6 +64,7 @@ export function App() {
   const failure = signal("");
   const transfer = signal<Message | null>(null);
   const report = signal("");
+  const reverted = signal<RevertedToggle[]>([]);
 
   void loadHostSnapshot().then((snap) => {
     const boot = bootState(snap, DEFAULTS);
@@ -282,7 +283,7 @@ export function App() {
     forward.set(stack.slice(1));
   };
 
-  const checks = computed(() => (snapshot().source === "host" ? scanChecks(scan()) : snapshot().checks));
+  const checks = computed(() => (snapshot().source === "host" ? scanChecks(scan()) : snapshot().checks.filter((check) => !reverted().some((entry) => entry.toggle === check.toggle))));
   const issues = () => checks().filter((c) => c.level !== "ok");
   const hasErrors = () => issues().some((c) => c.level === "err");
 
@@ -437,7 +438,16 @@ export function App() {
     report.set(text);
   }
 
-  const turnOff = (toggles: string[]) => void backend.then((b) => b.turnOff([...new Set(toggles)]));
+  async function turnOff(toggle: string) {
+    failure.set("");
+    const entries = await (await backend).turnOff(toggle);
+    if (entries) reverted.set([...reverted().filter((old) => !entries.some((entry) => entry.toggle === old.toggle)), ...entries]);
+  }
+
+  async function undoTurnOff(entry: RevertedToggle) {
+    failure.set("");
+    if (await (await backend).undoTurnOff(entry)) reverted.set(reverted().filter((old) => old.toggle !== entry.toggle));
+  }
 
   function control(row: RowSpec, disabled: () => boolean): JSX.Element {
     const key = row.key ?? "";
@@ -711,6 +721,15 @@ export function App() {
       </BaseButton>
     );
     const large = "h-7 px-2.5 rounded-[7px] bg-muted border-foreground/[0.064]";
+    const revertedRow = (entry: RevertedToggle) => (
+      <View class="min-h-12 py-2 px-3 flex-row items-center gap-3.5">
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text class="text-[13px] leading-[18px] text-foreground truncate">{`${TOGGLES[entry.toggle].label} turned off`}</Text>
+          <Text class="text-[11px] leading-[15px] text-muted-foreground" numberOfLines={1} style={{ textOverflow: "ellipsis-middle" }}>{`Backup: ${entry.shown}`}</Text>
+        </View>
+        {button("Undo", "h-[26px] px-[11px] rounded-[7px] bg-muted border-foreground/[0.064]", () => void undoTurnOff(entry), `Undo ${TOGGLES[entry.toggle].label}`)}
+      </View>
+    );
     const issue = (c: DoctorCheck) => (
       <View class="p-3 gap-2">
         <View class="flex-row items-center gap-3">
@@ -721,7 +740,7 @@ export function App() {
               <Text class="text-[12px] leading-[17px] text-muted-foreground">{c.detail}</Text>
             </View>
           </View>
-          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted border-foreground/[0.064]", () => turnOff([c.toggle ?? ""])) : null}
+          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted border-foreground/[0.064]", () => void turnOff(c.toggle ?? "")) : null}
         </View>
         {c.affects?.length ? (
           <View class="pl-7 gap-1">
@@ -749,7 +768,7 @@ export function App() {
             <View class={`p-[18px] gap-3.5 ${isPhoneViewport() ? "flex-col" : "flex-row items-center"}`}>
               <View class={`flex-row items-center gap-4 min-w-0 ${isPhoneViewport() ? "" : "flex-1"}`}>
                 {circle(status(), 46)}
-                <View class="flex-1 min-w-0 gap-0.5">
+                <View class="flex-1 min-w-0 gap-0.5 pb-0.5">
                   <Text class="text-[16px] leading-[22px] font-medium text-foreground">{issues().length === 0 ? "Your system is ready" : issues().length === 1 ? "1 issue found" : `${issues().length} issues found`}</Text>
                   <Text class="text-[12px] leading-[17px] text-muted-foreground tabular-nums">
                     {`${snapshot().source === "host" ? "" : "Sample checks (no host files read) · "}${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed${snapshot().source === "host" ? ` · Last checked today at ${hhmm(checkedAt())}` : ""}`}
@@ -763,6 +782,7 @@ export function App() {
             </View>,
           ]}
         />
+        {reverted().length ? <Card title="Reverted" rows={reverted().map(revertedRow)} /> : null}
         {issues().length ? <Card title="Issues" rows={issues().map(issue)} /> : null}
         <Card
           rows={[

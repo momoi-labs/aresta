@@ -50,13 +50,14 @@ interface OmarchyToggle {
   rows: string[];
   values: Record<string, Actual>;
   off: [string, ...string[]];
+  undo: [string, ...string[]];
 }
 
 export const TOGGLES: Record<string, OmarchyToggle> = {
-  "corners-rounded": { label: "Rounded corners", rows: CORNERS, values: { "decoration:rounding": 6, "decoration:rounding_power": 3 }, off: ["omarchy-hyprland-corners", "theme"] },
-  "corners-sharp": { label: "Sharp corners", rows: CORNERS, values: { "decoration:rounding": 0 }, off: ["omarchy-hyprland-corners", "theme"] },
-  "no-animations": { label: "No animations", rows: ["panels_blur", ...SHADOWS, ...TRANSITIONS], values: { "animations:enabled": false, "decoration:shadow:enabled": false, "decoration:blur:enabled": false }, off: ["omarchy-toggle-animations", "on"] },
-  "window-no-gaps": { label: "No gaps", rows: [...CORNERS, ...BORDERS], values: { "general:border_size": 0, "decoration:rounding": 0 }, off: ["omarchy-hyprland-toggle", "window-no-gaps", "off"] },
+  "corners-rounded": { label: "Rounded corners", rows: CORNERS, values: { "decoration:rounding": 6, "decoration:rounding_power": 3 }, off: ["omarchy-hyprland-corners", "theme"], undo: ["omarchy-hyprland-corners", "rounded"] },
+  "corners-sharp": { label: "Sharp corners", rows: CORNERS, values: { "decoration:rounding": 0 }, off: ["omarchy-hyprland-corners", "theme"], undo: ["omarchy-hyprland-corners", "sharp"] },
+  "no-animations": { label: "No animations", rows: ["panels_blur", ...SHADOWS, ...TRANSITIONS], values: { "animations:enabled": false, "decoration:shadow:enabled": false, "decoration:blur:enabled": false }, off: ["omarchy-toggle-animations", "on"], undo: ["omarchy-toggle-animations", "off"] },
+  "window-no-gaps": { label: "No gaps", rows: [...CORNERS, ...BORDERS], values: { "general:border_size": 0, "decoration:rounding": 0 }, off: ["omarchy-hyprland-toggle", "window-no-gaps", "off"], undo: ["omarchy-hyprland-toggle", "window-no-gaps", "on"] },
 };
 
 const OPTION_ROWS: Record<string, string[]> = {

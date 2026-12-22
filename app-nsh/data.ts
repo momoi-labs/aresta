@@ -395,6 +395,7 @@ export const FIXTURE_CHECKS: DoctorCheck[] = [
   { id: "theme-links", category: "Themes", label: "Aresta themes installed", detail: "Aresta Light and Aresta Dark are linked", level: "ok" },
   { id: "shell", category: "Shell", label: "Shell config is current", detail: "shell.json has an older key layout", level: "warn" },
   { id: "polkit", category: "Authorization", label: "Polkit agent running", detail: "No Aresta polkit agent answered", level: "err" },
+  { id: "corners", category: "Hyprland", label: 'Omarchy "Sharp corners" is on', detail: "It overrides 3 Aresta settings.", level: "warn", toggle: "corners-sharp" },
 ];
 
 export function parseColors(text: string): Record<string, string> {

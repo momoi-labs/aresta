@@ -183,4 +183,6 @@ async function liveActions(): Promise<HostActions> {
   };
 }
 
-export const hostActions = async (): Promise<HostActions> => (isLinuxRuntime() ? liveActions() : memoryActions());
+const FIXTURE_FILES = { "/home/seba/.local/state/omarchy/toggles/hypr/corners-sharp.lua": "-- sharp\n" };
+
+export const hostActions = async (): Promise<HostActions> => (isLinuxRuntime() ? liveActions() : memoryActions("/home/seba", FIXTURE_FILES));
