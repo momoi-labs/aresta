@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, parseColors, parseSettings, quakeCenterBounds, restorePage, searchHits, SECTIONS, sectionMatches, themeFromColors, validTime } from "./data";
+import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeWidth, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -415,7 +415,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.enabled("role:button[Export…]")).toBe(false);
     expect(app.enabled("role:button[Import…]")).toBe(false);
     expect(app.enabled("role:button[Check Again]")).toBe(true);
-    expect(app.shows("text:All 3 checks passed · Last checked today at 14:00") || app.shows("text:3 checks passed · Last checked today at 14:00")).toBe(true);
+    expect(app.shows("text:Sample checks (no host files read) · 3 checks passed")).toBe(true);
+    expect(app.shows("text:3 checks passed · Last checked today at 14:00")).toBe(false);
     await app.press("text:Quake Console");
     await app.waitFor("label:Quake preview");
     expect(app.shows("label:Console center")).toBe(false);
@@ -424,8 +425,14 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("text:Animations");
     await app.waitFor("label:Transition preview");
     await app.press("role:radio[Katana]");
+    expect(app.shows("text:Next: Aresta Light to Aresta Dark")).toBe(true);
     await app.press("role:button[Preview]");
-    expect(app.shows("text:Aresta Light to Aresta Dark")).toBe(true);
+    await app.waitFor("text:Next: Aresta Dark to Aresta Light");
+    await app.press("role:button[Preview]");
+    await app.waitFor("text:Next: Aresta Light to Aresta Dark");
+    await app.press("role:switch[Use Aresta transitions]");
+    await app.waitFor("text:Turn on Aresta transitions to preview them");
+    expect(app.enabled("role:button[Preview]")).toBe(false);
     await app.press("text:Wallpaper");
     await app.waitFor("label:Wallpaper gallery");
     expect(app.shows("text:1 Aurora")).toBe(true);
@@ -433,6 +440,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("role:button[Show All (5)]");
     await app.press("role:button[Wallpaper 5 Chamfer]");
     await app.waitFor("text:5 Chamfer");
+    expect(app.shows("role:button[Add Photo…]")).toBe(true);
+    expect(app.enabled("role:button[Add Photo…]")).toBe(false);
+    expect(app.enabled("role:button[Add Folder…]")).toBe(false);
     expect(app.shows("text:Stays when you change the theme.")).toBe(true);
     await app.press("role:switch[Keep this wallpaper when the theme changes]");
     await app.waitFor("text:Light and dark show the matching wallpaper.");
@@ -452,6 +462,68 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("text:Quake Console");
     await app.press("role:radio[Free]");
     await app.waitFor("text:Center of the console, 32% to 68% at this width");
+  });
+
+  test("quake_width 0 resolves to the automatic Quake.js width", () => {
+    expect(quakeWidth(0)).toBe(56.25);
+    expect(quakeWidth(0, { width: 1280, height: 1024 })).toBe(75);
+    expect(quakeWidth(20)).toBe(34);
+    expect(JSON.stringify(quakeCenterBounds(0))).toBe('{"min":31,"max":69}');
+    expect(clampQuakeCenter({ ...DEFAULTS, quake_width: 0, quake_center: 10 }).quake_center).toBe(31);
+  });
+
+  test("shortcut chords need a modifier and a key, and duplicates are refused", async () => {
+    expect(JSON.stringify(normalizeChord("super + x"))).toBe('{"chord":"SUPER + X"}');
+    expect(JSON.stringify(normalizeChord("ALT + SUPER + `"))).toBe('{"chord":"SUPER + ALT + code:49"}');
+    expect("error" in normalizeChord("X")).toBe(true);
+    expect("error" in normalizeChord("SUPER + SHIFT")).toBe(true);
+    expect("error" in normalizeChord("SUPER + hello")).toBe(true);
+    expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + W")).toBe("Close window (Omarchy)");
+    expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + `")).toBe("Cycle windows of the same app");
+    expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + Q")).toBe(null);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Shortcuts");
+    await app.press("role:button[Edit Quit app]");
+    await app.waitFor("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "X");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("text:Add Super, Ctrl, Alt or Shift to the key");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + W");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("text:Super+W is already used by Close window (Omarchy)");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + `");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("text:Super+` is already used by Cycle windows of the same app");
+    await app.clear("label:Quit app shortcut");
+    await app.type("label:Quit app shortcut", "SUPER + CTRL + K");
+    await app.submit("label:Quit app shortcut");
+    await app.waitFor("label:Quit app: Super+Ctrl+K");
+  });
+
+  test("explicit Omarchy palette tokens win over synthesized swatches", () => {
+    const explicit = themeFromColors("x", 'background = "#101010"\nforeground = "#f0f0f0"\naccent = "#ff0000"\nselection = "#223344"\ndarker_background = "#050505"\nmuted = "#777777"\ndark_foreground = "#999999"');
+    const swatches = Object.fromEntries(uiSwatches(explicit!));
+    expect(swatches.Selection).toBe("#223344");
+    expect(swatches["Darker Background"]).toBe("#050505");
+    expect(swatches.Muted).toBe("#777777");
+    expect(explicit?.dark_foreground).toBe("#999999");
+    const fallback = Object.fromEntries(uiSwatches(themeFromColors("y", 'background = "#101010"\nforeground = "#f0f0f0"\naccent = "#ff0000"')!));
+    expect(fallback.Selection).toBe("#ff000055");
+    expect(fallback.Muted).toBe("#f0f0f088");
+    const aresta = Object.fromEntries(uiSwatches(FIXTURE_THEMES.find((t) => t.id === "aresta-light")!));
+    expect(aresta.Selection).toBe("#b3d7ff");
+    expect(aresta["Darker Background"]).toBe("#e5e5e5");
+  });
+
+  test("Doctor discloses sample checks without a fake check time", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Doctor");
+    await app.waitFor("text:Backup & Restore");
+    expect(app.shows("text:Sample checks (no host files read) · 3 checks passed")).toBe(true);
   });
 
   test("compact phone layout renders Appearance", async () => {

@@ -15,7 +15,7 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, restorePage, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { autoHint, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, quakeWidth, restorePage, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { PREVIEWS, wallpaperImage } from "./previews";
 import { SectionIcon } from "./section-icons";
@@ -39,9 +39,15 @@ export function App() {
   const editing = signal("");
   const highlight = signal("");
   const tick = signal(1);
+  const animDark = signal(false);
+  const stage = signal({ width: 0, height: 120 });
+  const rootWidth = signal(1040);
+  const shortcutError = signal("");
   let anim: ReturnType<typeof setInterval> | undefined;
   function play() {
+    if (!flag("transitions_enabled")) return;
     if (anim) clearInterval(anim);
+    animDark.set(!animDark());
     tick.set(0);
     anim = setInterval(() => {
       const next = Math.min(1, tick() + 0.04);
@@ -170,16 +176,34 @@ export function App() {
         <Recorder
           label={row.label}
           value=""
+          error={shortcutError()}
           onCommit={(v) => {
-            set(key, v);
+            if (!v.trim()) {
+              set(key, "");
+              shortcutError.set("");
+              editing.set("");
+              return;
+            }
+            const n = normalizeChord(v);
+            if ("error" in n) return shortcutError.set(n.error);
+            const taken = shortcutConflict(settings(), key, n.chord);
+            if (taken) return shortcutError.set(`${formatShortcutKeys(n.chord).join("+")} is already used by ${taken}`);
+            set(key, n.chord);
+            shortcutError.set("");
             editing.set("");
           }}
-          onCancel={() => editing.set("")}
+          onCancel={() => {
+            shortcutError.set("");
+            editing.set("");
+          }}
         />
       );
     return (
       <View class="flex-row items-center gap-1.5">
-        <BaseButton accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => editing.set(key)} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
+        <BaseButton accessibilityLabel={`Edit ${row.label}`} disabled={disabled} onPress={() => {
+          shortcutError.set("");
+          editing.set(key);
+        }} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
           {keys.length ? <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>}
         </BaseButton>
         {modified ? (
@@ -197,6 +221,7 @@ export function App() {
       case "toggle":
         return <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "slider":
+        if (key === "quake_width" && num(key) <= 0) return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(0))} text="Auto" min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={num(key)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "stepper":
         return <Stepper accessibilityLabel={row.label} value={num(key)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled} onChange={(v) => set(key, v)} />;
@@ -262,7 +287,7 @@ export function App() {
     }
     if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
     if (row.type === "button") return `${row.hint ? `${row.hint}. ` : ""}${READ_ONLY}`;
-    if (row.type === "shortcut" && editing() === row.key) return "Esc cancels. Backspace removes the shortcut.";
+    if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
     return row.hint;
   }
 
@@ -270,7 +295,7 @@ export function App() {
     if (row.type === "appearance_preview") return <AppearancePreview />;
     const disabled = groupDisabled || !requiresMet(row.requires);
     const preview = PREVIEWS[row.type];
-    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
+    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, dark: animDark(), stage: stage(), onStage: (v) => (v.width !== stage().width || v.height !== stage().height ? stage.set(v) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
     const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
     return highlight() === `${section()}:${row.label}` ? <View class="rounded-[12px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
@@ -291,17 +316,10 @@ export function App() {
         {() => {
           const t = activeTheme();
           const phone = isPhoneViewport();
-          const ui = [
-            ["Accent", t.accent],
-            ["Selection", `${t.accent}55`],
-            ["Background", t.background],
-            ["Darker Background", `${t.foreground}14`],
-            ["Foreground", t.foreground],
-            ["Muted", `${t.foreground}88`],
-          ];
+          const ui = uiSwatches(t);
           const ansiNames = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Magenta"];
           const [red, orange, yellow, green, cyan, blue, magenta] = [...t.ansi, ...FIXTURE_THEMES[0].ansi].slice(0, 7);
-          const muted = `${t.foreground}99`;
+          const muted = t.dark_foreground ?? `${t.foreground}99`;
           const mono = "font-mono text-[11px] whitespace-nowrap";
           const span = (text: string, color: string, bold = false) => <Text class={`${mono} ${bold ? "font-bold" : ""}`} style={{ color }}>{text.replace(/ /g, "\u00a0")}</Text>;
           const line = (...parts: JSX.Element[]) => <View class="flex-row overflow-hidden">{parts}</View>;
@@ -367,7 +385,7 @@ export function App() {
           return (
             <View class="gap-3">
               <View class={`rounded-[10px] border border-border overflow-hidden ${phone ? "p-3 gap-3" : "h-[236px]"}`} accessibilityLabel="Theme preview">
-                <Image src={wallpaperImage(t.light, "1-aurora")} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
+                <Image src={wallpaperImage(t.light, str("wallpaper_current"))} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
                 {terminal}
                 {themeWindow}
                 <View class={`${phone ? "self-start" : "absolute"} h-[22px] px-2 rounded-full flex-row items-center gap-1.5 ${t.light ? "bg-white/75" : "bg-black/55"}`} style={phone ? undefined : { left: 14, bottom: 12 }}>
@@ -409,7 +427,7 @@ export function App() {
                 <View class="flex-1 min-w-0 gap-0.5">
                   <Text class="text-[16px] font-semibold text-foreground">{issues().length === 0 ? "Your system is ready" : `${issues().length} issue(s) found`}</Text>
                   <Text class="text-[11px] text-muted-foreground">
-                    {`${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed · Last checked today at ${hhmm(checkedAt())}`}
+                    {`${snapshot().source === "host" ? "" : "Sample checks (no host files read) · "}${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed${snapshot().source === "host" ? ` · Last checked today at ${hhmm(checkedAt())}` : ""}`}
                   </Text>
                 </View>
               </View>
@@ -521,7 +539,7 @@ export function App() {
   };
 
   const sidebar = () => (
-    <View class="m-2 mr-0 w-[240px] rounded-[15px] bg-sidebar border border-border pt-3 overflow-hidden" accessibilityLabel="Sections">
+    <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-border pt-3 overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
       <View class="px-3 pb-3">{searchBox}</View>
       <Scroll class="flex-1">
         <View class="px-2 pb-3">
@@ -550,7 +568,8 @@ export function App() {
   );
 
   const content = () => (
-    <View class={`w-full max-w-[760px] gap-6 ${isPhoneViewport() ? "p-4" : "px-4 pt-2 pb-6"}`}>
+    <View class={isPhoneViewport() ? "w-full p-4" : "w-full pl-2 pr-6 pt-0 pb-6"}>
+    <View class="w-full max-w-[720px] gap-6">
       {section() === "doctor" ? (
         <DoctorPage />
       ) : (
@@ -562,10 +581,14 @@ export function App() {
         </View>
       )}
     </View>
+    </View>
   );
 
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1 bg-background" onLayout={(e) => {
+      const w = Math.round(e.bounds.size.width);
+      if (w > 0 && w !== rootWidth()) rootWidth.set(w);
+    }}>
       {() =>
         isPhoneViewport() ? (
           <AppShell

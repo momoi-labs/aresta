@@ -1,7 +1,7 @@
 import { Image, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Badge, Icon, isPhoneViewport } from "@momoi-labs/kiso-nsh";
-import { quakeCenterBounds, type OmarchyTheme, type Settings } from "./data";
+import { quakeCenterBounds, quakeWidth, type OmarchyTheme, type Settings } from "./data";
 import { ActionButton, InlineSlider, Row } from "./ui";
 import light1 from "./assets/wallpapers/light-1-aurora.webp";
 import light2 from "./assets/wallpapers/light-2-horizon.webp";
@@ -24,6 +24,9 @@ export interface PreviewProps {
   play?: () => void;
   showAll?: boolean;
   toggleAll?: () => void;
+  dark?: boolean;
+  stage?: { width: number; height: number };
+  onStage?: (size: { width: number; height: number }) => void;
 }
 
 const on = (s: Settings, key: string) => s[key] === true;
@@ -266,11 +269,13 @@ export function SwitcherPreview(p: PreviewProps) {
 
 export function QuakePreview(p: PreviewProps) {
   const pos = String(p.s.quake_position);
-  const w = num(p.s, "quake_width");
+  const w = quakeWidth(num(p.s, "quake_width"));
   const h = num(p.s, "quake_height");
   const bounds = quakeCenterBounds(w);
   const center = Math.max(bounds.min, Math.min(bounds.max, num(p.s, "quake_center")));
-  const left = pos === "left" ? 0 : pos === "right" ? 100 - w : pos === "free" ? center - w / 2 : (100 - w) / 2;
+  const limit = 2 + w / 2;
+  const x = pos === "free" ? center : pos === "left" ? limit : pos === "right" ? 100 - limit : 50;
+  const left = x - w / 2;
   return (
     <View class={`p-3 gap-2 ${p.disabled ? "opacity-40" : ""}`} accessibilityLabel="Quake preview">
       <Desk t={p.t} class="h-[120px]">
@@ -298,40 +303,50 @@ function mixHex(a: string, b: string, t: number) {
 
 export function AnimationPreview(p: PreviewProps) {
   const style = String(p.s.transitions_style);
+  const active = on(p.s, "transitions_enabled") && !p.disabled;
   const progress = Math.max(0, Math.min(1, p.tick ?? 1));
-  const from = p.themes.find((t) => t.id === p.s.light_theme) ?? p.t;
-  const to = p.themes.find((t) => t.id === p.s.dark_theme) ?? p.t;
-  const pct = `${Math.round(progress * 100)}%`;
+  const light = p.themes.find((t) => t.id === p.s.light_theme) ?? p.t;
+  const dark = p.themes.find((t) => t.id === p.s.dark_theme) ?? p.t;
+  const to = p.dark ? dark : light;
+  const from = p.dark ? light : dark;
+  const next = p.dark ? `${dark.name} to ${light.name}` : `${light.name} to ${dark.name}`;
+  const wallpaper = String(p.s.wallpaper_current || "1-aurora");
+  const sw = p.stage?.width ?? 0;
+  const sh = p.stage?.height ?? 120;
+  const playing = progress < 1 && sw > 0;
   const scene = (t: OmarchyTheme) => (
-    <View class="absolute inset-0">
-      <Image src={wallpaperImage(t.light, "1-aurora")} class="w-full h-full" style={{ objectFit: "cover" }} />
+    <View class="absolute top-0 left-0" style={{ width: sw || "100%", height: sh }}>
+      <Image src={wallpaperImage(t.light, wallpaper)} class="w-full h-full" style={{ objectFit: "cover" }} />
       <View class="absolute left-[12%] top-[18%] w-[46%] h-[58%] rounded-[6px] p-1.5" style={{ backgroundColor: t.background }}>
         {[80, 55, 70, 40].map((w) => <View class="mb-1 h-1.5 rounded-full" style={{ width: `${w}%`, backgroundColor: t.foreground, opacity: 0.35 }} />)}
         <View class="h-1.5 w-[60%] rounded-full" style={{ backgroundColor: t.accent }} />
       </View>
     </View>
   );
+  const mask = (t: OmarchyTheme, box: { left: number; top: number; width: number; height: number }, at: { left: number; top: number }) => (
+    <View accessibilityLabel="Transition mask" class="absolute overflow-hidden" style={box}>
+      <View class="absolute" style={{ ...at, width: sw, height: sh }}>{scene(t)}</View>
+    </View>
+  );
+  const half = Math.round(sh / 2);
+  const reach = Math.round((sw / 2 + 4) * progress);
+  const cut = Math.min(1, progress / 0.2);
+  const x = Math.max(0, Math.min(1, (progress - 0.26) / 0.74));
+  const off = Math.round(half * 1.03 * (x * x * (3 - 2 * x) + x * x) / 2);
   return (
     <View class={`p-3 gap-2 ${p.disabled ? "opacity-40" : ""}`} accessibilityLabel="Transition preview">
-      <View class="h-[120px] rounded-[10px] overflow-hidden relative" style={{ backgroundColor: mixHex(from.background, to.background, progress) }}>
-        {progress >= 1 ? scene(to) : scene(from)}
-        {progress >= 1 ? null : style === "crossfade" ? <View class="absolute inset-0" style={{ opacity: progress }}>{scene(to)}</View> : null}
-        {progress >= 1 ? null : style === "wipe" ? <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: pct }}><View class="absolute top-0 bottom-0 left-0 w-[640px]">{scene(to)}</View></View> : null}
-        {progress >= 1 ? null : style === "katana" ? (
-          <View class="absolute inset-0">
-            <View class="absolute left-0 top-0 h-[60px] overflow-hidden" style={{ width: pct }}>
-              <View class="absolute right-0 top-0 h-[120px]" style={{ width: `${100 / Math.max(progress, 0.01)}%` }}>{scene(to)}</View>
-            </View>
-            <View class="absolute right-0 bottom-0 h-[60px] overflow-hidden" style={{ width: pct }}>
-              <View class="absolute right-0 bottom-0 h-[120px]" style={{ width: `${100 / Math.max(progress, 0.01)}%` }}>{scene(to)}</View>
-            </View>
-            <View class="absolute left-0 top-[50%] h-[2px]" style={{ width: pct, backgroundColor: to.accent }} />
-          </View>
-        ) : null}
+      <View class="h-[120px] rounded-[10px] overflow-hidden relative" onLayout={(e) => p.onStage?.({ width: Math.round(e.bounds.size.width), height: Math.round(e.bounds.size.height) })} style={{ backgroundColor: mixHex(from.background, to.background, progress) }}>
+        {playing && style === "crossfade" ? scene(from) : scene(to)}
+        {playing && style === "crossfade" ? <View class="absolute inset-0" style={{ opacity: progress }}>{scene(to)}</View> : null}
+        {playing && style === "wipe" ? mask(from, { left: 0, top: 0, width: Math.max(0, Math.round(sw / 2) - reach), height: sh }, { left: 0, top: 0 }) : null}
+        {playing && style === "wipe" ? mask(from, { left: Math.round(sw / 2) + reach, top: 0, width: Math.max(0, sw - Math.round(sw / 2) - reach), height: sh }, { left: -(Math.round(sw / 2) + reach), top: 0 }) : null}
+        {playing && style === "katana" ? mask(from, { left: 0, top: 0, width: sw, height: Math.max(0, half - off) }, { left: 0, top: -off }) : null}
+        {playing && style === "katana" ? mask(from, { left: 0, top: half + off, width: sw, height: Math.max(0, sh - half - off) }, { left: 0, top: -half }) : null}
+        {playing && style === "katana" && off < 2 ? <View class="absolute left-0 h-[2px]" style={{ top: half - 1, width: Math.round(sw * cut), backgroundColor: from.foreground }} /> : null}
       </View>
       <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-[11px] text-muted-foreground truncate">{`${from.name} to ${to.name}`}</Text>
-        <ActionButton label="Preview" disabled={p.disabled} onPress={() => p.play?.()} />
+        <Text class="flex-1 min-w-0 text-[11px] text-muted-foreground truncate">{active ? `Next: ${next}` : "Turn on Aresta transitions to preview them"}</Text>
+        <ActionButton label="Preview" disabled={!active} onPress={() => (active ? p.play?.() : undefined)} />
       </View>
     </View>
   );

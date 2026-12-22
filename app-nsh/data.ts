@@ -9,6 +9,13 @@ export interface OmarchyTheme {
   accent: string;
   ansi: string[];
   light: boolean;
+  selection?: string;
+  darker_background?: string;
+  dark_background?: string;
+  lighter_background?: string;
+  muted?: string;
+  dark_foreground?: string;
+  bright_foreground?: string;
 }
 
 export interface Option {
@@ -61,10 +68,10 @@ export interface DoctorCheck {
 }
 
 export const FIXTURE_THEMES: OmarchyTheme[] = [
-  { id: "aresta-light", name: "Aresta Light", background: "#ffffff", foreground: "#272727", accent: "#007aff", light: true, ansi: ["#d70015", "#c93400", "#a05a00", "#248a3d", "#0071a4", "#0040dd", "#ad3bb5"] },
-  { id: "nosferatu-light", name: "Nosferatu Light", background: "#f4f1ea", foreground: "#2a2d31", accent: "#9a8058", light: true, ansi: ["#c2413a", "#c9661a", "#a07a12", "#5b7a3a", "#3f8a92", "#476d8f", "#9c4f74"] },
-  { id: "aresta-dark", name: "Aresta Dark", background: "#1e1e1e", foreground: "#dddddd", accent: "#0a84ff", light: false, ansi: ["#ff453a", "#ff9f0a", "#ffd60a", "#32d74b", "#64d2ff", "#0a84ff", "#bf5af2"] },
-  { id: "nosferatu", name: "Nosferatu", background: "#17191b", foreground: "#d2d0cb", accent: "#ee9440", light: false, ansi: ["#e0605a", "#ee9440", "#d8b45a", "#8fb36a", "#6ab0b6", "#7a9ccc", "#c08ab0"] },
+  { id: "aresta-light", name: "Aresta Light", background: "#ffffff", foreground: "#272727", accent: "#007aff", light: true, ansi: ["#ff383c", "#ff8d28", "#ffcc00", "#34c759", "#00c3d0", "#0088ff", "#cb30e0"], selection: "#b3d7ff", muted: "#bdbdbd", dark_background: "#f4f5f5", darker_background: "#e5e5e5", lighter_background: "#ececec", dark_foreground: "#808080", bright_foreground: "#000000" },
+  { id: "nosferatu-light", name: "Nosferatu Light", background: "#f4f1ea", foreground: "#2a2d31", accent: "#9a8058", light: true, ansi: ["#c4473a", "#c8661a", "#a67a10", "#5f7a45", "#4f7f88", "#4f6b82", "#9a5a73"], selection: "#dcd6ca", muted: "#b8b1a3", dark_background: "#ebe7de", darker_background: "#e3ded3", lighter_background: "#fbf9f4", dark_foreground: "#6b7077", bright_foreground: "#1f2326" },
+  { id: "aresta-dark", name: "Aresta Dark", background: "#1e1e1e", foreground: "#dddddd", accent: "#0a84ff", light: false, ansi: ["#ff4245", "#ff9230", "#ffd600", "#30d158", "#00d2e0", "#0091ff", "#db34f2"], selection: "#3f638b", muted: "#575757", dark_background: "#292929", darker_background: "#343434", lighter_background: "#323232", dark_foreground: "#9a9a9a", bright_foreground: "#ffffff" },
+  { id: "nosferatu", name: "Nosferatu", background: "#17191b", foreground: "#d2d0cb", accent: "#ee9440", light: false, ansi: ["#ff7d6c", "#ee9440", "#f2c861", "#9baf84", "#a6bac0", "#8ca3b5", "#c28fa3"], selection: "#2e3236", muted: "#9ea4ac", dark_background: "#191c1e", darker_background: "#111314", lighter_background: "#1f2326", dark_foreground: "#9ea4ac", bright_foreground: "#f7f4ed" },
 ];
 
 export const DEFAULTS: Settings = {
@@ -222,6 +229,10 @@ export const SECTIONS: Section[] = [
       { type: "toggle", key: "wallpaper_keep", label: "Keep this wallpaper when the theme changes", hint: "Off: your light and dark themes show the matching wallpaper. Other themes show their own." },
     ] },
     { rows: [{ type: "wallpaper_gallery", label: "Wallpapers from the theme" }] },
+    { title: "Sources", rows: [
+      { type: "button", label: "Add Photo", button: "Add Photo…", hint: "Copies a picture into the theme's backgrounds folder" },
+      { type: "button", label: "Add Folder", button: "Add Folder…", hint: "Shows the pictures of a folder next to the theme's wallpapers" },
+    ] },
   ] },
   { id: "menubar", name: "Menu Bar", block: 1, groups: [
     { rows: [{ type: "toggle", key: "plugin_bar", label: "Use the Aresta menu bar", hint: "Off brings back the Omarchy bar" }] },
@@ -415,7 +426,21 @@ export function themeFromColors(id: string, text: string, light?: boolean): Omar
     accent: c.accent,
     ansi,
     light: parseMode(text) ?? light ?? luminance(c.background) > 0.5,
+    ...Object.fromEntries(PALETTE_TOKENS.filter((k) => c[k]).map((k) => [k, c[k]])),
   };
+}
+
+const PALETTE_TOKENS = ["selection", "darker_background", "dark_background", "lighter_background", "muted", "dark_foreground", "bright_foreground"] as const;
+
+export function uiSwatches(t: OmarchyTheme): [string, string][] {
+  return [
+    ["Accent", t.accent],
+    ["Selection", t.selection ?? `${t.accent}55`],
+    ["Background", t.background],
+    ["Darker Background", t.darker_background ?? `${t.foreground}14`],
+    ["Foreground", t.foreground],
+    ["Muted", t.muted ?? `${t.foreground}88`],
+  ];
 }
 
 const MODIFIERS: Record<string, string> = { SUPER: "Super", SHIFT: "Shift", ALT: "Alt", CTRL: "Ctrl", CONTROL: "Ctrl" };
@@ -427,6 +452,49 @@ export function formatShortcutKeys(raw: string): string[] {
     .map((t) => t.trim())
     .filter(Boolean)
     .map((t) => MODIFIERS[t.toUpperCase()] ?? KEYCODES[t.toLowerCase()] ?? t);
+}
+
+const CHORD_MODIFIERS = ["SUPER", "CTRL", "ALT", "SHIFT"];
+const NAMED_KEYS: Record<string, string> = { "`": "code:49", TAB: "code:23", SPACE: "SPACE", RETURN: "RETURN", ENTER: "RETURN", ESC: "ESCAPE", ESCAPE: "ESCAPE", BACKSPACE: "BACKSPACE", HOME: "HOME", END: "END", UP: "UP", DOWN: "DOWN", LEFT: "LEFT", RIGHT: "RIGHT", "PAGE UP": "PAGE UP", "PAGE DOWN": "PAGE DOWN", INSERT: "INSERT", DELETE: "DELETE" };
+export const OMARCHY_LOCKED: { label: string; chord: string }[] = [
+  { label: "Close window", chord: "SUPER + W" },
+  { label: "Minimize to the Dock", chord: "SUPER + M" },
+];
+
+export function normalizeChord(raw: string): { chord: string } | { error: string } {
+  const parts = raw.split("+").map((t) => t.trim().toUpperCase()).filter(Boolean);
+  if (!parts.length) return { error: "Type a shortcut, like Super+X" };
+  const mods = new Set<string>();
+  const keys: string[] = [];
+  for (const part of parts) {
+    const mod = part === "CONTROL" ? "CTRL" : part === "META" ? "SUPER" : part;
+    if (CHORD_MODIFIERS.includes(mod)) mods.add(mod);
+    else keys.push(part);
+  }
+  if (keys.length === 0) return { error: "Add a key after the modifiers, like Super+X" };
+  if (keys.length > 1) return { error: "Use one key with the modifiers" };
+  const key = keys[0];
+  const named = NAMED_KEYS[key] ?? (/^F([1-9]|1[0-2])$/.test(key) || /^CODE:\d+$/.test(key) ? key.toLowerCase().replace(/^f/, "F") : /^[A-Z0-9\-=\[\];',./\\]$/.test(key) ? key : null);
+  if (!named) return { error: `"${keys[0]}" is not a key Aresta can bind` };
+  if (mods.size === 0) return { error: "Add Super, Ctrl, Alt or Shift to the key" };
+  return { chord: [...CHORD_MODIFIERS.filter((m) => mods.has(m)), named].join(" + ") };
+}
+
+export function shortcutConflict(settings: Settings, key: string, chord: string): string | null {
+  const target = normalizeChord(chord);
+  if (!("chord" in target)) return null;
+  for (const locked of OMARCHY_LOCKED) if (locked.chord === target.chord) return `${locked.label} (Omarchy)`;
+  for (const [other, value] of Object.entries(settings)) {
+    if (!other.startsWith("shortcut_") || other === key || typeof value !== "string" || !value) continue;
+    const n = normalizeChord(value);
+    if ("chord" in n && n.chord === target.chord) return shortcutLabel(other);
+  }
+  return null;
+}
+
+function shortcutLabel(key: string): string {
+  for (const section of SECTIONS) for (const g of section.groups) for (const r of g.rows) if (r.key === key) return r.label;
+  return key;
 }
 
 export function parseSettings(text: string): Settings {
@@ -478,8 +546,16 @@ export function autoHint(settings: Settings, now: Date): string {
 
 export const FIXTURE_NOW = "2026-12-22T14:00:00";
 
+export const QUAKE_SCREEN = { width: 1920, height: 1080 };
+
+export function quakeWidth(size: number, screen = QUAKE_SCREEN): number {
+  const minWidth = Math.min(79, Math.max(34, Math.ceil(25600 / screen.width)));
+  const automatic = Math.min(Math.max(75, minWidth), (screen.height * 100) / screen.width);
+  return Math.max(minWidth, Math.min(96, size > 0 ? size : automatic));
+}
+
 export function quakeCenterBounds(width: number): { min: number; max: number } {
-  const w = Math.max(34, Math.min(96, width));
+  const w = quakeWidth(width);
   const limit = 2 + w / 2;
   return { min: Math.ceil(limit), max: Math.floor(100 - limit) };
 }

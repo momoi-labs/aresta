@@ -85,13 +85,13 @@ export function rangeText(value: number, unit?: string): string {
   return unit === "%" ? `${v}%` : `${v} ${unit}`;
 }
 
-export function InlineSlider(props: { value: number; min?: number; max?: number; step?: number; unit?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
+export function InlineSlider(props: { value: number; min?: number; max?: number; step?: number; unit?: string; text?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
   return (
     <View class="flex-row items-center gap-2.5">
       <View class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}>
         <Slider accessibilityLabel={props.accessibilityLabel} value={props.value} min={props.min} max={props.max} step={props.step} unit={props.unit} showValue={false} disabled={props.disabled} onChange={props.onChange} />
       </View>
-      <Text class="w-[44px] text-right text-[13px] text-muted-foreground tabular-nums">{rangeText(props.value, props.unit)}</Text>
+      <Text class="min-w-[52px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums">{props.text ?? rangeText(props.value, props.unit)}</Text>
     </View>
   );
 }
@@ -127,7 +127,7 @@ export function CompactSelect(props: { value: string; options: readonly Option[]
           class="h-6 px-2 rounded-[7px] flex-row items-center gap-1 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Text class="text-[13px] text-muted-foreground whitespace-nowrap">{label()}</Text>
-          <Icon name="chevrons-up-down" size={12} tone="muted" />
+          <Image src={chevrons} class="w-3 h-3 tint-muted-foreground" />
         </BaseButton>
       }
     >
@@ -250,11 +250,11 @@ export function chordFromKey(e: { key: string; modifiers: { shift?: boolean; ctr
   return parts.join(" + ");
 }
 
-export function Recorder(props: { label: string; value: string; onCommit: (v: string) => void; onCancel: () => void }) {
+export function Recorder(props: { label: string; value: string; error?: string; onCommit: (v: string) => void; onCancel: () => void }) {
   const draft = signal(props.value);
   return (
     <View
-      class="h-7 rounded-full bg-muted border border-border pl-2.5 pr-1 flex-row items-center gap-1.5"
+      class={`h-7 rounded-full bg-muted border pl-2.5 pr-1 flex-row items-center gap-1.5 ${props.error ? "border-danger" : "border-border"}`}
       captureKeys={["mod+a", "mod+q", "mod+w"]}
       onKeyDown={(e) => {
         if (e.key === "Escape") return props.onCancel();
