@@ -306,24 +306,24 @@ export function AnimationPreview(p: PreviewProps) {
     <View class="absolute inset-0">
       <Image src={wallpaperImage(t.light, "1-aurora")} class="w-full h-full" style={{ objectFit: "cover" }} />
       <View class="absolute left-[12%] top-[18%] w-[46%] h-[58%] rounded-[6px] p-1.5" style={{ backgroundColor: t.background }}>
-        <Text class="font-mono text-[9px] truncate" style={{ color: t.foreground }}>~ $ omarchy</Text>
-        <View class="mt-1 h-1.5 w-[60%] rounded-full" style={{ backgroundColor: t.accent }} />
+        {[80, 55, 70, 40].map((w) => <View class="mb-1 h-1.5 rounded-full" style={{ width: `${w}%`, backgroundColor: t.foreground, opacity: 0.35 }} />)}
+        <View class="h-1.5 w-[60%] rounded-full" style={{ backgroundColor: t.accent }} />
       </View>
     </View>
   );
   return (
     <View class={`p-3 gap-2 ${p.disabled ? "opacity-40" : ""}`} accessibilityLabel="Transition preview">
       <View class="h-[120px] rounded-[10px] overflow-hidden relative" style={{ backgroundColor: mixHex(from.background, to.background, progress) }}>
-        {scene(from)}
-        {style === "crossfade" ? <View class="absolute inset-0" style={{ opacity: progress }}>{scene(to)}</View> : null}
-        {style === "wipe" ? <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: pct }}><View class="absolute top-0 bottom-0 left-0 w-[640px]">{scene(to)}</View></View> : null}
-        {style === "katana" ? (
+        {progress >= 1 ? scene(to) : scene(from)}
+        {progress >= 1 ? null : style === "crossfade" ? <View class="absolute inset-0" style={{ opacity: progress }}>{scene(to)}</View> : null}
+        {progress >= 1 ? null : style === "wipe" ? <View class="absolute top-0 bottom-0 left-0 overflow-hidden" style={{ width: pct }}><View class="absolute top-0 bottom-0 left-0 w-[640px]">{scene(to)}</View></View> : null}
+        {progress >= 1 ? null : style === "katana" ? (
           <View class="absolute inset-0">
-            <View class="absolute left-0 right-0 top-0 h-[60px] overflow-hidden">
-              <View class="absolute top-0 h-[120px] w-full" style={{ left: `${Math.round((progress - 1) * 100)}%` }}>{scene(to)}</View>
+            <View class="absolute left-0 top-0 h-[60px] overflow-hidden" style={{ width: pct }}>
+              <View class="absolute right-0 top-0 h-[120px]" style={{ width: `${100 / Math.max(progress, 0.01)}%` }}>{scene(to)}</View>
             </View>
-            <View class="absolute left-0 right-0 bottom-0 h-[60px] overflow-hidden">
-              <View class="absolute bottom-0 h-[120px] w-full" style={{ left: `${Math.round((1 - progress) * 100)}%` }}>{scene(to)}</View>
+            <View class="absolute right-0 bottom-0 h-[60px] overflow-hidden" style={{ width: pct }}>
+              <View class="absolute right-0 bottom-0 h-[120px]" style={{ width: `${100 / Math.max(progress, 0.01)}%` }}>{scene(to)}</View>
             </View>
             <View class="absolute left-0 top-[50%] h-[2px]" style={{ width: pct, backgroundColor: to.accent }} />
           </View>
