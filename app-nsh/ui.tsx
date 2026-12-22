@@ -4,24 +4,24 @@ import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
 import chevrons from "./assets/chevrons.svg";
 import { luminance, type OmarchyTheme, type Option } from "./data";
 
-export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; class?: string }) {
+export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
     <View class={`gap-2 ${props.class ?? ""}`}>
-      {props.title ? <Text class="px-1 text-[13px] font-bold text-foreground">{props.title}</Text> : null}
+      {props.title ? <Text class="px-2.5 text-[13px] leading-[16px] font-bold text-foreground">{props.title}</Text> : null}
       {() => {
         const rows = props.rows.filter(Boolean);
         return rows.length ? (
           <View class="rounded-[12px] bg-card">
             {rows.map((row, i) => (
               <View>
-                {i > 0 ? <View class="mx-3 h-px bg-border" /> : null}
+                {i > 0 && i !== props.undivided ? <View class="absolute left-3 right-3 top-0 h-px bg-border" /> : null}
                 {row}
               </View>
             ))}
           </View>
         ) : null;
       }}
-      {props.note ? <Text class="px-1 text-[13px] text-muted-foreground">{props.note}</Text> : null}
+      {props.note ? <Text class="px-2.5 text-[12px] leading-[15px] text-muted-foreground">{props.note}</Text> : null}
     </View>
   );
 }
@@ -33,11 +33,23 @@ export function Row(props: { title: string; hint?: string; control?: JSX.Element
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{ disabled: Boolean(props.disabled) }}
     >
-      <View class="flex-1 min-w-[150px] gap-0.5">
-        <Text class="text-[13px] text-foreground">{props.title}</Text>
-        {props.hint ? <Text class="text-[11px] text-muted-foreground">{props.hint}</Text> : null}
+      <View class="flex-1 min-w-[150px]">
+        <Text class="text-[13px] leading-[16px] text-foreground">{props.title}</Text>
+        {props.hint ? <Text class="text-[11px] leading-[15px] text-muted-foreground">{props.hint}</Text> : null}
       </View>
       {props.control ? <View class="shrink-0 max-w-full ml-auto items-end">{props.control}</View> : null}
+    </View>
+  );
+}
+
+export function KeyCaps(props: { label: string; keys: string[]; locked?: boolean }) {
+  return (
+    <View class={`h-7 px-0.5 flex-row items-center gap-1 ${props.locked ? "opacity-60" : ""}`} accessibilityLabel={`${props.label}: ${props.keys.join("+")}`}>
+      {props.keys.map((key) => (
+        <View class="h-6 min-w-6 px-[7px] rounded-[6px] items-center justify-center bg-foreground/12 border border-foreground/15">
+          <Text class="text-[12px] text-foreground">{key}</Text>
+        </View>
+      ))}
     </View>
   );
 }

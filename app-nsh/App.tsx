@@ -1,4 +1,4 @@
-import { computed, effect, Image, mount, Scroll, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { Canvas, computed, effect, Image, mount, Scroll, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import {
   Alert,
@@ -7,7 +7,6 @@ import {
   Icon,
   isLinuxRuntime,
   isPhoneViewport,
-  KbdGroup,
   KISO_APPEARANCE_PRESETS,
   loadBundledKisoFonts,
   Input,
@@ -15,11 +14,13 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
-import { PREVIEWS, wallpaperImage } from "./previews";
+import { palette, svg, type Draw } from "./drawing";
+import { PREVIEWS, ThemeStage, wallpaperImage } from "./previews";
+import { createPreviewMotion } from "./preview-motion";
 import { SectionIcon } from "./section-icons";
-import { ActionButton, Card, CompactSelect, InlineSlider, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
+import { ActionButton, Card, CompactSelect, InlineSlider, KeyCaps, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
@@ -38,32 +39,11 @@ export function App() {
   const query = signal("");
   const editing = signal("");
   const highlight = signal("");
-  const tick = signal(1);
-  const animDark = signal(false);
-  const stage = signal({ width: 0, height: 0 });
+  const stageWidth = signal(0);
   const rootWidth = signal(1040);
   const shortcutError = signal("");
   const notice = signal<{ key: string; text: string }>({ key: "", text: "" });
-  let anim: ReturnType<typeof setInterval> | undefined;
-  function stopAnimation() {
-    if (anim) clearInterval(anim);
-    anim = undefined;
-    if (tick() !== 1) tick.set(1);
-  }
-  function play() {
-    if (!flag("transitions_enabled")) return;
-    stopAnimation();
-    const katana = str("transitions_style") === "katana";
-    const duration = katana ? 600 : 840;
-    const started = Date.now();
-    animDark.set(!animDark());
-    tick.set(0);
-    anim = setInterval(() => {
-      const t = Math.min(1, (Date.now() - started) / duration);
-      tick.set(katana ? t : 1 - (1 - t) ** 3);
-      if (t >= 1) stopAnimation();
-    }, 16);
-  }
+  const motion = createPreviewMotion(settings);
   const now = signal(clock());
   const checkedAt = signal(clock());
   const showPassed = signal(false);
@@ -92,7 +72,8 @@ export function App() {
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
   const screen = () => {
-    const size = windowSize();
+    const monitor = (globalThis as unknown as { screen?: { width: number; height: number } }).screen;
+    const size = monitor?.width && monitor.height ? monitor : windowSize();
     const width = Math.max(1, Math.round(size?.width || QUAKE_SCREEN.width));
     const height = Math.max(1, Math.round(size?.height || QUAKE_SCREEN.height));
     return { width, height, consoleArea: Math.max(1, height - num("bar_height")) };
@@ -108,9 +89,37 @@ export function App() {
     const enabled = flag("transitions_enabled");
     const style = str("transitions_style");
     untracked(() => {
-      if (!enabled) stopAnimation();
-      else if (styleArmed && style !== lastStyle) play();
+      if (!enabled) motion.stopTransition();
+      else if (styleArmed && style !== lastStyle) motion.playTransition();
       lastStyle = style;
+    });
+  });
+  const quakeStyle = computed(() => str("quake_style"));
+  const quakeDuration = computed(() => num("quake_duration"));
+  const quakeActive = computed(() => flag("plugin_bar") && flag("quake_expand"));
+  const dockAutohide = computed(() => flag("dock_autohide"));
+  const whenArmed = (run: () => void) => untracked(() => (styleArmed && section() === "quake" ? run() : motion.settleQuake()));
+  effect(() => {
+    quakeStyle();
+    whenArmed(motion.quakeStyleChanged);
+  });
+  effect(() => {
+    quakeDuration();
+    whenArmed(motion.quakeDurationChanged);
+  });
+  effect(() => {
+    quakeActive();
+    whenArmed(motion.quakeActiveChanged);
+  });
+  effect(() => {
+    const hidden = dockAutohide();
+    untracked(() => motion.moveDock(hidden, styleArmed));
+  });
+  effect(() => {
+    section();
+    untracked(() => {
+      motion.stopTransition();
+      motion.settleQuake();
     });
   });
   effect(() => {
@@ -180,7 +189,7 @@ export function App() {
       iconElement: <SectionIcon id={s.id} />,
       group: s.block === 1 ? undefined : s.block === 2 ? " " : "  ",
       badge: s.id === "doctor" && issues().length > 0 ? String(issues().length) : undefined,
-      badgeTone: s.id === "doctor" ? (hasErrors() ? "danger" : "warning") : undefined,
+      badgeTone: s.id === "doctor" ? "warning" : undefined,
     })),
   );
 
@@ -204,6 +213,11 @@ export function App() {
     notice.set({ key: "", text: "" });
     set(key, value);
   }
+
+  const atDefaults = () => {
+    const now = settings();
+    return (PAGES[section()] ?? []).every((key) => now[key] === DEFAULTS[key]) && (section() !== "appearance" || now.appearance_mode === DEFAULTS.appearance_mode);
+  };
 
   function restoreSection() {
     const r = restoreDefaults(settings(), section());
@@ -248,7 +262,7 @@ export function App() {
           notice.set({ key: "", text: "" });
           editing.set(key);
         }} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
-          {keys.length ? <KbdGroup accessibilityLabel={`${row.label}: ${keys.join("+")}`} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>}
+          {keys.length ? <KeyCaps label={row.label} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>}
         </BaseButton>
         {modified ? (
           <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled} onPress={() => resetShortcut(row, key)} class="h-5 w-5 rounded-full bg-secondary items-center justify-center">
@@ -285,11 +299,11 @@ export function App() {
         return shortcutControl(row, key, disabled);
       case "omarchy":
         return (
-          <View class="flex-row items-center gap-1.5 opacity-60">
+          <View class="flex-row items-center gap-2">
             <View class="h-[18px] px-1.5 rounded-[6px] bg-secondary items-center justify-center">
               <Text class="text-[11px] text-muted-foreground">Omarchy</Text>
             </View>
-            <KbdGroup accessibilityLabel={`${row.label}: ${(row.keys ?? []).join("+")}`} keys={row.keys ?? []} />
+            <KeyCaps label={row.label} keys={row.keys ?? []} locked />
           </View>
         );
       case "button":
@@ -340,24 +354,27 @@ export function App() {
     if (row.type === "appearance_preview") return <AppearancePreview />;
     const disabled = groupDisabled || !requiresMet(row.requires);
     const preview = PREVIEWS[row.type];
-    if (preview) return preview({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, tick: tick(), play, dark: animDark(), stage: stage(), screen: screen(), onStage: (v) => (v.width !== stage().width || v.height !== stage().height ? stage.set(v) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) }) as JSX.Element;
+    if (preview) return preview(previewProps(disabled)) as JSX.Element;
     const item = <Row title={row.label} hint={description(row)} disabled={disabled} control={control(row, disabled)} />;
     return highlight() === `${section()}:${row.label}` ? <View class="rounded-[12px] bg-accent-surface" accessibilityLabel={`Found: ${row.label}`}>{item}</View> : item;
   }
 
   function renderGroup(group: Group) {
     const met = requiresMet(group.requires);
+    const rows = group.rows.filter(rowShown);
     return (
       <View class="gap-2">
         {group.warning && !met ? <Alert tone="warning" description={group.warning} /> : null}
-        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], !met) : <Card title={group.title} note={group.note} rows={group.rows.filter(rowShown).map((row) => renderRow(row, !met))} />}
+        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], !met) : <Card title={group.title} note={group.note} rows={rows.map((row) => renderRow(row, !met))} undivided={rows.findIndex((row) => row.type in PREVIEWS)} />}
       </View>
     );
   }
 
+  const previewProps = (disabled: boolean) => ({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, motion, now: now(), screen: screen(), width: stageWidth, onWidth: (w: number) => (w !== stageWidth() ? stageWidth.set(w) : undefined), showAll: showAllWallpapers(), toggleAll: () => showAllWallpapers.set(!showAllWallpapers()) });
+
   function AppearancePreview() {
     return (
-      <View class="p-3 gap-3">
+      <View>
         {() => {
           const t = activeTheme();
           const phone = isPhoneViewport();
@@ -368,8 +385,8 @@ export function App() {
           const mono = "font-mono text-[11px] whitespace-nowrap";
           const span = (text: string, color: string, bold = false) => <Text class={`${mono} ${bold ? "font-bold" : ""}`} style={{ color }}>{text.replace(/ /g, "\u00a0")}</Text>;
           const line = (...parts: JSX.Element[]) => <View class="flex-row overflow-hidden">{parts}</View>;
-          const terminal = (
-            <View class={`rounded-[10px] overflow-hidden border border-black/10 ${phone ? "w-full" : "absolute"}`} style={phone ? { backgroundColor: t.background } : { left: 22, top: 18, width: "56%", backgroundColor: t.background }}>
+          const terminal = () => (
+            <View class="w-full rounded-[10px] overflow-hidden border border-black/10" style={{ backgroundColor: t.background }}>
               <View class="h-7 flex-row items-center px-2.5 gap-1.5" style={{ backgroundColor: `${t.foreground}0d` }}>
                 {[0, 1, 2].map(() => <View class="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: `${t.foreground}40` }} />)}
                 <Text class="flex-1 text-center font-mono text-[11px] truncate" style={{ color: t.foreground }}>seba@omarchy — ~/aresta</Text>
@@ -386,8 +403,8 @@ export function App() {
             </View>
           );
           const accentText = luminance(t.accent) > 0.5 ? "#111113" : "#ffffff";
-          const themeWindow = (
-            <View class={`rounded-[10px] overflow-hidden border border-black/10 ${phone ? "w-full" : "absolute"}`} style={phone ? { backgroundColor: t.background } : { right: 20, top: 34, width: "45%", backgroundColor: t.background }}>
+          const themeWindow = () => (
+            <View class="w-full rounded-[10px] overflow-hidden border border-black/10" style={{ backgroundColor: t.background }}>
               <View class="h-7 flex-row items-center px-2.5 gap-1.5">
                 {["#ff5f57", "#febc2e", "#28c840"].map((c) => <View class="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: c }} />)}
                 <Text class="ml-2 font-mono text-[11px] truncate" style={{ color: t.foreground }}>{t.name}</Text>
@@ -428,22 +445,28 @@ export function App() {
             </View>
           );
           return (
-            <View class="gap-3">
-              <View class={`rounded-[10px] border border-border overflow-hidden ${phone ? "p-3 gap-3" : "h-[236px]"}`} accessibilityLabel="Theme preview">
-                <Image src={wallpaperImage(t.light, str("wallpaper_current"))} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
-                {terminal}
-                {themeWindow}
-                <View class={`${phone ? "self-start" : "absolute"} h-[22px] px-2 rounded-full flex-row items-center gap-1.5 ${t.light ? "bg-white/75" : "bg-black/55"}`} style={phone ? undefined : { left: 14, bottom: 12 }}>
-                  <View class="w-2 h-2 rounded-full" style={{ backgroundColor: t.accent }} />
-                  <Text class={`text-[11px] ${t.light ? "text-black" : "text-white"}`}>{`${t.name} · ${t.light ? "Light" : "Dark"}`}</Text>
+            <View>
+              {phone ? (
+                <View class="px-3 pt-3 pb-3">
+                  <View class="rounded-[10px] border border-border overflow-hidden p-3 gap-3" accessibilityLabel="Theme preview">
+                    <Image src={wallpaperImage(t.light, str("wallpaper_current"))} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
+                    {terminal()}
+                    {themeWindow()}
+                    <View class={`self-start h-[22px] px-2 rounded-full flex-row items-center gap-1.5 ${t.light ? "bg-white/75" : "bg-black/55"}`}>
+                      <View class="w-2 h-2 rounded-full" style={{ backgroundColor: t.accent }} />
+                      <Text class={`text-[11px] ${t.light ? "text-black" : "text-white"}`}>{`${t.name} · ${t.light ? "Light" : "Dark"}`}</Text>
+                    </View>
+                  </View>
                 </View>
-              </View>
-              <View class="flex-row items-center gap-1.5 flex-wrap">
-                <Text class="text-[11px] text-muted-foreground">UI</Text>
-                {ui.map(([name, c]) => <View accessibilityLabel={name} class="h-[18px] w-[18px] rounded-[5px] border border-border" style={{ backgroundColor: c }} />)}
-                <View class="w-px h-4 bg-border mx-1" />
-                <Text class="text-[11px] text-muted-foreground">ANSI</Text>
-                {[red, orange, yellow, green, cyan, blue, magenta].map((c, i) => <View accessibilityLabel={ansiNames[i]} class="h-[18px] w-[18px] rounded-[5px]" style={{ backgroundColor: c }} />)}
+              ) : (
+                <ThemeStage {...previewProps(false)} />
+              )}
+              <View class="-mt-0.5 px-3 pb-3 flex-row items-center gap-1 flex-wrap">
+                <Text class="text-[11px] font-semibold text-muted-foreground mr-0.5">UI</Text>
+                {ui.map(([name, c]) => <View accessibilityLabel={name} class="h-5 w-5 rounded-[6px] border border-border" style={{ backgroundColor: c }} />)}
+                <View class="w-px h-4 bg-border mx-1.5" />
+                <Text class="text-[11px] font-semibold text-muted-foreground mr-0.5">ANSI</Text>
+                {[red, orange, yellow, green, cyan, blue, magenta].map((c, i) => <View accessibilityLabel={ansiNames[i]} class="h-5 w-5 rounded-[6px] border border-border" style={{ backgroundColor: c }} />)}
                 <View class="flex-1" />
                 <Text class="text-[11px] text-muted-foreground">{`${t.name} · L ${luminance(t.background).toFixed(2)}`}</Text>
               </View>
@@ -575,7 +598,7 @@ export function App() {
         <SectionIcon id={s.id} />
         <Text class={`flex-1 text-[13px] truncate ${active() ? "text-primary-foreground" : "text-foreground"}`}>{s.name}</Text>
         {badge ? (
-          <View class={`h-[18px] min-w-[18px] px-1.5 rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : hasErrors() ? "bg-danger" : "bg-warning"}`}>
+          <View class={`h-[18px] min-w-[18px] px-1.5 rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : ""}`} style={active() ? undefined : { backgroundColor: activeTheme().light ? "#c97400" : "#e08600" }}>
             <Text class={`text-[11px] font-bold tabular-nums ${active() ? "text-primary" : "text-white"}`}>{String(issues().length)}</Text>
           </View>
         ) : null}
@@ -584,14 +607,14 @@ export function App() {
   };
 
   const sidebar = () => (
-    <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-border pt-3 overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
-      <View class="px-3 pb-3">{searchBox}</View>
+    <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-border pt-[11px] overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
+      <View class="px-[9px] pb-3">{searchBox}</View>
       <Scroll class="flex-1">
-        <View class="px-2 pb-3">
+        <View class="px-[9px] pb-3">
           {searchResults()}
           {[1, 2, 3].map((block) => {
             const list = visibleSections().filter((s) => s.block === block);
-            return list.length ? <View class={`gap-0.5 ${block > 1 ? "mt-4" : ""}`}>{list.map(navButton)}</View> : null;
+            return list.length ? <View class={block > 1 ? "mt-4" : ""}>{list.map(navButton)}</View> : null;
           })}
         </View>
       </Scroll>
@@ -612,17 +635,32 @@ export function App() {
     </View>
   );
 
+  const drawWarning = (cx: Draw) => {
+    const ink = palette(activeTheme()).textSecondary;
+    svg(cx, "M7 1.6 L12.8 11.8 Q13.2 12.5 12.4 12.5 H1.6 Q0.8 12.5 1.2 11.8 Z M7 5.2 V8.3", 0, 0, { stroke: ink, width: 1.3 });
+    svg(cx, "M7 9.65 A0.75 0.75 0 1 1 7 11.15 A0.75 0.75 0 1 1 7 9.65", 0, 0, { fill: ink });
+  };
+
   const content = () => (
     <View class={isPhoneViewport() ? "w-full p-4" : "w-full pl-2 pr-6 pt-0 pb-6"}>
-    <View class="w-full max-w-[720px] gap-6">
+    <View class="w-full max-w-[720px] gap-5 pt-0.5">
       {section() === "doctor" ? (
         <DoctorPage />
       ) : (
-        <View class="gap-6">
+        <View class="gap-5">
+          {section() === "appearance" && !isPhoneViewport() && issues().length > 0 ? (
+            <View class="-mb-px flex-row items-center justify-center gap-1.5">
+              <Canvas class="h-3.5 w-3.5" draw={drawWarning} />
+              <Text class="text-[11px] text-muted-foreground">{issues().length === 1 ? "1 issue found." : `${issues().length} issues found.`}</Text>
+              <BaseButton accessibilityLabel="Details" onPress={() => go("doctor")}>
+                <Text class="text-[11px] text-primary">Details…</Text>
+              </BaseButton>
+            </View>
+          ) : null}
           {current().groups.map((g) => renderGroup(g))}
           {notice().key === "restore" ? <Alert tone="warning" description={notice().text} /> : null}
           <View class="flex-row justify-end">
-            <ActionButton label="Restore Defaults" onPress={restoreSection} />
+            <ActionButton label="Restore Defaults" disabled={atDefaults()} onPress={restoreSection} />
           </View>
         </View>
       )}
@@ -651,7 +689,7 @@ export function App() {
           <View class="flex-1 flex-row" accessibilityLabel="Aresta Settings">
             {sidebar()}
             <View class="flex-1 min-w-0">
-              <View class="h-[54px] px-4 justify-center">{header}</View>
+              <View class="h-[54px] pl-2 pr-4 pb-0.5 justify-center">{header}</View>
               <Scroll class="flex-1">{content()}</Scroll>
             </View>
           </View>

@@ -1,6 +1,8 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
 import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { createPreviewMotion } from "./preview-motion";
+import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
@@ -174,7 +176,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     for (const s of SECTIONS) expect(app.shows(`text:${s.name}`)).toBe(true);
     expect(app.shows("text:Each list shows only themes of its mode. \"Aresta Light\" and \"Aresta Dark\" are the defaults.")).toBe(true);
     expect(app.shows("text:ANSI")).toBe(true);
-    expect(app.shows("text:Theme Preview")).toBe(true);
+    expect(app.shows("label:Theme preview")).toBe(true);
     expect(app.shows("text:Restore Defaults")).toBe(true);
   });
 
@@ -419,18 +421,18 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:3 checks passed · Last checked today at 14:00")).toBe(false);
     await app.press("text:Quake Console");
     await app.waitFor("label:Quake preview");
-    expect(app.shows("label:Console center")).toBe(false);
+    expect(app.shows("label:Move Quake horizontally")).toBe(false);
     await app.press("role:radio[Free]");
-    await app.waitFor("label:Console center");
+    await app.waitFor("label:Move Quake horizontally");
     await app.press("text:Animations");
     await app.waitFor("label:Transition preview");
-    expect(app.shows("text:Next: Aresta Light to Aresta Dark")).toBe(true);
+    expect(app.shows("text:Next: Light to Dark")).toBe(true);
     await app.press("role:radio[Katana]");
-    await app.waitFor("text:Next: Aresta Dark to Aresta Light");
+    await app.waitFor("text:Next: Dark to Light");
     await app.press("role:button[Preview]");
-    await app.waitFor("text:Next: Aresta Light to Aresta Dark");
+    await app.waitFor("text:Next: Light to Dark");
     await app.press("role:button[Preview]");
-    await app.waitFor("text:Next: Aresta Dark to Aresta Light");
+    await app.waitFor("text:Next: Dark to Light");
     await app.press("role:switch[Use Aresta transitions]");
     await app.waitFor("text:Turn on Aresta transitions to preview them");
     expect(app.enabled("role:button[Preview]")).toBe(false);
@@ -462,7 +464,12 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Translucent panels");
     await app.press("text:Quake Console");
     await app.press("role:radio[Free]");
-    await app.waitFor("text:Center of the console, 32% to 68% at this width");
+    const grip = "label:Move Quake horizontally";
+    await app.waitFor(grip);
+    await app.drag(grip, { x: -2000, y: 0 });
+    expect(app.accessibility(grip)?.value).toBe("32%");
+    await app.drag(grip, { x: 2000, y: 0 });
+    expect(app.accessibility(grip)?.value).toBe("68%");
   });
 
   test("quake_width 0 resolves to the automatic Quake.js width", () => {
@@ -518,7 +525,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.clock!.pause();
     await app.press("role:radio[Omarchy wipe]");
     expect(app.shows("label:Transition playing")).toBe(true);
-    expect(app.shows("text:Next: Aresta Dark to Aresta Light")).toBe(true);
+    expect(app.shows("text:Next: Dark to Light")).toBe(true);
     await app.clock!.runFor(1000);
     expect(app.shows("label:Transition at rest")).toBe(true);
     await app.press("role:button[Preview]");
@@ -646,4 +653,106 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("label:Switch apps: Super+K")).toBe(true);
     expect(app.shows("label:Switch apps backwards: Super+Shift+Tab")).toBe(true);
   });
+
+  test("the quake geometry matches the vectors of plugins/bar/Quake.js", () => {
+    for (const [args, expected] of QUAKE_VECTORS.panels) {
+      const [width, height, position, size, tall, center] = args;
+      expect(Object.values(quakePanel(width, height, position, size, tall, center)).join()).toBe(expected.join());
+    }
+    for (const [style, progress, expected] of QUAKE_VECTORS.motions) {
+      const m = quakeMotion(style, progress, 227, 273, 143, 164, 17);
+      expect([m.x, m.y, m.width, m.height, m.shift, m.opacity, m.growth, m.barFill, m.content, m.hollow].map((v) => Number(v.toFixed(9))).join()).toBe(expected.join());
+    }
+    for (const [[width, height, radius, shoulders], expected] of QUAKE_VECTORS.outlines) expect(quakeOutline(width, height, radius, shoulders)).toBe(expected);
+  });
+
+  test("dragging the quake grip moves the console", async () => {
+    const grip = "label:Move Quake horizontally";
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.waitFor("label:Quake preview");
+    await app.press("role:radio[Free]");
+    await app.waitFor(grip);
+    const now = () => app.accessibility(grip)?.value;
+    expect(now()).toBe("50%");
+    await app.drag(grip, { x: 20, y: 0 });
+    const dropped = Number.parseInt(now() ?? "", 10);
+    expect(dropped > 50 && dropped < 68).toBe(true);
+  });
+
+  test("the preview motion closes, waits and opens the quake, and slides the dock", async () => {
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 400 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(done()).toBe(true);
+    };
+    let settings = { ...DEFAULTS, quake_style: "dynamic" };
+    const motion = createPreviewMotion(() => settings);
+    motion.settleQuake();
+    expect(motion.progress()).toBe(1);
+    settings = { ...settings, quake_style: "slide" };
+    motion.quakeStyleChanged();
+    expect(motion.displayStyle()).toBe("dynamic");
+    await until(() => motion.progress() === 0);
+    expect(motion.displayStyle()).toBe("slide");
+    await until(() => motion.progress() === 1);
+    motion.quakeDurationChanged();
+    expect(motion.progress()).toBe(1);
+    await until(() => motion.progress() < 1);
+    settings = { ...settings, quake_style: "none" };
+    motion.quakeStyleChanged();
+    expect(motion.progress()).toBe(1);
+    expect(motion.displayStyle()).toBe("none");
+    motion.moveDock(true, false);
+    expect(motion.dockHidden()).toBe(1);
+    motion.moveDock(false, true);
+    expect(motion.dockHidden()).toBe(1);
+    await until(() => motion.dockHidden() === 0);
+  });
 });
+
+const QUAKE_VECTORS: {
+  panels: [[number, number, string, number, number, number], number[]][];
+  motions: [string, number, number[]][];
+  outlines: [[number, number, number, boolean], string][];
+} = {
+  panels: [
+    [[1920,1051,"center",60,60,50],[60,60,50,34,26,384,384,421]],
+    [[1920,1051,"left",0,20,50],[54.739583333333336,26,29.369791666666668,34,26,38,831,778]],
+    [[2560,1411,"right",40,99,50],[40,94,78,34,26,1485,51,85]],
+    [[1280,691,"free",50,60,5],[50,60,27,34,26,26,614,277]],
+    [[390,815,"free",10,60,90],[66,60,65,66,26,125,8,326]]
+  ],
+  motions: [
+    ["dynamic",0,[145,0,164,0,0,1,0,0,0,0]],
+    ["dynamic",0.1,[141.316492499,0,171.367015001,6.394675926,0,1,0,0.376157407,0,0]],
+    ["dynamic",0.35,[113.22702332,0,227.545953361,24.15455059,0,1,0.056782148,1,0,0]],
+    ["dynamic",0.7,[90.5,0,273,99.600816446,0,1,0.655562035,1,0.580118124,0]],
+    ["dynamic",1,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["slide",0,[90.5,0,273,0,-143,1,1,0,1,1]],
+    ["slide",0.1,[90.5,0,273,38.753,-104.247,1,1,1,1,1]],
+    ["slide",0.35,[90.5,0,273,103.728625,-39.271375,1,1,1,1,1]],
+    ["slide",0.7,[90.5,0,273,139.139,-3.861,1,1,1,1,1]],
+    ["slide",1,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["fade",0,[90.5,0,273,143,0,0,1,0,1,1]],
+    ["fade",0.1,[90.5,0,273,143,0,0.19,1,1,1,1]],
+    ["fade",0.35,[90.5,0,273,143,0,0.5775,1,1,1,1]],
+    ["fade",0.7,[90.5,0,273,143,0,0.91,1,1,1,1]],
+    ["fade",1,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["curtain",0,[90.5,0,273,0,0,1,1,0,1,1]],
+    ["curtain",0.1,[90.5,0,273,38.753,0,1,1,1,1,1]],
+    ["curtain",0.35,[90.5,0,273,103.728625,0,1,1,1,1,1]],
+    ["curtain",0.7,[90.5,0,273,139.139,0,1,1,1,1,1]],
+    ["curtain",1,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["none",0,[90.5,0,273,143,0,0,1,0,1,1]],
+    ["none",0.1,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["none",0.35,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["none",0.7,[90.5,0,273,143,0,1,1,1,1,1]],
+    ["none",1,[90.5,0,273,143,0,1,1,1,1,1]]
+  ],
+  outlines: [
+    [[273,143,5.5,false],"M-4.51 0 Q0 0 0 4.51 V137.5 q0 5.5 5.5 5.5 h262 q5.5 0 5.5 -5.5 V4.51 Q273 0 277.51 0 Z"],
+    [[164,4,5.5,false],"M-1.8 0 Q0 0 0 1.8 V1.7999999999999998 q0 2.2 2.2 2.2 h159.6 q2.2 0 2.2 -2.2 V1.8 Q164 0 165.8 0 Z"],
+    [[273,143,24,true],"M-19.68 0 Q0 0 0 19.68 V0 Z M273 0 V19.68 Q273 0 292.68 0 Z"]
+  ],
+};
