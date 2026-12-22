@@ -1,11 +1,11 @@
-import { Canvas, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { Canvas, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { isPhoneViewport } from "@momoi-labs/kiso-nsh";
 import { FIXTURE_THEMES, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
 import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, white, type Draw, type Glyph } from "./drawing";
 import type { PreviewMotion } from "./preview-motion";
 import { clamp, quakeMotion, quakeOutline, quakePanel, quakeRadius, quakeRamp } from "./quake";
-import { KATANA, katanaPieces, WIPE, wipePieces, type Point } from "./shaders";
+import { KATANA, katanaPieces, katanaSlash, WIPE, wipePieces, type Point } from "./shaders";
 import { ActionButton } from "./ui";
 import lock from "./assets/lock.svg";
 import light1 from "./assets/wallpapers/light-1-aurora.webp";
@@ -29,6 +29,8 @@ export interface PreviewProps {
   now: () => Date;
   user: string;
   screen?: { width: number; height: number; consoleArea: number };
+  expanded: () => boolean;
+  setExpanded: (expanded: boolean) => void;
   width: () => number;
   onWidth: (width: number) => void;
 }
@@ -66,31 +68,44 @@ export function WallpaperPreview(p: PreviewProps) {
   );
 }
 
+export function galleryColumns(width: number) {
+  return Math.max(1, Math.floor((width - 20 + 10) / 138));
+}
+
 export function WallpaperGallery(p: PreviewProps) {
   const id = String(p.s.wallpaper_current);
-  const phone = isPhoneViewport();
+  const perRow = () => galleryColumns(p.width());
   return (
-    <View class="gap-2" accessibilityLabel="Wallpaper gallery">
+    <View class="gap-2" accessibilityLabel="Wallpaper gallery" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
       <View class="flex-row items-center gap-2 px-2.5 h-[18px]">
         <Text class="text-[13px] font-bold text-foreground truncate">{p.t.name}</Text>
         <Text class="text-[12px] text-muted-foreground truncate">from the theme</Text>
+        <View class="flex-1" />
+        {() =>
+          WALLPAPERS.length > perRow() ? (
+            <BaseButton class="rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring" onPress={() => p.setExpanded(!p.expanded())}>
+              <Text class="text-[12px] text-primary">{p.expanded() ? "Show Less" : `Show All (${WALLPAPERS.length})`}</Text>
+            </BaseButton>
+          ) : null
+        }
       </View>
       <View class="rounded-[12px] bg-card p-2.5 flex-row flex-wrap gap-2.5">
-        {WALLPAPERS.map((w) => (
-          <BaseButton
-            class="gap-1 rounded-[10px] focus-visible:ring-2 focus-visible:ring-ring"
-            style={{ width: phone ? "30%" : 128 }}
-            accessibilityLabel={`Wallpaper ${wallpaperTitle(w)}`}
-            selected={w === id}
-            onPress={() => p.set("wallpaper_current", w)}
-          >
-            <View class="relative w-full" style={{ aspectRatio: 1.6 }}>
-              <Image src={wallpaperImage(p.t.light, w)} class="w-full h-full rounded-[7px]" style={{ objectFit: "cover" }} />
-              {w === id ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -3, top: -3, right: -3, bottom: -3 }} /> : null}
-            </View>
-            <Text class={`text-[11px] h-4 truncate ${w === id ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{wallpaperTitle(w)}</Text>
-          </BaseButton>
-        ))}
+        {() =>
+          (p.expanded() ? WALLPAPERS : WALLPAPERS.slice(0, perRow())).map((w) => (
+            <BaseButton
+              class="w-[128px] gap-1 rounded-[10px] focus-visible:ring-2 focus-visible:ring-ring"
+              accessibilityLabel={`Wallpaper ${wallpaperTitle(w)}`}
+              selected={w === id}
+              onPress={() => p.set("wallpaper_current", w)}
+            >
+              <View class="relative w-full" style={{ aspectRatio: 1.6 }}>
+                <Image src={wallpaperImage(p.t.light, w)} class="w-full h-full rounded-[7px]" style={{ objectFit: "cover" }} />
+                {w === id ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -3, top: -3, right: -3, bottom: -3 }} /> : null}
+              </View>
+              <Text class={`text-[11px] h-4 truncate ${w === id ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{wallpaperTitle(w)}</Text>
+            </BaseButton>
+          ))
+        }
       </View>
     </View>
   );
@@ -104,6 +119,7 @@ export function formatClock(now: Date, format: string) {
   const quoted = /'((?:[^']|'')*)(?:'|$)/g;
   const hour = /[aA]/.test(format.replace(quoted, "")) ? now.getHours() % 12 || 12 : now.getHours();
   const half = now.getHours() < 12 ? "AM" : "PM";
+  const millis = String(now.getMilliseconds()).padStart(3, "0");
   const parts: Record<string, string> = {
     dddd: now.toLocaleDateString("en-US", { weekday: "long" }),
     ddd: DAYS[now.getDay()],
@@ -123,12 +139,16 @@ export function formatClock(now: Date, format: string) {
     m: String(now.getMinutes()),
     ss: two(now.getSeconds()),
     s: String(now.getSeconds()),
+    zzz: millis,
+    z: millis.replace(/(\d)0+$/, "$1").replace(/^0+$/, "0"),
     AP: half,
+    Ap: half,
+    aP: half,
     A: half,
     ap: half.toLowerCase(),
     a: half.toLowerCase(),
   };
-  return format.replace(/'((?:[^']|'')*)(?:'|$)|dddd|ddd|dd|d|MMMM|MMM|MM|M|yyyy|yy|HH|H|hh|h|mm|m|ss|s|AP|A|ap|a/g, (token, text) => (token === "''" ? "'" : text?.replace(/''/g, "'") ?? parts[token]));
+  return format.replace(/'((?:[^']|'')*)(?:'|$)|dddd|ddd|dd|d|MMMM|MMM|MM|M|yyyy|yy|HH|H|hh|h|mm|m|ss|s|zzz|z|[aA][pP]|[aA]/g, (token, text) => (token === "''" ? "'" : text?.replace(/''/g, "'") ?? parts[token]));
 }
 
 const WIFI = "M1 4.5 Q8 -1.5 15 4.5 M3.5 7 Q8 3.5 12.5 7 M6 9.5 Q8 8 10 9.5";
@@ -809,20 +829,35 @@ function drawScene(cx: Draw, p: PreviewProps, night: boolean, w: number, h: numb
   cx.restore();
 }
 
-function drawFallback(cx: Draw, p: PreviewProps, w: number, h: number, hovered: string[]) {
+export function drawFallback(cx: Draw, p: PreviewProps, w: number, h: number, hovered: string[]) {
   const { motion } = p;
   const progress = 1 - motion.cover();
-  const pieces = motion.playingStyle() === "katana" ? katanaPieces(w, h, progress) : wipePieces(w, h, progress).map((clip) => ({ clip, dx: 0, dy: 0 }));
-  for (const { clip, dx, dy } of pieces) {
+  const katana = (motion.playing() ? motion.playingStyle() : p.s.transitions_style) === "katana";
+  const trace = (points: Point[]) => {
+    cx.beginPath();
+    points.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
+    cx.closePath();
+  };
+  const paint = ({ color, points }: { color: string; points: Point[] }) => {
+    trace(points);
+    cx.fillStyle = color;
+    cx.fill();
+  };
+  const pieces = katana ? katanaPieces(w, h, progress) : wipePieces(w, h, progress).map((clip) => ({ clip, dx: 0, dy: 0, shadow: null, seam: null }));
+  for (const { clip, dx, dy, shadow, seam } of pieces) {
     cx.save();
     cx.translate(dx, dy);
     cx.beginPath();
-    clip.forEach(([x, y]: Point, i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
-    cx.closePath();
+    cx.rect(0, 0, w, h);
+    cx.clip();
+    if (shadow) paint(shadow);
+    trace(clip);
     cx.clip();
     drawScene(cx, p, motion.fromDark(), w, h, hovered);
+    if (seam) paint(seam);
     cx.restore();
   }
+  if (katana) katanaSlash(w, h, progress).forEach(paint);
 }
 
 export function AnimationPreview(p: PreviewProps) {
@@ -833,9 +868,10 @@ export function AnimationPreview(p: PreviewProps) {
   const stage = signal({ width: 0, height: 0 });
   const caption = () => (active ? (motion.dark() ? "Next: Dark to Light" : "Next: Light to Dark") : "Turn on Aresta transitions to preview them");
   const height = () => Math.round(p.width() * stageRatio(p.screen)) || 1;
+  const outgoingStyle = computed(() => (motion.playing() ? motion.playingStyle() : String(p.s.transitions_style)));
   const outgoing = () => {
-    if (!active || !motion.playing()) return null;
-    const style = motion.playingStyle();
+    if (!active) return null;
+    const style = outgoingStyle();
     const scene = <Canvas class="absolute inset-0" draw={(cx, size) => drawScene(cx, p, motion.fromDark(), size.width, size.height, hovered())} />;
     if (style !== "wipe" && style !== "katana") return <View class="absolute inset-0" style={{ opacity: motion.cover() }}>{scene}</View>;
     if (!shadersAvailable()) return <Canvas class="absolute inset-0" draw={(cx, size) => drawFallback(cx, p, size.width, size.height, hovered())} />;

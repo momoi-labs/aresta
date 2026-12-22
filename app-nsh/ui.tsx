@@ -1,8 +1,8 @@
-import { Image, signal, Text, View, type JSX } from "nsh";
-import { Button as BaseButton, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
+import { computed, Image, signal, Text, untracked, View, type JSX } from "nsh";
+import { Button as BaseButton, Command, type CommandRef, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
 import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
 import chevrons from "./assets/chevrons.svg";
-import { appName, luminance, type OmarchyTheme, type Option } from "./data";
+import { appName, luminance, pickerItems, type DesktopApp, type OmarchyTheme, type Option } from "./data";
 
 export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
@@ -121,45 +121,82 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
   );
 }
 
-export function AppPicker(props: { value: string; saved: string; disabled?: boolean; label: string; onChange: (v: string) => void }) {
+export function AppPicker(props: { value: string; apps: DesktopApp[]; disabled?: boolean; label: string; onOpen: () => void; onChange: (v: string) => void }) {
   const open = signal(false);
-  const options = ["", ...new Set([props.saved, props.value].filter(Boolean))];
+  const query = signal("");
+  const items = computed(() => pickerItems(props.apps, props.value, query()));
+  const label = () => appName(props.value, props.apps);
+  let list: CommandRef | undefined;
+  const show = (visible: boolean) => {
+    if (visible) {
+      query.set("");
+      props.onOpen();
+    }
+    open.set(visible);
+  };
   return (
     <View class="flex-row items-center gap-2 max-w-full">
       <Popover
         open={open()}
-        onOpenChange={(v) => open.set(v)}
+        onOpenChange={show}
         placement="bottom"
         align="end"
+        offset={6}
+        popupClass="w-[360px] rounded-[12px]"
         trigger={
           <BaseButton
-            accessibilityLabel={`${props.label}: ${appName(props.value)}`}
+            accessibilityLabel={`${props.label}: ${label()}`}
             hasPopup
             expanded={open()}
             disabled={props.disabled}
             class="h-[26px] max-w-[200px] px-2 rounded-[7px] bg-muted border border-border flex-row items-center gap-1.5 hover:bg-secondary disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Text class="shrink min-w-0 text-[13px] text-foreground truncate">{appName(props.value)}</Text>
+            <Text class="shrink min-w-0 text-[13px] text-foreground truncate">{label()}</Text>
             <Image src={chevrons} class="w-2.5 h-3.5 tint-muted-foreground" />
           </BaseButton>
         }
       >
-        <View class="min-w-[160px] gap-0.5">
-          {options.map((value) => (
-            <BaseButton
-              accessibilityLabel={appName(value)}
-              role="menuitemradio"
-              selected={value === props.value}
-              onPress={() => {
-                open.set(false);
-                props.onChange(value);
-              }}
-              class="h-8 px-2 rounded-[7px] flex-row items-center hover:bg-secondary"
-            >
-              <Text class="text-[13px] text-foreground truncate">{appName(value)}</Text>
-            </BaseButton>
-          ))}
-        </View>
+        <Command
+          ref={(ref) => {
+            list = ref;
+            const at = untracked(items).findIndex((item) => item.selected);
+            if (at > 0) queueMicrotask(() => list?.highlight(String(at)));
+          }}
+          items={items().map((item, i) => ({ id: String(i), label: item.name, checked: item.selected }))}
+          query={query()}
+          filterable={false}
+          autoFocus
+          placeholder="Search desktop apps or enter a path…"
+          accessibilityLabel="Desktop apps"
+          searchAccessibilityLabel="Search desktop apps or enter a path"
+          onQueryChange={(e) => query.set(e.query)}
+          onCancel={() => show(false)}
+          onSelect={(e) => {
+            const item = items()[Number(e.id)];
+            show(false);
+            if (item) props.onChange(item.value);
+          }}
+          searchClass="h-7 px-[9px] rounded-[8px] bg-muted border border-border focus:border-primary text-[12px] text-foreground placeholder:text-muted-foreground"
+          listClass="mt-2 max-h-[240px]"
+          itemClass="group h-[38px] mb-0.5 px-2 rounded-[7px] flex-row items-center focus:bg-primary"
+          renderItem={(entry) => {
+            const item = () => items()[Number(entry.id)];
+            return (
+              <View class="flex-1 min-w-0 flex-row items-center">
+                <Text class="w-4 text-[12px] text-foreground group-focus:text-primary-foreground">{item()?.selected ? "✓" : ""}</Text>
+                <View class="flex-1 min-w-0 gap-px">
+                  <Text class={`text-[12px] leading-[15px] truncate text-foreground group-focus:text-primary-foreground ${item()?.selected ? "font-semibold" : ""}`}>{item()?.name}</Text>
+                  <Text class="text-[10px] leading-[13px] truncate text-muted-foreground group-focus:text-primary-foreground">{item()?.detail}</Text>
+                </View>
+              </View>
+            );
+          }}
+          footer={
+            <View class="mt-2 h-7 px-1 pt-1 border-t border-border flex-row items-center justify-end">
+              <Text class="text-[11px] text-muted-foreground">↑↓ move · ↵ pick · Esc closes</Text>
+            </View>
+          }
+        />
       </Popover>
       <ActionButton label="Choose…" accessibilityLabel="Choose app file or desktop shortcut" disabled onPress={() => undefined} />
     </View>
@@ -249,7 +286,7 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
       onOpenChange={(v) => open.set(v)}
       placement="bottom"
       align="end"
-      popupClass="w-[320px] max-w-[92vw]"
+      popupClass="w-[320px]"
       trigger={
         <BaseButton
           accessibilityLabel={props.label}

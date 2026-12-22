@@ -10,7 +10,6 @@
   "scripts": {
     "check": "nsh check --format json",
     "test": "nsh test",
-    "dev:web": "nsh run --target web",
     "dev:linux": "nsh run --target linux"
   }
 }

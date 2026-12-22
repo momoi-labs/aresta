@@ -622,8 +622,74 @@ export function clampQuakeCenter(settings: Settings, screenWidth = QUAKE_SCREEN.
   return next === c ? settings : { ...settings, quake_center: next };
 }
 
-export function appName(value: string): string {
-  return value ? (value.split("/").pop() ?? value).replace(/\.(desktop|appimage)$/i, "") : "Omarchy default";
+export interface DesktopApp {
+  id: string;
+  name: string;
+  path: string;
+  shortPath: string;
+}
+
+export interface PickerItem {
+  kind: "default" | "current" | "desktop" | "custom";
+  name: string;
+  detail: string;
+  value: string;
+  selected: boolean;
+}
+
+export const FIXTURE_APPS: DesktopApp[] = [["Alacritty", "Alacritty.desktop"], ["Foot", "foot.desktop"], ["Ghostty", "com.mitchellh.ghostty.desktop"], ["Neovim", "nvim.desktop"], ["Obsidian", "obsidian.desktop"], ["Zed", "dev.zed.Zed.desktop"]].map(([name, id]) => ({ id, name, path: `/usr/share/applications/${id}`, shortPath: `/usr/share/applications/${id}` }));
+
+export function shortPath(path: string, home: string): string {
+  return home && path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
+}
+
+export function parseDesktopEntry(text: string): string | null {
+  const entry: Record<string, string> = {};
+  let section = "";
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      if (section === "Desktop Entry") break;
+      section = line.slice(1, -1);
+      continue;
+    }
+    const at = line.indexOf("=");
+    if (section !== "Desktop Entry" || at < 0) continue;
+    const key = line.slice(0, at).trim();
+    entry[key] ||= line.slice(at + 1).trim();
+  }
+  const lists = (key: string) => (entry[key] ?? "").toLowerCase().split(";").map((name) => name.trim()).filter(Boolean);
+  if (entry.Type !== "Application" || !entry.Name || !entry.Exec || entry.Hidden === "true" || entry.NoDisplay === "true") return null;
+  if (lists("OnlyShowIn").length && !lists("OnlyShowIn").includes("hyprland")) return null;
+  if (lists("NotShowIn").includes("hyprland")) return null;
+  const escapes: Record<string, string> = { s: " ", n: "\n", t: "\t", r: "\r", "\\": "\\" };
+  return entry.Name.replace(/\\([sntr\\])/g, (_, key: string) => escapes[key]);
+}
+
+export function sortApps(apps: DesktopApp[]): DesktopApp[] {
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...apps].sort((a, b) => order(a.name.toLowerCase(), b.name.toLowerCase()) || order(a.id.toLowerCase(), b.id.toLowerCase()));
+}
+
+const isApp = (app: DesktopApp, value: string) => app.path === value || app.shortPath === value || app.id === value;
+
+export function appName(value: string, apps: DesktopApp[] = []): string {
+  if (!value) return "Omarchy default";
+  return apps.find((app) => isApp(app, value))?.name ?? (value.split("/").pop() || value).replace(/\.(desktop|appimage)$/i, "");
+}
+
+export function pickerItems(apps: DesktopApp[], value: string, query: string): PickerItem[] {
+  const raw = query.trim();
+  const needle = raw.toLowerCase();
+  const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(needle));
+  const items: PickerItem[] = [];
+  if (matches("omarchy default agent omarchy-agent")) items.push({ kind: "default", name: "Omarchy default", detail: "omarchy-agent", value: "", selected: value === "" });
+  if (value && !apps.some((app) => isApp(app, value)) && matches(appName(value), value)) items.push({ kind: "current", name: appName(value), detail: value, value, selected: true });
+  for (const app of apps) if (matches(app.name, app.id, app.shortPath, app.path)) items.push({ kind: "desktop", name: app.name, detail: app.shortPath, value: app.path, selected: isApp(app, value) });
+  const listed = raw === value || apps.some((app) => isApp(app, raw));
+  if (/^\/|^~\/|\.desktop$/i.test(raw) && !listed && !raw.includes('"')) items.push({ kind: "custom", name: `Use "${raw}"`, detail: "Executable path or desktop shortcut", value: raw, selected: false });
+  return items;
 }
 
 export function rowText(row: Row): string {

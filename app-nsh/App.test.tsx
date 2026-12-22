@@ -1,12 +1,13 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseSettings, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, parseSettings, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { drawAuthorization, drawTheme, formatClock } from "./previews";
-import { katanaPieces, wipePieces } from "./shaders";
+import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns } from "./previews";
+import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
-import { accountName, bootState, FIXTURE_SNAPSHOT, pluginState, refreshHostSnapshot } from "./host";
+import { accountName, bootState, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, refreshHostSnapshot } from "./host";
+import manifest from "./nsh.json";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
   windows_enabled: true,
@@ -117,8 +118,8 @@ function node(app: any, role: string, name: string): any {
   return findNode(app.accessibility(), (n) => n.role === role && n.name === name);
 }
 
-const DESKTOP = { width: 1280, height: 860, platform: "web" as const };
-const PHONE = { width: 390, height: 844, platform: "web" as const };
+const DESKTOP = { width: 1280, height: 860, platform: "macos" as const };
+const PHONE = { width: 390, height: 844, platform: "macos" as const };
 
 describe("aresta-settings on nsh + kiso-nsh", () => {
   test("derives Omarchy overrides for Nosferatu Light and Aresta Dark", () => {
@@ -745,6 +746,16 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     };
     for (const [format, expected] of Object.entries(cases)) expect(formatClock(now, format)).toBe(expected);
     expect(formatClock(new Date("2026-12-22T00:05:08"), "h:mm AP")).toBe("12:05 AM");
+    const afternoon = new Date("2026-12-22T14:05:08.123");
+    for (const format of ["h:mm Ap", "h:mm aP", "h:mm AP"]) expect(formatClock(afternoon, format)).toBe("2:05 PM");
+    expect(formatClock(afternoon, "h:mm ap")).toBe("2:05 pm");
+    expect(formatClock(afternoon, "HH:mm:ss.zzz")).toBe("14:05:08.123");
+    expect(formatClock(afternoon, "HH:mm:ss.z")).toBe("14:05:08.123");
+    const fractions: [number, string, string][] = [[0, "000", "0"], [7, "007", "007"], [45, "045", "045"], [200, "200", "2"], [450, "450", "45"]];
+    for (const [ms, padded, short] of fractions) {
+      expect(formatClock(new Date(2026, 11, 22, 14, 5, 8, ms), "zzz")).toBe(padded);
+      expect(formatClock(new Date(2026, 11, 22, 14, 5, 8, ms), "z")).toBe(short);
+    }
   });
 
   test("window shadows keep getting darker past 50%", () => {
@@ -801,6 +812,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
   test("Authorization shows the current account", () => {
     expect(accountName(" alex ", "/home/seba")).toBe("alex");
     expect(accountName(undefined, "/home/alex")).toBe("alex");
+    expect(manifest.capabilities.process.env.includes("USER")).toBe(true);
     expect(accountName("", "/")).toBe("user");
     expect(FIXTURE_SNAPSHOT.user).toBe("seba");
     const { cx, texts } = recorder();
@@ -837,7 +849,38 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(round(upper.dx + lower.dx)).toBe(0);
     expect(round(upper.dy + lower.dy)).toBe(0);
     expect(lower.dy > 0 && lower.dx > 0).toBe(true);
-    expect(katanaPieces(400, 200, 0.2).every((piece) => Math.abs(piece.dx) + Math.abs(piece.dy) === 0)).toBe(true);
+    expect(upper.shadow !== null && lower.seam !== null).toBe(true);
+    for (const progress of [0, 1]) expect(katanaSlash(400, 200, progress).length).toBe(0);
+  });
+
+  test("the katana fallback jolts and draws the moving slash before the halves separate", () => {
+    const opening = katanaPieces(400, 200, 0.12);
+    const jolt = Math.max(...opening.map((piece) => Math.hypot(piece.dx, piece.dy)));
+    expect(jolt > 1 && jolt < 1.3).toBe(true);
+    for (const piece of opening) expect(Math.abs(piece.dx * Math.sin(-Math.PI / 6) - piece.dy * Math.cos(-Math.PI / 6)) < 0.001).toBe(true);
+    expect(opening.some((piece) => piece.seam) && opening.every((piece) => !piece.shadow)).toBe(true);
+    const spread = (progress: number) => Math.max(...katanaPieces(400, 200, progress).map((piece) => Math.abs(piece.dx * 0.5 + piece.dy * Math.cos(Math.PI / 6))));
+    expect(spread(0.25) < 0.001).toBe(true);
+    expect(spread(0.5) > 10).toBe(true);
+    const slash = katanaSlash(400, 200, 0.12);
+    expect(slash.map((shape) => shape.color).join(",")).toBe("#2a2d31,#f4f1ea,#c4473a");
+    const reach = (progress: number, pick: (...values: number[]) => number) => pick(...katanaSlash(400, 200, progress)[1].points.map(([x]) => x));
+    expect(reach(0.12, Math.max) > reach(0.05, Math.max)).toBe(true);
+    expect(reach(0.2, Math.min) > reach(0.12, Math.min)).toBe(true);
+    const { cx, colors } = recorder("fill");
+    const motion = { ...createPreviewMotion(() => DEFAULTS), cover: () => 0.88, playing: () => true, playingStyle: () => "katana" };
+    drawFallback(cx, previewProps({ motion }), 400, 200, []);
+    for (const color of ["#2a2d31", "#f4f1ea", "#c4473a"]) expect(colors.includes(color)).toBe(true);
+  });
+
+  test("the outgoing scene rests invisible on the current theme between transitions", async () => {
+    const motion = createPreviewMotion(() => ({ ...DEFAULTS, transitions_enabled: true, transitions_style: "katana" }));
+    const rests = () => !motion.playing() && motion.cover() === 0 && motion.fromDark() === motion.dark();
+    expect(rests()).toBe(true);
+    motion.playTransition();
+    expect(motion.playing() && motion.cover() === 1 && motion.fromDark() !== motion.dark()).toBe(true);
+    motion.stopTransition();
+    expect(motion.dark() && rests()).toBe(true);
   });
 
   test("the default app picker is one line and stays searchable", async () => {
@@ -852,11 +895,85 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.enabled("role:button[Choose app file or desktop shortcut]")).toBe(false);
     expect(findNode(app.accessibility(), (n) => String(n.name ?? "").startsWith("Opens when the Aresta Quake"))).toBe(null);
   });
+
+  test("the app picker filters like AppPicker.qml", () => {
+    const names = (value: string, query: string) => pickerItems(FIXTURE_APPS, value, query).map((item) => item.name);
+    expect(names("", "").join(",")).toBe("Omarchy default,Alacritty,Foot,Ghostty,Neovim,Obsidian,Zed");
+    expect(names("", "  GHOST ").join(",")).toBe("Ghostty");
+    expect(names("", "agent").join(",")).toBe("Omarchy default");
+    expect(names("", "nothing here").length).toBe(0);
+    expect(names("", "/usr/bin/foot").join(",")).toBe('Use "/usr/bin/foot"');
+    expect(names("", "~/bin/my-term").join(",")).toBe('Use "~/bin/my-term"');
+    expect(names("", "my.desktop").join(",")).toBe('Use "my.desktop"');
+    expect(names("", '/usr/bin/"foot"').length).toBe(0);
+    expect(names("", "/usr/share/applications/foot.desktop").join(",")).toBe("Foot");
+    expect(names("~/bin/my-term", "").slice(0, 2).join(",")).toBe("Omarchy default,my-term");
+    expect(names("~/bin/my-term", "~/bin/my-term").join(",")).toBe("my-term");
+    expect(pickerItems(FIXTURE_APPS, "foot.desktop", "").find((item) => item.selected)?.name).toBe("Foot");
+  });
+
+  test("desktop entries follow the rules of app/src/apps.rs", async () => {
+    const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n${extra}\n[Desktop Action new]\nName=New`;
+    expect(parseDesktopEntry(entry())).toBe("Foot");
+    for (const extra of ["NoDisplay=true", "Hidden=true", "OnlyShowIn=GNOME;", "NotShowIn=Hyprland;"]) expect(parseDesktopEntry(entry(extra))).toBe(null);
+    expect(parseDesktopEntry(entry("OnlyShowIn=GNOME;Hyprland;"))).toBe("Foot");
+    expect(parseDesktopEntry("[Desktop Entry]\nType=Link\nName=Docs")).toBe(null);
+    const tree: Record<string, string[]> = { "/home/alex/.local/share/applications": ["foot.desktop", "kde/"], "/home/alex/.local/share/applications/kde": ["okular.desktop"], "/usr/share/applications": ["foot.desktop", "zed.desktop", "readme.txt"] };
+    const fs = {
+      readdir: async (dir: string) => {
+        if (!tree[dir]) throw new Error("ENOENT");
+        return tree[dir].map((name) => ({ name: name.replace("/", ""), isDirectory: () => name.endsWith("/") }));
+      },
+      readFile: async (path: string) => entry().replace("Name=Foot", `Name=${path.split("/").pop()!.replace(".desktop", "")}`),
+    };
+    const apps = await readDesktopApps(fs as never, "/home/alex");
+    expect(apps.map((app) => `${app.id} ${app.shortPath}`).join(",")).toBe("foot.desktop ~/.local/share/applications/foot.desktop,kde-okular.desktop ~/.local/share/applications/kde/okular.desktop,zed.desktop /usr/share/applications/zed.desktop");
+  });
+
+  test("the app picker selects another app and a custom path from fresh settings", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Quake Console");
+    await app.press("role:button[Default app: Omarchy default]");
+    const search = "label:Search desktop apps or enter a path";
+    await app.waitFor(search);
+    expect(app.shows("text:Alacritty")).toBe(true);
+    await app.type(search, "ghost");
+    await app.waitUntil(() => !app.shows("text:Alacritty"));
+    await app.press("text:Ghostty");
+    await app.waitFor("role:button[Default app: Ghostty]");
+    await app.press("role:button[Default app: Ghostty]");
+    await app.waitFor(search);
+    await app.type(search, "~/bin/my-term");
+    await app.waitFor('text:Use "~/bin/my-term"');
+    await app.press('text:Use "~/bin/my-term"');
+    await app.waitFor("role:button[Default app: my-term]");
+  });
+
+  test("the wallpaper gallery fits one row and offers Show All only when tiles overflow", async () => {
+    expect([684, 713, 100].map(galleryColumns).join(",")).toBe("4,5,1");
+    const narrow = await open("App.tsx", { ...DESKTOP, width: 1000 });
+    await narrow.waitFor("text:Translucent panels");
+    await narrow.press("text:Wallpaper");
+    await narrow.waitFor("text:Show All (5)");
+    expect(narrow.shows("text:4 Tiles")).toBe(true);
+    expect(narrow.shows("role:button[Wallpaper 5 Chamfer]")).toBe(false);
+    await narrow.press("text:Show All (5)");
+    await narrow.waitFor("role:button[Wallpaper 5 Chamfer]");
+    await narrow.press("text:Show Less");
+    await narrow.waitFor("text:Show All (5)");
+    const wide = await open("App.tsx", DESKTOP);
+    await wide.waitFor("text:Translucent panels");
+    await wide.press("text:Wallpaper");
+    await wide.waitFor("role:button[Wallpaper 5 Chamfer]");
+    expect(wide.shows("text:Show All (5)")).toBe(false);
+    expect(wide.shows("text:Show Less")).toBe(false);
+  });
 });
 
 const WINDOW = { s: DEFAULTS, t: FIXTURE_THEMES[0], x: 0, y: 0, w: 300, h: 124, focused: true, title: "Terminal" };
 
-function recorder() {
+function recorder(record: "fillText" | "fill" = "fillText") {
   const texts: string[] = [];
   const shadows: number[] = [];
   const colors: string[] = [];
@@ -868,9 +985,13 @@ function recorder() {
       if (key === "fillText")
         return (text: string) => {
           texts.push(text);
-          colors.push(String(target.fillStyle));
+          if (record === "fillText") colors.push(String(target.fillStyle));
         };
-      if (key === "fill") return () => (target.shadowColor ? shadows.push(Number(/([\d.]+)\)$/.exec(String(target.shadowColor))?.[1])) : undefined);
+      if (key === "fill")
+        return () => {
+          if (record === "fill") colors.push(String(target.fillStyle));
+          if (target.shadowColor) shadows.push(Number(/([\d.]+)\)$/.exec(String(target.shadowColor))?.[1]));
+        };
       if (key === "restore") return () => delete target.shadowColor;
       return key in target ? target[key] : () => undefined;
     },

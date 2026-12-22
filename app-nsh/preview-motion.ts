@@ -34,11 +34,13 @@ export function createPreviewMotion(settings: () => Settings) {
   const fromDark = signal(false);
   const playing = signal(false);
   const playingStyle = signal("crossfade");
-  const cover = signal(1);
+  const cover = signal(0);
   const fade = createTween();
 
   function stopTransition() {
     fade.stop();
+    cover.set(0);
+    fromDark.set(dark());
     playing.set(false);
   }
 
@@ -49,13 +51,10 @@ export function createPreviewMotion(settings: () => Settings) {
     playingStyle.set(style);
     fromDark.set(dark());
     dark.set(!dark());
-    if (reduceMotion()) {
-      playing.set(false);
-      return;
-    }
+    if (reduceMotion()) return stopTransition();
     cover.set(1);
     playing.set(true);
-    fade.start(1, 0, style === "katana" ? 600 : 840, style === "katana" ? linear : outCubic, cover.set, () => playing.set(false));
+    fade.start(1, 0, style === "katana" ? 600 : 840, style === "katana" ? linear : outCubic, cover.set, stopTransition);
   }
 
   const progress = signal(1);

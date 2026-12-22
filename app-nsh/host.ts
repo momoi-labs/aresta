@@ -1,5 +1,5 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_CHECKS, FIXTURE_THEMES, parseSettings, themeFromColors, themeName, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, parseDesktopEntry, parseSettings, shortPath, sortApps, themeFromColors, themeName, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
 
 export interface HostSnapshot {
   source: "host" | "fixtures";
@@ -72,6 +72,38 @@ export function pluginState(shellJson: string | null): Settings | null {
     plugin_dock: on(DOCK_PLUGIN),
     authorization_enabled: on(POLKIT_PLUGIN) && disabled.has("omarchy.polkit"),
   };
+}
+
+async function desktopFiles(fs: typeof import("fs/promises"), dir: string, prefix = "", depth = 0): Promise<{ id: string; path: string }[]> {
+  if (depth > 2) return [];
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const nested = await Promise.all(
+    entries.map(async (entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return desktopFiles(fs, path, `${prefix}${entry.name}-`, depth + 1);
+      return /\.desktop$/i.test(entry.name) ? [{ id: `${prefix}${entry.name}`, path }] : [];
+    }),
+  );
+  return nested.flat();
+}
+
+export async function readDesktopApps(fs: typeof import("fs/promises"), home: string): Promise<DesktopApp[]> {
+  const apps = new Map<string, DesktopApp | null>();
+  for (const dir of [`${home}/.local/share/applications`, "/usr/local/share/applications", "/usr/share/applications"]) {
+    const files = (await desktopFiles(fs, dir)).filter(({ id }) => !apps.has(id));
+    const names = await Promise.all(files.map(async ({ path }) => parseDesktopEntry((await readText(fs, path)) ?? "")));
+    files.forEach(({ id, path }, i) => apps.set(id, names[i] ? { id, name: names[i], path, shortPath: shortPath(path, home) } : null));
+  }
+  return sortApps([...apps.values()].filter((app) => app !== null));
+}
+
+export async function loadDesktopApps(): Promise<DesktopApp[]> {
+  if (!isLinuxRuntime()) return FIXTURE_APPS;
+  try {
+    return await readDesktopApps(await import("fs/promises"), (await import("os")).homedir());
+  } catch {
+    return [];
+  }
 }
 
 export async function loadHostSnapshot(): Promise<HostSnapshot> {

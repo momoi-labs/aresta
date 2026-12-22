@@ -14,8 +14,8 @@ import {
   Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
-import { bootState, FIXTURE_SNAPSHOT, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
+import { autoHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, QUAKE_SCREEN, quakeMinWidth, quakeWidth, restoreDefaults, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type DesktopApp, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings } from "./data";
+import { bootState, FIXTURE_SNAPSHOT, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { palette, svg, type Draw } from "./drawing";
 import { PREVIEWS, ThemeStage, wallpaperImage } from "./previews";
 import { createPreviewMotion } from "./preview-motion";
@@ -47,6 +47,8 @@ export function App() {
   const now = signal(clock());
   const checkedAt = signal(clock());
   const showPassed = signal(false);
+  const apps = signal<DesktopApp[]>([]);
+  const galleryExpanded = signal(false);
 
   void loadBundledKisoFonts().catch(() => undefined);
   void loadHostSnapshot().then((snap) => {
@@ -56,11 +58,15 @@ export function App() {
     styleArmed = true;
   });
 
+  const refreshApps = () => void loadDesktopApps().then((next) => apps.set(next));
+  refreshApps();
+
   const recheck = () =>
     loadHostSnapshot().then((next) => {
       const r = refreshHostSnapshot(snapshot(), settings(), next);
-      snapshot.set(r.snapshot);
-      settings.set(r.settings);
+      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+      if (!same(snapshot(), r.snapshot)) snapshot.set(r.snapshot);
+      if (!same(settings(), r.settings)) settings.set(r.settings);
       now.set(clock());
       checkedAt.set(clock());
     });
@@ -123,6 +129,10 @@ export function App() {
       motion.stopTransition();
       motion.settleQuake();
     });
+  });
+  effect(() => {
+    section();
+    untracked(() => galleryExpanded.set(false));
   });
   effect(() => {
     section();
@@ -298,7 +308,7 @@ export function App() {
           </View>
         );
       case "app":
-        return <AppPicker label={row.label} value={str(key)} saved={String(snapshot().settings[key] ?? "")} disabled={disabled} onChange={(v) => set(key, v)} />;
+        return <AppPicker label={row.label} value={str(key)} apps={apps()} onOpen={refreshApps} disabled={disabled} onChange={(v) => set(key, v)} />;
       case "shortcut":
         return shortcutControl(row, key, disabled);
       case "omarchy":
@@ -380,7 +390,7 @@ export function App() {
     );
   }
 
-  const previewProps = (disabled: boolean) => ({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, motion, now, user: snapshot().user, screen: screen(), width: stageWidth, onWidth: (w: number) => (w !== stageWidth() ? stageWidth.set(w) : undefined) });
+  const previewProps = (disabled: boolean) => ({ s: settings(), t: activeTheme(), themes: themes(), disabled, set, motion, now, user: snapshot().user, screen: screen(), expanded: galleryExpanded, setExpanded: (v: boolean) => galleryExpanded.set(v), width: stageWidth, onWidth: (w: number) => (w !== stageWidth() ? stageWidth.set(w) : undefined) });
 
   function AppearancePreview() {
     return (
