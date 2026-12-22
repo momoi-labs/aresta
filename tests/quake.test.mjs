@@ -359,7 +359,8 @@ for id = 1, 2 do
 end
 local closing = arg[2] == "open"
 special[1] = closing and "special:qconsole" or arg[2] == "hidden" and "special:other" or nil
-hl.get_monitor = function(id) return monitors[id] end
+hl.get_monitor = function() return nil end
+hl.get_monitors = function() return { monitors[2], monitors[1] } end
 hl.get_workspace = function() return { visible = closing, monitor = monitors[1] } end
 hl.get_active_special_workspace = function(m) return special[m.id] and { name = special[m.id] } end
 hl.get_config = function() return 0.6 end
@@ -370,17 +371,24 @@ hl.plugin.aresta_windows = {
 }
 dofile(arg[1])
 local q = package.loaded["aresta.quake"]
+for i = 4, #arg do
+  local shell = assert(io.open(os.getenv("HOME") .. "/.config/omarchy/shell.json", "w"))
+  shell:write(arg[i])
+  shell:close()
+  q.refresh()
+end
 q.apply(0, 0, 0, 10, not closing, tonumber(arg[3]), true, false)
 if not closing then q.dim(tonumber(arg[3]), 0) end
 io.write(table.concat(log, "\\n"))
 `
 
-function runDispatch(hidden, monitor) {
+function runDispatch(hidden, monitor, bars = []) {
   const home = mkdtempSync(join(tmpdir(), "aresta-quake-dispatch-"))
   try {
     mkdirSync(join(home, ".config/omarchy"), { recursive: true })
     writeFileSync(join(home, ".config/omarchy/shell.json"), JSON.stringify({ bar: { id: "dev.momoi-labs.aresta" } }))
-    const result = spawnSync("lua", ["-", arestaLua, hidden, String(monitor)], {
+    const updates = bars.map(id => JSON.stringify({ bar: { id } }))
+    const result = spawnSync("lua", ["-", arestaLua, hidden, String(monitor), ...updates], {
       input: DISPATCH_HARNESS,
       env: { ...process.env, HOME: home, XDG_DATA_HOME: join(home, ".local/share") },
       encoding: "utf8",
@@ -392,8 +400,16 @@ function runDispatch(hidden, monitor) {
   }
 }
 
-test("quake instant finish targets the monitor that opened and skips a failed open", () => {
+test("quake refresh follows bar changes after loading shell.json", () => {
+  assert.deepEqual(runDispatch("hidden", 1, ["other"]), ["dim 1 0.6 0.6"])
+  assert.deepEqual(runDispatch("hidden", 1, ["other", "dev.momoi-labs.aresta"]), ["instant 1 false", "dim 1 0 0.6"])
+})
+
+test("quake opens and dims by numeric ID when get_monitor returns nil", () => {
   assert.deepEqual(runDispatch("hidden", 1), ["instant 1 false", "dim 1 0 0.6"])
+})
+
+test("quake instant finish skips a failed open and targets the owner on close", () => {
   assert.deepEqual(runDispatch("hidden", 2), ["dim 2 0 0.6"])
   assert.deepEqual(runDispatch("open", 1), ["instant 1 false"])
 })
@@ -1122,6 +1138,35 @@ test("QuakeWindow hides shoulders, bar fill, mask hole, and edge handles while c
   ctx.consoleWindow = winB
   ctx.triggerConsoleWindowChanged()
   assert.equal(ctx.sampled, "transparent")
+})
+
+test("Quake ignores transparent samples and preserves opaque colors", () => {
+  assert.equal(quake.sampledColor([0, 0, 0, 0]), null)
+  assert.deepEqual({ ...quake.sampledColor([244, 241, 234, 255]) }, { r: 244 / 255, g: 241 / 255, b: 234 / 255, a: 1 })
+})
+
+for (const [kind, raw, premul, expected] of [
+  ["Rexy sRGB", [243, 241, 234, 217], [207, 205, 199, 255], [243, 241, 234]],
+  ["Ghostty linear", [255, 255, 255, 217], [227, 224, 218, 255], [244, 241, 234]],
+  ["straight", [255, 255, 255, 217], [244, 241, 234, 255], [244, 241, 234]],
+]) {
+  test("Quake recovers an opaque color from a translucent " + kind + " sample", () => {
+    const { r, g, b, a } = quake.sampledColor(raw, premul)
+    assert.deepEqual([r, g, b].map(channel => Math.round(channel * 255)), expected)
+    assert.equal(a, 1)
+  })
+}
+
+test("QuakeWindow reads the raw corner and the same pixel over black together", () => {
+  const qml = readFileSync(new URL("../plugins/bar/QuakeWindow.qml", import.meta.url), "utf8")
+  assert.match(qml, /root\.sample\(cornerPixel\)/)
+  assert.match(qml, /Item \{\s*id: cornerPixel\s*width: 2\s*height: 1/)
+  assert.match(qml, /source\.grabToImage\(result => \{[^}]*\}, Qt\.size\(2, 1\)\)/)
+  assert.match(qml, /Image \{\s*id: probe\s*width: 2\s*height: 1/)
+  assert.match(qml, /Canvas \{\s*id: reader\s*width: 2\s*height: 1/)
+  assert.match(qml, /context\.drawImage\(probe, 0, 0, 2, 1\)/)
+  assert.match(qml, /context\.getImageData\(0, 0, 2, 1\)/)
+  assert.match(qml, /Quake\.sampledColor\(/)
 })
 
 test("QuakeWindow resamples console color promptly across retries and cancels on target change", () => {

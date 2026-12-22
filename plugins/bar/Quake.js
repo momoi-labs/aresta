@@ -2,6 +2,31 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value))
 }
 
+function srgbToLinear(value) {
+  return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+}
+
+function linearToSrgb(value) {
+  return value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055
+}
+
+function sampledColor(raw, premul) {
+  if (!raw || raw[3] <= 0) return null
+  var rgb = raw
+  if (raw[3] < 255 && premul) {
+    var a = raw[3] / 255
+    var maxPremul = Math.max(premul[0], premul[1], premul[2])
+    var linearCap = linearToSrgb(a) * 255 + 1
+    if (maxPremul > linearCap) {
+      rgb = premul
+    } else if (maxPremul > raw[3]) {
+      var recover = value => linearToSrgb(clamp(srgbToLinear(value / 255) / a, 0, 1))
+      return { r: recover(premul[0]), g: recover(premul[1]), b: recover(premul[2]), a: 1 }
+    }
+  }
+  return { r: rgb[0] / 255, g: rgb[1] / 255, b: rgb[2] / 255, a: 1 }
+}
+
 function panel(width, height, position, size, tall, center) {
   var minWidth = Math.min(79, Math.max(34, Math.ceil(25600 / width)))
   var minHeight = Math.min(94, Math.max(26, Math.ceil(11000 / height)))
