@@ -550,9 +550,7 @@ export function restoreDefaults(settings: Settings, page: string): { settings: S
     changes.delete(k);
     held.push(String(DEFAULTS[k]));
   }
-  const next: Settings = { ...settings, ...Object.fromEntries([...changes].map((k) => [k, DEFAULTS[k]])) };
-  if (page === "appearance") next.appearance_mode = DEFAULTS.appearance_mode;
-  return { settings: next, held };
+  return { settings: { ...settings, ...Object.fromEntries([...changes].map((k) => [k, DEFAULTS[k]])) }, held };
 }
 
 function shortcutLabel(key: string): string {

@@ -343,7 +343,7 @@ export function App() {
 
   const atDefaults = () => {
     const now = settings();
-    return (PAGES[section()] ?? []).every((key) => (key === "wallpaper_current" ? now[key] === firstWallpaper() : sameValue(now[key], DEFAULTS[key]))) && (section() !== "appearance" || now.appearance_mode === DEFAULTS.appearance_mode);
+    return (PAGES[section()] ?? []).every((key) => (key === "wallpaper_current" ? now[key] === firstWallpaper() : sameValue(now[key], DEFAULTS[key])));
   };
 
   function restoreSection() {

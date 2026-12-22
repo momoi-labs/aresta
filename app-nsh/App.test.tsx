@@ -280,11 +280,28 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("role:button[Restore Defaults]");
     await app.waitUntil(() => app.enabled("role:switch[Blur behind panels]"));
     expect(node(app, "switch", "Translucent panels")?.checked).toBe("true");
-    expect(node(app, "radio", "Light")?.checked).toBe("true");
+    expect(node(app, "radio", "Dark")?.checked).toBe("true");
     await app.press("text:Windows");
     await app.waitFor("text:Window Corners");
     expect(node(app, "switch", "Rounded corners")?.checked).toBe("false");
     expect(app.enabled("role:adjustable[Window corner radius]")).toBe(false);
+  });
+
+  test("Appearance Restore Defaults ignores dark mode and never leaves it", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
+    await app.press("role:radio[Dark]");
+    await app.waitUntil(() => node(app, "radio", "Dark")?.checked === "true");
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
+    await app.press("role:switch[Translucent panels]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    await app.press("role:button[Restore Defaults]");
+    await app.waitUntil(() => node(app, "switch", "Translucent panels")?.checked === "true");
+    expect(node(app, "radio", "Dark")?.checked).toBe("true");
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
+    const dark = { ...DEFAULTS, appearance_mode: "dark", panels_opacity: 20 };
+    expect(restorePage(dark, "appearance")).toEqual({ ...DEFAULTS, appearance_mode: "dark" });
   });
 
   test("Windows sliders and steppers follow their parent toggles", async () => {
