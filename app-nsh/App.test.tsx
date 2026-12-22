@@ -228,7 +228,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("text:Windows")).toBe(true);
     await app.clear("label:Search");
     await app.type("label:Search", "zzzz");
-    await app.waitFor('text:No settings match "zzzz"');
+    await app.waitFor('text:No Results');
     await app.clear("label:Search");
     await app.waitFor("text:Dock");
     expect(app.shows("text:Doctor")).toBe(true);
@@ -1276,7 +1276,7 @@ describe("aresta-settings host backend", () => {
       throw new Error("disk full");
     };
     await b.change({ ...DEFAULTS, dock_size: 60 }, "dock_size");
-    expect(said).toEqual([{ text: "Could not save ~/.config/aresta/settings.toml: disk full", details: undefined }]);
+    expect(said).toEqual([{ text: "Could not save ~/.config/aresta/settings.toml: disk full", details: undefined, failed: true }]);
     expect(saved()).toBe("dock_size = 50\n");
   });
 
@@ -1365,7 +1365,7 @@ describe("aresta-settings host backend", () => {
       },
     );
     const first = await b.gallery("Aresta Light");
-    expect(first.sources.map((source) => [source.title, source.items.map((item) => item.title)])).toEqual([["Aresta Light", ["1 Aurora", "2 Tiles"]]]);
+    expect(first.sources.map((source) => [source.title, source.items.map((item) => item.title)])).toEqual([["Aresta Light", ["1 Aurora", "2 Tiles"]], ["Yours for Aresta Light", []]]);
     expect(first.current).toBe(`${theme("aresta-light")}/2-tiles.webp`);
     await b.change({ ...DEFAULTS, wallpaper_current: `${theme("aresta-light")}/1-aurora.webp` }, "wallpaper_current");
     expect(commands()).toEqual([`omarchy-theme-bg-set ${staged}/1-aurora.webp`]);

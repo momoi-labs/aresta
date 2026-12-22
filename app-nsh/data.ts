@@ -16,6 +16,7 @@ export interface OmarchyTheme {
   muted?: string;
   dark_foreground?: string;
   bright_foreground?: string;
+  brown?: string;
 }
 
 export interface Option {
@@ -66,6 +67,8 @@ export interface DoctorCheck {
   detail: string;
   level: "ok" | "warn" | "err";
   toggle?: string;
+  command?: string;
+  affects?: { option: string; label: string; value: string }[];
 }
 
 export const FIXTURE_THEMES: OmarchyTheme[] = [
@@ -431,7 +434,7 @@ export function themeFromColors(id: string, text: string, light?: boolean): Omar
   };
 }
 
-const PALETTE_TOKENS = ["selection", "darker_background", "dark_background", "lighter_background", "muted", "dark_foreground", "bright_foreground"] as const;
+const PALETTE_TOKENS = ["selection", "darker_background", "dark_background", "lighter_background", "muted", "dark_foreground", "bright_foreground", "brown"] as const;
 
 export function uiSwatches(t: OmarchyTheme): [string, string][] {
   return [

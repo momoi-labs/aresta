@@ -1,31 +1,34 @@
-import { Canvas, computed, effect, Image, mount, cleanup, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { Canvas, computed, effect, Image, mount, cleanup, Scroll, setColorScheme, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import { Application, currentWindow, windowState } from "nsh/desktop";
 import {
-  Alert,
   AppShell,
-  applyOmarchyTheme,
+  applyKisoTheme,
+  createOmarchyThemeOverrides,
   Icon,
   isLinuxRuntime,
   isPhoneViewport,
   KISO_APPEARANCE_PRESETS,
-  loadBundledKisoFonts,
-  Input,
   setKisoAppearance,
-  Stepper,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
+import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
 import { bootState, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { chooseMode, createBackend, type Gallery, type Message } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost, TOGGLES, type Scan } from "./doctor";
-import { palette, svg, type Draw } from "./drawing";
+import { alpha, mix, palette, svg, type Draw } from "./drawing";
+import find from "./assets/find.svg";
+import markErr from "./assets/mark-err.svg";
+import markOk from "./assets/mark-ok.svg";
+import markWarn from "./assets/mark-warn.svg";
+import navBack from "./assets/nav-back.svg";
+import navForward from "./assets/nav-forward.svg";
 import manifest from "./nsh.json";
 import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProps } from "./previews";
 import { createPreviewMotion } from "./preview-motion";
 import { SectionIcon } from "./section-icons";
-import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
+import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
 const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
@@ -57,9 +60,11 @@ export function App() {
   const gallery = signal<Gallery>(FIXTURE_GALLERY);
   const scan = signal<Scan>(NO_SCAN);
   const autoStatus = signal("");
-  const toast = signal<Message | null>(null);
+  const toast = signal("");
+  const failure = signal("");
+  const transfer = signal<Message | null>(null);
+  const report = signal("");
 
-  void loadBundledKisoFonts().catch(() => undefined);
   void loadHostSnapshot().then((snap) => {
     const boot = bootState(snap, DEFAULTS);
     snapshot.set({ ...snap, themes: boot.themes });
@@ -69,10 +74,16 @@ export function App() {
   });
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const say = (message: Message) => {
+  let transferring = false;
+  const flash = (text: string) => {
     clearTimeout(toastTimer);
-    toast.set(message);
-    if (!message.details?.length) toastTimer = setTimeout(() => toast.set(null), 2600);
+    toast.set(text);
+    toastTimer = setTimeout(() => toast.set(""), 2600);
+  };
+  const say = (message: Message) => {
+    if (transferring) transfer.set(message);
+    if (!message.failed) return flash(message.backup ? `${message.text} · Backup in ${message.backup}` : message.text);
+    if (!transferring) failure.set(message.text);
   };
   const actions = hostActions();
   const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan() }));
@@ -85,6 +96,7 @@ export function App() {
     });
   const update = (next: Settings) => {
     const before = settings();
+    failure.set("");
     settings.set(next);
     persist(before, next);
   };
@@ -146,11 +158,11 @@ export function App() {
 
   const cells = new Map(Object.keys(DEFAULTS).map((key) => [key, computed(() => settings()[key], { equals: sameValue })]));
   const get = (key: string) => (cells.get(key) ?? (() => settings()[key]))();
-  const live = new Proxy({} as Settings, { get: (_, key) => get(String(key)) });
   const flag = (key: string) => get(key) === true;
   const num = (key: string) => Number(get(key) ?? 0);
   const str = (key: string) => String(get(key) ?? "");
   const effective = (key: string) => effectiveValue(scan(), settings(), key) ?? get(key);
+  const shown = new Proxy({} as Settings, { get: (_, key) => effective(String(key)) });
   const win = currentWindow();
   const display = computed(() => screenSize(win.state()?.display?.bounds.size), { equals: (a, b) => a.width === b.width && a.height === b.height });
   const screen = () => ({ ...display(), consoleArea: Math.max(1, display().height - num("bar_height")) });
@@ -226,7 +238,24 @@ export function App() {
 
   effect(() => {
     const t = activeTheme();
-    applyOmarchyTheme({ background: t.background, foreground: t.foreground, accent: t.accent, mode: t.light ? "light" : "dark" });
+    const { mode, light } = createOmarchyThemeOverrides({ background: t.background, foreground: t.foreground, accent: t.accent, mode: t.light ? "light" : "dark" });
+    const look = palette(t);
+    const vars = {
+      ...light,
+      foreground: look.text,
+      "card-foreground": look.text,
+      "popover-foreground": look.text,
+      "sidebar-foreground": look.text,
+      "muted-foreground": look.textSecondary,
+      "subtle-foreground": mix(t.background, t.foreground, 0.38),
+      primary: t.accent,
+      "primary-foreground": look.accentText,
+      border: look.separator,
+      danger: "#ff5f57",
+      "elevated-surface": t.light ? "#ffffff" : mix(t.background, t.foreground, 0.16),
+    };
+    applyKisoTheme({ accent: "aresta", neutral: "aresta", overrides: { theme: { "font-sans": '"Noto Sans", sans-serif', "font-heading": '"Noto Sans", sans-serif', "font-mono": "monospace" }, light: vars, dark: vars } });
+    setColorScheme(mode);
   });
 
   const go = (id: string) => {
@@ -269,10 +298,11 @@ export function App() {
   const rowShown = (row: RowSpec) => {
     if (row.type === "schedule") return mode() === "auto";
     if (row.type === "time") return mode() === "auto" && str("appearance_auto_schedule") === "custom";
-    if (row.unless && str(row.unless[0]) === row.unless[1]) return false;
     return true;
   };
 
+  const unpowered = (row: RowSpec) => row.key === "cc_bar_power" && !snapshot().battery;
+  const available = (row: RowSpec) => !unpowered(row) && requiresMet(row.requires) && !(row.unless && str(row.unless[0]) === row.unless[1]) && !(row.key !== undefined && rowDisabled(scan(), row.key));
   const visibleSections = computed(() => SECTIONS.filter((s) => sectionMatches(s, query(), rowShown)));
   const hits = computed(() => searchHits(query(), rowShown));
   const current = () => SECTIONS.find((s) => s.id === section()) ?? SECTIONS[0];
@@ -290,7 +320,7 @@ export function App() {
 
   const appearanceHint = computed(() => {
     if (mode() === "auto") return snapshot().source === "host" ? autoStatusHint(autoStatus(), now()) : autoHint(settings(), now());
-    return mode() === "dark" ? "Always uses your dark theme" : "Always uses your light theme";
+    return "Auto follows sunrise and sunset, or your own times";
   });
 
   const themeList = (key: string) => {
@@ -308,6 +338,8 @@ export function App() {
     notice.set({ key: "", text: "" });
     set(key, value);
   }
+
+  const restorable = () => (section() !== "quake" || quakeActive()) && !current().groups.every((g) => typeof g.requires === "object" && g.requires.plugin !== undefined && !flag(g.requires.plugin));
 
   const atDefaults = () => {
     const now = settings();
@@ -346,10 +378,10 @@ export function App() {
           shortcutError.set("");
           notice.set({ key: "", text: "" });
           editing.set(key);
-        }} class="rounded-[6px] focus-visible:ring-2 focus-visible:ring-ring">
+        }} class="rounded-[8px] hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring">
           {() => {
             const keys = formatShortcutKeys(str(key));
-            return keys.length ? <KeyCaps label={row.label} keys={keys} /> : <Text class="text-[13px] text-muted-foreground">None</Text>;
+            return keys.length ? <KeyCaps label={row.label} keys={keys} /> : <View class="h-7 px-1.5 justify-center"><Text class="text-[12px] text-muted-foreground">None</Text></View>;
           }}
         </BaseButton>
         {() => modified() ? (
@@ -375,8 +407,23 @@ export function App() {
     await loadGallery();
   }
 
+  async function moveSettings<T>(work: () => Promise<T>): Promise<T> {
+    transferring = true;
+    try {
+      return await work();
+    } finally {
+      transferring = false;
+    }
+  }
+
+  async function copyCommand(command: string) {
+    (await actions).copy(command);
+    flash("Command copied");
+  }
+
   async function importSettings() {
-    const next = await (await backend).importSettings();
+    const b = await backend;
+    const next = await moveSettings(() => b.importSettings());
     if (!next) return;
     settings.set({ ...settings(), ...next });
     if (next.appearance_auto !== true) await (await backend).applyMode(settings(), settings());
@@ -385,8 +432,9 @@ export function App() {
 
   async function copyReport() {
     const a = await actions;
-    a.copy(doctorReport(scan(), manifest.version, hhmm(checkedAt()), a.home));
-    say({ text: "Report copied" });
+    const text = doctorReport(scan(), manifest.version, hhmm(checkedAt()), a.home);
+    a.copy(text);
+    report.set(text);
   }
 
   const turnOff = (toggles: string[]) => void backend.then((b) => b.turnOff([...new Set(toggles)]));
@@ -397,10 +445,10 @@ export function App() {
       case "toggle":
         return <Toggle accessibilityLabel={row.label} checked={effective(key) === true} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "slider":
-        if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} text={num(key) <= 0 ? "Auto" : undefined} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
+        if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={Number(effective(key) ?? 0)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "stepper":
-        return <Stepper accessibilityLabel={row.label} value={Number(effective(key) ?? 0)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
+        return <InlineStepper accessibilityLabel={row.label} value={Number(effective(key) ?? 0)} min={row.min ?? 0} max={row.max ?? 100} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "segment":
       case "schedule":
         return <Segmented accessibilityLabel={row.label} value={String(effective(key) ?? "")} options={row.options ?? []} disabled={disabled()} onChange={(v) => set(key, v)} />;
@@ -409,9 +457,13 @@ export function App() {
       case "text":
       case "time":
         return (
-          <View class={row.type === "time" ? "w-[96px]" : isPhoneViewport() ? "w-[200px] max-w-full" : "w-[220px] max-w-full"}>
-            <Input accessibilityLabel={row.label} value={str(key)} placeholder={row.type === "time" ? "HH:mm" : undefined} invalid={row.type === "time" && !validTime(str(key))} disabled={disabled()} onChange={(v) => set(key, v)} />
-          </View>
+          <BaseInput
+            accessibilityLabel={row.label}
+            value={str(key)}
+            disabled={disabled()}
+            onChange={(e) => set(key, e.value)}
+            class={`h-[26px] px-2 rounded-[7px] bg-muted border focus:border-primary text-foreground ${row.type === "time" ? "w-16 text-center text-[13px] tabular-nums" : "w-[190px] max-w-full font-mono text-[12px]"} ${row.type === "time" && !validTime(str(key)) ? "border-danger" : "border-border"}`}
+          />
         );
       case "app":
         return <AppPicker label={row.label} value={str(key)} apps={apps()} saved={saved()} onOpen={() => {
@@ -470,20 +522,21 @@ export function App() {
     if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
     if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
-    if (row.type === "app") return saved().isDefault ? undefined : saved().detail;
+    if (row.type === "app") return saved().detail;
+    if (unpowered(row)) return "This computer has no battery";
     return row.hint;
   }
 
   function renderRow(row: RowSpec, groupDisabled: () => boolean): JSX.Element {
     if (row.type === "appearance_preview") return <AppearancePreview />;
-    const disabled = () => groupDisabled() || !requiresMet(row.requires) || (row.key !== undefined && rowDisabled(scan(), row.key));
+    const disabled = () => groupDisabled() || !available(row);
     const preview = PREVIEWS[row.type];
     if (preview) {
       const props = previewProps(disabled);
       return <View>{() => preview(props) as JSX.Element}</View>;
     }
     const item = control(row, disabled);
-    return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} control={item} />);
+    return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle"} control={item} />);
   }
 
   function found(row: RowSpec, item: JSX.Element): JSX.Element {
@@ -497,14 +550,17 @@ export function App() {
     const preview = group.rows.findIndex((row) => row.type in PREVIEWS);
     return (
       <View class="gap-2">
-        {() => (group.warning && unmet() ? <Alert tone="warning" description={group.warning} /> : null)}
         {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], unmet) : <LiveCard title={group.title} note={group.note} items={group.rows.map((row, i) => ({ shown: () => rowShown(row), render: () => renderRow(row, unmet), undivided: i === preview }))} />}
+        {() => (group.warning && unmet() ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{group.warning}</Text> : null)}
       </View>
     );
   }
 
   const previewProps = (disabled: () => boolean): PreviewProps => ({
-    s: live,
+    s: shown,
+    get battery() {
+      return snapshot().battery;
+    },
     get t() {
       return activeTheme();
     },
@@ -597,7 +653,7 @@ export function App() {
                   <View class="flex-row items-center justify-between gap-1">
                     <Text class="text-[9px] truncate" style={{ color: `${t.foreground}aa` }}>{t.name}</Text>
                     <BaseButton accessibilityLabel="Apply" onPress={() => undefined} class="h-[18px] px-2 rounded-[5px] items-center justify-center" style={{ backgroundColor: t.accent }}>
-                      <Text class="text-[9px] font-semibold" style={{ color: accentText }}>Apply</Text>
+                      <Text class="text-[9px] font-medium" style={{ color: accentText }}>Apply</Text>
                     </BaseButton>
                   </View>
                 </View>
@@ -622,10 +678,10 @@ export function App() {
                 ThemeStage(previewProps(() => false)) as JSX.Element
               )}
               <View class="-mt-0.5 px-3 pb-3 flex-row items-center gap-1 flex-wrap">
-                <Text class="text-[11px] font-semibold text-muted-foreground mr-0.5">UI</Text>
+                <Text class="text-[11px] font-medium text-muted-foreground mr-0.5">UI</Text>
                 {ui.map(([name, c]) => <View accessibilityLabel={name} class="h-5 w-5 rounded-[6px] border border-border" style={{ backgroundColor: c }} />)}
                 <View class="w-px h-4 bg-border mx-1.5" />
-                <Text class="text-[11px] font-semibold text-muted-foreground mr-0.5">ANSI</Text>
+                <Text class="text-[11px] font-medium text-muted-foreground mr-0.5">ANSI</Text>
                 {[red, orange, yellow, green, cyan, blue, magenta].map((c, i) => <View accessibilityLabel={ansiNames[i]} class="h-5 w-5 rounded-[6px] border border-border" style={{ backgroundColor: c }} />)}
                 <View class="flex-1" />
                 <Text class="text-[11px] text-muted-foreground">{`${t.name} · L ${luminance(t.background).toFixed(2)}`}</Text>
@@ -640,78 +696,125 @@ export function App() {
   function DoctorPage() {
     const passed = () => checks().filter((c) => c.level === "ok");
     const status = () => (issues().length === 0 ? "ok" : hasErrors() ? "err" : "warn");
-    const circle = (level: string, size: number) => (
-      <View class={`rounded-full items-center justify-center shrink-0 ${level === "ok" ? "bg-success" : level === "warn" ? "bg-warning" : "bg-danger"}`} style={{ width: size, height: size }}>
-        <Icon name={level === "ok" ? "check" : level === "warn" ? "alert-triangle" : "x"} size={Math.round(size * 0.5)} tone="inherit" class="tint-white" />
+    const circle = (level: string, size: number) => {
+      const light = activeTheme().light;
+      const color = level === "ok" ? (light ? "#248a3d" : "#30d158") : level === "warn" ? (light ? "#c97400" : "#e08600") : light ? "#d70015" : "#ff453a";
+      return (
+        <View class="rounded-full items-center justify-center shrink-0" style={{ width: size, height: size, backgroundColor: color }}>
+          <Image src={level === "ok" ? markOk : level === "warn" ? markWarn : markErr} style={{ width: size * 0.56, height: size * 0.56 }} />
+        </View>
+      );
+    };
+    const button = (label: string, size: string, onPress: () => void, name = label) => (
+      <BaseButton accessibilityLabel={name} onPress={onPress} class={`shrink-0 items-center justify-center border border-border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring ${size}`}>
+        <Text class="text-[12px] text-foreground whitespace-nowrap">{label}</Text>
+      </BaseButton>
+    );
+    const large = "h-7 px-2.5 rounded-[7px] bg-muted";
+    const issue = (c: DoctorCheck) => (
+      <View class="p-3 gap-2">
+        <View class="flex-row items-center gap-3">
+          <View class="flex-1 min-w-0 min-h-[26px] flex-row gap-2.5">
+            <View class="pt-px">{circle(c.level, 18)}</View>
+            <View class="flex-1 min-w-0 gap-0.5">
+              <Text class="text-[13px] leading-[18px] font-medium text-foreground">{c.label}</Text>
+              <Text class="text-[12px] leading-[17px] text-muted-foreground">{c.detail}</Text>
+            </View>
+          </View>
+          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted", () => turnOff([c.toggle ?? ""])) : null}
+        </View>
+        {c.affects?.length ? (
+          <View class="pl-7 gap-1">
+            {c.affects.map((item) => (
+              <View class="flex-row items-center gap-3">
+                <Text class="w-[176px] max-w-[34%] text-[12px] leading-[17px] text-foreground truncate">{item.label}</Text>
+                <Text class="flex-1 min-w-0 font-mono text-[11px] text-subtle-foreground truncate">{item.option}</Text>
+                <Text class="text-[12px] leading-[17px] text-muted-foreground tabular-nums whitespace-nowrap">{item.value}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {c.command && !c.toggle ? (
+          <View class="ml-7 min-h-[34px] pl-[9px] pr-1 py-1 rounded-[6px] bg-muted border border-border flex-row items-center gap-2.5">
+            <Text class="flex-1 min-w-0 font-mono text-[12px] text-foreground">{c.command}</Text>
+            {button("Copy", "h-6 px-2 rounded-[6px] bg-secondary", () => void copyCommand(c.command ?? ""), `Copy ${c.command}`)}
+          </View>
+        ) : null}
       </View>
     );
     return (
-      <View class="gap-6">
+      <View class="gap-[18px]">
         <Card
           rows={[
-            <View class={`p-[18px] gap-4 ${isPhoneViewport() ? "flex-col" : "flex-row items-center"}`}>
-              <View class="flex-row items-center gap-4 flex-1 min-w-0">
+            <View class={`p-[18px] gap-3.5 ${isPhoneViewport() ? "flex-col" : "flex-row items-center"}`}>
+              <View class={`flex-row items-center gap-4 min-w-0 ${isPhoneViewport() ? "" : "flex-1"}`}>
                 {circle(status(), 46)}
                 <View class="flex-1 min-w-0 gap-0.5">
-                  <Text class="text-[16px] font-semibold text-foreground">{issues().length === 0 ? "Your system is ready" : issues().length === 1 ? "1 issue found" : `${issues().length} issues found`}</Text>
-                  <Text class="text-[11px] text-muted-foreground">
+                  <Text class="text-[16px] leading-[22px] font-medium text-foreground">{issues().length === 0 ? "Your system is ready" : issues().length === 1 ? "1 issue found" : `${issues().length} issues found`}</Text>
+                  <Text class="text-[12px] leading-[17px] text-muted-foreground tabular-nums">
                     {`${snapshot().source === "host" ? "" : "Sample checks (no host files read) · "}${issues().length === 0 ? `All ${passed().length}` : passed().length} checks passed${snapshot().source === "host" ? ` · Last checked today at ${hhmm(checkedAt())}` : ""}`}
                   </Text>
                 </View>
               </View>
               <View class="flex-row flex-wrap gap-2 justify-end">
-                <ActionButton label="Copy Report" onPress={() => void copyReport()} />
-                <ActionButton label="Check Again" onPress={() => void rescan()} />
-                {issues().some((c) => c.toggle) ? <ActionButton label="First Aid" primary onPress={() => turnOff(issues().flatMap((c) => c.toggle ?? []))} /> : null}
+                {button("Copy Report", large, () => void copyReport())}
+                {button("Check Again", large, () => void rescan())}
               </View>
             </View>,
           ]}
         />
-        {issues().length ? (
-          <Card
-            title="Issues"
-            rows={issues().map((c) => (
-              <View class="min-h-[42px] py-2 px-3 flex-row items-center gap-3">
-                {circle(c.level, 20)}
-                <View class="flex-1 min-w-0 gap-0.5">
-                  <Text class="text-[13px] text-foreground">{c.label}</Text>
-                  <Text class="text-[11px] text-muted-foreground">{c.detail}</Text>
-                </View>
-                {c.toggle ? <ActionButton label={`Turn Off ${TOGGLES[c.toggle].label}`} onPress={() => turnOff([c.toggle ?? ""])} /> : null}
-              </View>
-            ))}
-          />
-        ) : null}
+        {issues().length ? <Card title="Issues" rows={issues().map(issue)} /> : null}
         <Card
           rows={[
-            <BaseButton accessibilityLabel={`${passed().length} checks passed`} expanded={showPassed()} onPress={() => showPassed.set(!showPassed())} class="h-[42px] px-3 flex-row items-center gap-2">
-              <Icon name={showPassed() ? "chevron-down" : "chevron-right"} size={13} tone="muted" />
-              {circle("ok", 16)}
-              <Text class="text-[13px] text-foreground">{`${passed().length} checks passed`}</Text>
+            <BaseButton accessibilityLabel={`${passed().length} checks passed`} expanded={showPassed()} onPress={() => showPassed.set(!showPassed())} class="h-10 px-3 flex-row items-center gap-2">
+              <Text class={`text-[14px] text-muted-foreground ${showPassed() ? "rotate-90" : ""}`}>›</Text>
+              {circle("ok", 18)}
+              <Text class="text-[13px] text-muted-foreground">{`${passed().length} checks passed`}</Text>
             </BaseButton>,
             ...(showPassed()
-              ? passed().map((c) => (
-                  <View class="min-h-[36px] py-1.5 pl-9 pr-3 gap-0.5">
-                    <Text class="text-[13px] text-foreground">{c.label}</Text>
-                    <Text class="text-[11px] text-muted-foreground">{c.detail}</Text>
-                  </View>
-                ))
+              ? passed().map((c) => {
+                  const [option, value] = c.detail.split(" · ");
+                  return (
+                    <View class="min-h-11 py-[7px] px-3 flex-row items-center gap-3">
+                      {circle("ok", 18)}
+                      <View class="flex-1 min-w-0 gap-px">
+                        <Text class="text-[13px] leading-[18px] text-foreground truncate">{c.label}</Text>
+                        <Text class="font-mono text-[11px] text-subtle-foreground truncate">{option}</Text>
+                      </View>
+                      {value ? <Text class="text-[12px] text-muted-foreground tabular-nums">{value}</Text> : null}
+                    </View>
+                  );
+                })
               : []),
           ]}
         />
         <Card
           title="Backup & Restore"
           rows={[
-            <Row
-              title="Settings file"
-              hint="Export your Aresta settings and plugin choices to a file, or import them from one. Import keeps a copy of your current settings first."
-              control={
-                <View class="flex-row gap-2">
-                  <ActionButton label="Export…" onPress={() => void backend.then((b) => b.exportSettings())} />
-                  <ActionButton label="Import…" onPress={() => void importSettings()} />
+            <View class="p-3 gap-3">
+              <View class={`gap-3.5 ${isPhoneViewport() ? "" : "flex-row items-center"}`}>
+                <View class={`min-w-0 gap-0.5 ${isPhoneViewport() ? "" : "flex-1"}`}>
+                  <Text class="text-[13px] leading-[18px] font-medium text-foreground">Settings file</Text>
+                  <Text class="text-[12px] leading-[17px] text-muted-foreground">Export your Aresta settings and plugin choices to a file, or import them from one. Import keeps a copy of your current settings first.</Text>
                 </View>
-              }
-            />,
+                <View class="flex-row gap-2">
+                  {button("Export…", large, () => void backend.then((b) => moveSettings(() => b.exportSettings())))}
+                  {button("Import…", large, () => void importSettings())}
+                </View>
+              </View>
+              {() => {
+                const result = transfer();
+                return result ? (
+                  <View class="flex-row gap-2.5" accessibilityLabel="Transfer result">
+                    <View class="pt-px">{circle(result.failed ? "err" : "ok", 18)}</View>
+                    <View class="flex-1 min-w-0 gap-1">
+                      <Text class="text-[13px] leading-[18px] font-medium text-foreground">{result.text}</Text>
+                      {result.details?.length ? <Text class={result.failed ? "font-mono text-[11px] text-foreground" : "text-[12px] leading-[17px] text-muted-foreground"}>{result.details.join("\n")}</Text> : null}
+                    </View>
+                  </View>
+                ) : null;
+              }}
+            </View>,
           ]}
         />
       </View>
@@ -719,34 +822,38 @@ export function App() {
   }
 
   const searchBox = (
-    <View class="h-[30px] rounded-full bg-secondary border border-border px-2.5 flex-row items-center gap-2">
-      <Icon name="search" size={13} tone="muted" />
+    <View class="h-[30px] rounded-full bg-secondary border border-border focus-within:border-primary pl-[9px] pr-2.5 flex-row items-center gap-1.5">
+      <Image src={find} class="w-3.5 h-3.5 tint-muted-foreground" />
       <BaseInput accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(e) => query.set(e.value)} class="flex-1 h-[26px] bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground" />
     </View>
   );
 
   const searchResults = () => (
-    <View class="gap-1">
-      {visibleSections().length === 0 && hits().length === 0 ? <Text class="px-2 text-[11px] text-muted-foreground">{`No settings match "${query()}"`}</Text> : null}
-      {hits().length ? (
-        <View class="gap-0.5" accessibilityLabel="Search results">
-          {hits().map((h) => (
-            <BaseButton
-              accessibilityLabel={`${h.label} in ${h.sectionName}`}
-              onPress={() => {
-                query.set("");
-                go(h.section);
-                highlight.set(`${h.section}:${h.label}`);
-              }}
-              class="min-h-[30px] px-2 py-1 rounded-[8px] hover:bg-secondary gap-0"
-            >
-              <Text class="text-[13px] text-foreground truncate">{h.label}</Text>
-              <Text class="text-[11px] text-muted-foreground truncate">{h.sectionName}</Text>
-            </BaseButton>
-          ))}
-          <View class="mx-2 my-1 h-px bg-border" />
-        </View>
-      ) : null}
+    <View accessibilityLabel="Search results">
+      {hits().map((h) => (
+        <BaseButton
+          accessibilityLabel={`${h.label} in ${h.sectionName}`}
+          onPress={() => {
+            query.set("");
+            go(h.section);
+            highlight.set(`${h.section}:${h.label}`);
+          }}
+          class="h-10 px-2 rounded-[10px] hover:bg-foreground/6 flex-row items-center gap-[9px]"
+        >
+          <SectionIcon id={h.section} />
+          <View class="flex-1 min-w-0">
+            <Text class="text-[13px] leading-[18px] text-foreground truncate">{h.label}</Text>
+            <Text class="text-[11px] leading-[15px] text-muted-foreground truncate">{h.sectionName}</Text>
+          </View>
+        </BaseButton>
+      ))}
+    </View>
+  );
+
+  const noResults = () => (
+    <View class="flex-1 px-4 gap-1 justify-center">
+      <Text class="text-[15px] leading-[20px] font-bold text-center text-foreground">No Results</Text>
+      <Text class="text-[13px] leading-[18px] text-center text-muted-foreground">{`Nothing matches "${query()}". Check the spelling, or search for a section name.`}</Text>
     </View>
   );
 
@@ -754,11 +861,11 @@ export function App() {
     const active = () => section() === s.id;
     const badge = () => s.id === "doctor" && issues().length > 0;
     return (
-      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] ${active() ? "bg-primary" : "hover:bg-secondary"}`}>
+      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] ${active() ? "bg-primary" : "hover:bg-foreground/6"}`}>
         <SectionIcon id={s.id} />
         <Text class={`flex-1 text-[13px] truncate ${active() ? "text-primary-foreground" : "text-foreground"}`}>{s.name}</Text>
         {() => badge() ? (
-          <View class={`h-[18px] min-w-[18px] px-1.5 rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : ""}`} style={active() ? undefined : { backgroundColor: activeTheme().light ? "#c97400" : "#e08600" }}>
+          <View class={`h-[18px] min-w-[18px] px-[5px] rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : ""}`} style={active() ? undefined : { backgroundColor: activeTheme().light ? "#c97400" : "#e08600" }}>
             <Text class={`text-[11px] font-bold tabular-nums ${active() ? "text-primary" : "text-white"}`}>{String(issues().length)}</Text>
           </View>
         ) : null}
@@ -769,29 +876,29 @@ export function App() {
   const sidebar = () => (
     <View class="m-2 mr-0 rounded-[15px] bg-sidebar border border-border pt-[11px] overflow-hidden" style={{ width: Math.max(232, Math.round(rootWidth() * 0.276)) }} accessibilityLabel="Sections">
       <View class="px-[9px] pb-3">{searchBox}</View>
-      <Scroll class="flex-1">
-        <View class="px-[9px] pb-3">
-          {() => searchResults()}
-          {[1, 2, 3].map((block) => () => {
-            const list = visibleSections().filter((s) => s.block === block);
-            return list.length ? untracked(() => <View class={block > 1 ? "mt-4" : ""}>{list.map(navButton)}</View>) : null;
-          })}
-        </View>
-      </Scroll>
+      {() => (query().trim() && !hits().length ? noResults() : (
+        <Scroll class="flex-1">
+          <View class="px-[9px] pb-3">
+            {query().trim() ? searchResults() : untracked(() => [1, 2, 3].map((block) => <View class={block > 1 ? "mt-4" : ""}>{SECTIONS.filter((s) => s.block === block).map(navButton)}</View>))}
+          </View>
+        </Scroll>
+      ))}
     </View>
   );
 
   const header = (
     <View class="flex-row items-center min-w-0">
       <View class="w-[72px] h-8 rounded-full bg-card border border-border flex-row items-center">
-        <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full disabled:opacity-35">
-          <Icon name="chevron-left" size={15} tone="foreground" />
+        <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full hover:bg-foreground/6">
+          <Image src={navBack} class={`w-2 h-[13px] ${back().length ? "tint-foreground" : "tint-subtle-foreground"}`} />
         </BaseButton>
-        <BaseButton accessibilityLabel="Forward" disabled={forward().length === 0} onPress={goForward} class="flex-1 h-full items-center justify-center rounded-r-full disabled:opacity-35">
-          <Icon name="chevron-right" size={15} tone="foreground" />
+        <BaseButton accessibilityLabel="Forward" disabled={forward().length === 0} onPress={goForward} class="flex-1 h-full items-center justify-center rounded-r-full hover:bg-foreground/6">
+          <Image src={navForward} class={`w-2 h-[13px] ${forward().length ? "tint-foreground" : "tint-subtle-foreground"}`} />
         </BaseButton>
       </View>
-      <Text class="ml-3 text-[15px] font-bold text-foreground truncate">{current().name}</Text>
+      <Text class="ml-3 -mt-px text-[15px] font-bold text-foreground truncate">{current().name}</Text>
+      <View class="flex-1" />
+      {() => (failure() ? <Text class="ml-3 text-[12px] text-danger truncate">{failure()}</Text> : null)}
     </View>
   );
 
@@ -809,7 +916,7 @@ export function App() {
     ) : (
       <View class="gap-5">
         {() => !isPhoneViewport() && warning() ? (
-          <View class="-mb-px flex-row items-center justify-center gap-1.5">
+          <View class="flex-row items-center justify-center gap-1.5">
             <Canvas class="h-3.5 w-3.5" draw={drawWarning} />
             <Text class="text-[11px] text-muted-foreground">{warning()}</Text>
             <BaseButton accessibilityLabel="Details" onPress={() => go("doctor")}>
@@ -818,9 +925,10 @@ export function App() {
           </View>
         ) : null}
         {(SECTIONS.find((s) => s.id === id) ?? SECTIONS[0]).groups.map((g) => renderGroup(g))}
-        {() => (notice().key === "restore" ? <Alert tone="warning" description={notice().text} /> : null)}
-        <View class="flex-row justify-end">
-          <ActionButton label="Restore Defaults" disabled={atDefaults()} onPress={restoreSection} />
+        {() => (notice().key === "restore" ? <Text class="px-2.5 text-[12px] leading-[17px] text-danger">{notice().text}</Text> : null)}
+        <View class="flex-row justify-end gap-2.5">
+          {id === "quake" ? <ActionButton label="Preview Quake" disabled={!quakeActive()} onPress={() => void backend.then((b) => b.previewQuake())} /> : null}
+          <ActionButton label="Restore Defaults" disabled={atDefaults() || !restorable()} onPress={restoreSection} />
         </View>
       </View>
     );
@@ -841,7 +949,7 @@ export function App() {
       navItems={navItems()}
       activeNavId={section()}
       onSelectNav={go}
-      sidebarHeader={<View class="gap-2 pb-2">{searchBox}{() => searchResults()}</View>}
+      sidebarHeader={<View class="gap-2 pb-2">{searchBox}{() => (query().trim() ? (hits().length ? searchResults() : noResults()) : null)}</View>}
       headerStart={header}
       accessibilityLabel="Aresta Settings"
     >
@@ -853,8 +961,26 @@ export function App() {
     <View class="flex-1 flex-row" accessibilityLabel="Aresta Settings">
       {sidebar()}
       <View class="flex-1 min-w-0">
-        <View class="h-[54px] pl-2 pr-4 pb-0.5 justify-center">{header}</View>
+        <View class="h-[54px] pl-2 pr-6 pb-0 justify-center">{header}</View>
         <Scroll class="flex-1">{content()}</Scroll>
+      </View>
+    </View>
+  );
+
+  const reportSheet = () => (
+    <View class="absolute inset-0 items-center pt-12 px-6" focusable ref={(view: ViewRef) => void setTimeout(() => view.focus(), 0)} onKeyDown={(e) => (e.key === "Escape" ? report.set("") : undefined)}>
+      <BaseButton accessibilityLabel="Close report" focusable={false} onPress={() => report.set("")} class="absolute inset-0 bg-black/35" />
+      <View class="w-full max-w-[540px] rounded-[12px] bg-background border border-border p-[17px] gap-3" accessibilityLabel="Report copied">
+        <View class="gap-[3px]">
+          <Text class="text-[14px] leading-[19px] font-bold text-foreground">Report copied</Text>
+          <Text class="text-[12px] leading-[17px] text-muted-foreground">Paste it in an issue or a chat. It has no personal paths beyond ~.</Text>
+        </View>
+        <Scroll class="min-h-24 max-h-[340px] rounded-[8px] bg-card">
+          <Text class="p-3 font-mono text-[11px] text-foreground" selectable>{report()}</Text>
+        </Scroll>
+        <BaseButton accessibilityLabel="Done" onPress={() => report.set("")} class="self-end h-7 px-3.5 rounded-[7px] bg-primary items-center justify-center focus-visible:ring-2 focus-visible:ring-ring">
+          <Text class="text-[12px] font-medium text-primary-foreground">Done</Text>
+        </BaseButton>
       </View>
     </View>
   );
@@ -865,22 +991,14 @@ export function App() {
       if (w > 0 && w !== rootWidth()) rootWidth.set(w);
     }}>
       {() => (isPhoneViewport() ? untracked(phoneLayout) : untracked(desktopLayout))}
-      {() => {
-        const message = toast();
-        return message ? (
-          <View class="absolute bottom-6 self-center">
-            <View class="max-w-[560px] rounded-[12px] bg-popover border border-border px-4 py-2.5 gap-1.5" accessibilityLabel="Message">
-              <Text class="text-[13px] text-foreground">{message.text}</Text>
-              {(message.details ?? []).map((detail) => <Text class="text-[11px] text-muted-foreground">{detail}</Text>)}
-              {message.details?.length ? (
-                <View class="items-end">
-                  <ActionButton label="Dismiss" onPress={() => toast.set(null)} />
-                </View>
-              ) : null}
-            </View>
+      {() => (toast() ? (
+        <View class="absolute bottom-[18px] left-4 right-4 items-center">
+          <View class="max-w-full rounded-[9px] bg-foreground px-3.5 py-[9px]" accessibilityLabel="Message">
+            <Text class="text-[12px] leading-[17px] text-center text-background">{toast()}</Text>
           </View>
-        ) : null;
-      }}
+        </View>
+      ) : null)}
+      {() => (report() ? untracked(reportSheet) : null)}
     </View>
   );
 }

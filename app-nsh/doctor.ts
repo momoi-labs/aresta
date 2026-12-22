@@ -305,7 +305,7 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
 
 export function scanChecks(scan: Scan): DoctorCheck[] {
   return [
-    ...scan.issues.map((issue, i): DoctorCheck => ({ id: `issue-${i}`, category: "Aresta", label: issue.title, detail: issue.subtitle, level: issue.level, toggle: issue.toggle })),
+    ...scan.issues.map((issue, i): DoctorCheck => ({ id: `issue-${i}`, category: "Aresta", label: issue.title, detail: issue.subtitle, level: issue.level, toggle: issue.toggle, command: issue.command, affects: issue.affects.map((item) => ({ option: item.option, label: item.label, value: `Aresta ${shown(item.kind, item.expected)} · now ${shown(item.kind, item.actual)}` })) })),
     ...scan.passed.map((check, i): DoctorCheck => ({ id: `passed-${i}`, category: "Aresta", ...check, level: "ok" })),
   ];
 }

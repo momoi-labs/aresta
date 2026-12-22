@@ -10,6 +10,7 @@ export interface HostSnapshot {
   settings: Settings;
   checks: DoctorCheck[];
   user: string;
+  battery: boolean;
 }
 
 export const FIXTURE_SNAPSHOT: HostSnapshot = {
@@ -20,6 +21,7 @@ export const FIXTURE_SNAPSHOT: HostSnapshot = {
   settings: {},
   checks: FIXTURE_CHECKS,
   user: "seba",
+  battery: true,
 };
 
 export function accountName(environment: string | undefined, home: string): string {
@@ -263,6 +265,18 @@ export async function loadDesktopApps(): Promise<DesktopApp[]> {
   }
 }
 
+async function hasBattery(fs: Files): Promise<boolean> {
+  const root = "/sys/class/power_supply";
+  const supplies = await fs.readdir(root).catch(() => []);
+  const found = await Promise.all(
+    supplies.map(async (name) => {
+      const [type, scope] = await Promise.all([readText(fs, `${root}/${name}/type`), readText(fs, `${root}/${name}/scope`)]);
+      return type?.trim() === "Battery" && scope?.trim() !== "Device";
+    }),
+  );
+  return found.includes(true);
+}
+
 export async function loadHostSnapshot(): Promise<HostSnapshot> {
   if (!isLinuxRuntime()) return FIXTURE_SNAPSHOT;
   try {
@@ -280,6 +294,7 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
       }
       for (const name of names) {
         if (seen.has(name)) continue;
+        if (dir.startsWith("/usr/share/") && (await readText(fs, `${dir}/${name}/hardware`)) !== null) continue;
         const colors = await readText(fs, `${dir}/${name}/colors.toml`);
         const theme = colors ? themeFromColors(name, colors, (await readText(fs, `${dir}/${name}/light.mode`)) !== null ? true : undefined) : null;
         if (theme) {
@@ -296,9 +311,10 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     const settingsText = await readText(fs, `${home}/.config/aresta/settings.toml`);
     const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
     const user = accountName(process.env.USER, home);
-    if (!themes.length && !current && !settingsText && !shellJson) return { ...FIXTURE_SNAPSHOT, user };
+    const battery = await hasBattery(fs);
+    if (!themes.length && !current && !settingsText && !shellJson) return { ...FIXTURE_SNAPSHOT, user, battery };
     const plugins = pluginState(shellJson);
-    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user };
+    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user, battery };
   } catch {
     return FIXTURE_SNAPSHOT;
   }

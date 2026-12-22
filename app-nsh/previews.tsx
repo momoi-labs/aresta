@@ -29,6 +29,7 @@ export interface PreviewProps {
   motion: PreviewMotion;
   now: () => Date;
   user: string;
+  battery: boolean;
   screen?: { width: number; height: number; consoleArea: number };
   gallery: Gallery;
   expanded: () => number[];
@@ -53,16 +54,16 @@ export function wallpaperImage(light: boolean, name: string) {
 export const FIXTURE_GALLERY: Gallery = { current: WALLPAPERS[0], sources: [{ title: "", detail: "from the theme", items: WALLPAPERS.map((id) => ({ id, title: imageTitle(id) })) }] };
 
 export function WallpaperPreview(p: PreviewProps) {
-  const id = String(p.s.wallpaper_current);
+  const id = () => String(p.s.wallpaper_current);
   const phone = isPhoneViewport();
   return (
     <View class={`p-[14px] gap-4 ${phone ? "flex-col" : "flex-row items-center"}`} accessibilityLabel="Current wallpaper">
       <View class={`rounded-[8px] overflow-hidden bg-muted ${phone ? "w-full h-[170px]" : "w-[208px] h-[130px]"}`}>
-        <Image src={wallpaperImage(p.t.light, id)} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id)}`} />
+        <Image src={wallpaperImage(p.t.light, id())} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id())}`} />
       </View>
       <View class="flex-1 min-w-0 gap-1">
-        <Text class="text-[15px] font-semibold text-foreground truncate">{imageTitle(id)}</Text>
-        <Text class="text-[12px] text-muted-foreground truncate">{id.startsWith("/") ? id.replace(/^\/home\/[^/]+\//, "~/") : `~/.config/omarchy/current/theme/backgrounds/${id}.webp`}</Text>
+        <Text class="text-[15px] font-medium text-foreground truncate">{imageTitle(id())}</Text>
+        <Text class="text-[12px] text-muted-foreground truncate">{id().startsWith("/") ? p.gallery.current === id() && p.gallery.place ? p.gallery.place : id() : `~/.config/omarchy/current/theme/backgrounds/${id()}.webp`}</Text>
         <Text class="pt-1.5 text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
       </View>
     </View>
@@ -77,7 +78,7 @@ export function WallpaperGallery(p: PreviewProps) {
   const perRow = () => galleryColumns(p.width());
   const chosen = (id: string) => String(p.s.wallpaper_current) === id;
   const block = ({ title, detail, items }: WallpaperSource, i: number) => (
-    <View class={`gap-2 ${i ? "mt-3" : ""}`}>
+    <View class={`gap-2 ${i ? "mt-5" : ""}`}>
       <View class="flex-row items-center gap-2 px-2.5 h-[18px]">
         <Text class="text-[13px] font-bold text-foreground truncate">{title || p.t.name}</Text>
         <Text class="text-[12px] text-muted-foreground truncate">{detail}</Text>
@@ -90,8 +91,9 @@ export function WallpaperGallery(p: PreviewProps) {
           ) : null
         }
       </View>
-      <View class="rounded-[12px] bg-card p-2.5 flex-row flex-wrap gap-2.5">
+      <View class={`rounded-[12px] bg-card flex-row flex-wrap gap-2.5 ${items.length ? "p-2.5" : "px-3.5 py-4"}`}>
         {() => {
+          if (!items.length) return <Text class="flex-1 text-[12px] leading-[17px] text-muted-foreground">{`Nothing here yet. Add Photo copies a picture into ${detail}.`}</Text>;
           const shown = p.expanded().includes(i) ? items : items.slice(0, perRow());
           return untracked(() => shown.map((w) => (
             <BaseButton
@@ -100,9 +102,9 @@ export function WallpaperGallery(p: PreviewProps) {
               selected={chosen(w.id)}
               onPress={() => p.set("wallpaper_current", w.id)}
             >
-              <View class="relative w-full" style={{ aspectRatio: 1.6 }}>
-                <Image src={wallpaperImage(p.t.light, w.id)} class="w-full h-full rounded-[7px]" style={{ objectFit: "cover" }} />
-                {() => (chosen(w.id) ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -3, top: -3, right: -3, bottom: -3 }} /> : null)}
+              <View class="relative w-full rounded-[7px] border border-border bg-secondary" style={{ aspectRatio: 1.6 }}>
+                <Image src={wallpaperImage(p.t.light, w.id)} class="w-full h-full rounded-[6px]" style={{ objectFit: "cover" }} />
+                {() => (chosen(w.id) ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -4, top: -4, right: -4, bottom: -4 }} /> : null)}
               </View>
               <Text class={`text-[11px] h-4 truncate ${chosen(w.id) ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{w.title}</Text>
             </BaseButton>
@@ -210,8 +212,8 @@ export function BarPreview(p: PreviewProps) {
         rounded(cx, 1, 1, strip, 29, [9, 9, 0, 0], alpha(p.t.background, num(p.s, "bar_opacity") / 100));
         rounded(cx, 13, 9, 13, 13, 3, undefined, look.text, 1.3);
         let x = 13 + 13 + 14;
-        textMiddle(cx, "Ghostty", x, 15.5, { size: 12, weight: 600, color: look.text });
-        x += textWidth(cx, "Ghostty", { size: 12, weight: 600 }) + 7 * 0.15 + 14;
+        textMiddle(cx, "Ghostty", x, 15.5, { size: 12, weight: 500, color: look.text });
+        x += textWidth(cx, "Ghostty", { size: 12, weight: 500 }) + 7 * 0.15 + 14;
         if (strip >= 560) {
           for (const item of ["File", "Edit", "View"]) {
             textMiddle(cx, item, x, 15.5, { size: 12, color: look.text });
@@ -311,8 +313,8 @@ function searchCard(s: Settings, deskWidth: number) {
 }
 
 export function SearchPreview(p: PreviewProps) {
-  const aresta = on(p.s, "plugin_search");
-  const light = lightness(p.t.background) > 0.5;
+  const aresta = () => on(p.s, "plugin_search");
+  const light = () => lightness(p.t.background) > 0.5;
   return (
     <Stage
       {...stageProps(p)}
@@ -320,21 +322,21 @@ export function SearchPreview(p: PreviewProps) {
       height={280}
       under={() => {
         const c = searchCard(p.s, p.width());
-        return aresta && frosted(p.s) ? <Frost x={c.x} y={c.y} w={c.w} h={c.h} r={c.r} /> : null;
+        return aresta() && frosted(p.s) ? <Frost x={c.x} y={c.y} w={c.w} h={c.h} r={c.r} /> : null;
       }}
       draw={(cx, w, h) => {
         const ink = p.t.foreground;
-        if (!aresta) return drawStockSearch(cx, p, w, h);
+        if (!aresta()) return drawStockSearch(cx, p, w, h);
         const c = searchCard(p.s, w);
         const px = (n: number) => n * c.u;
         const font = (n: number) => Math.round(n * c.u);
-        const line = alpha(ink, light ? 0.1 : 0.12);
+        const line = alpha(ink, light() ? 0.1 : 0.12);
         const accented = p.s.search_selection === "accent";
         const rowInk = accented ? (lightness(p.t.accent) > 0.6 ? "#000000" : "#ffffff") : ink;
         const glass = glassPanels(p.s);
         cx.save();
         cx.translate(c.x, c.y);
-        rounded(cx, 0, 0, c.w, c.h, c.r, glass ? alpha(p.t.background, effectiveAlpha(p.s)) : p.t.background, glass ? (light ? black(0.14) : white(0.22)) : line);
+        rounded(cx, 0, 0, c.w, c.h, c.r, glass ? alpha(p.t.background, effectiveAlpha(p.s)) : p.t.background, glass ? (light() ? black(0.14) : white(0.22)) : line);
         cx.beginPath();
         cx.roundRect(0, 0, c.w, c.h, c.r);
         cx.clip();
@@ -368,16 +370,16 @@ export function SearchPreview(p: PreviewProps) {
             const top = y + margin + i * rowH;
             const middle = top + rowH / 2;
             const color = i ? ink : rowInk;
-            if (!i) rounded(cx, margin, top, rowW, rowH, px(14), accented ? p.t.accent : light ? black(0.12) : white(0.15));
+            if (!i) rounded(cx, margin, top, rowW, rowH, px(14), accented ? p.t.accent : light() ? black(0.12) : white(0.15));
             glyph(cx, item.icon, margin + px(26), middle, { size: font(20), color, align: "center" });
-            textMiddle(cx, item.label, margin + px(52), middle, { size: font(18), color });
+            textMiddle(cx, item.label, margin + px(52), middle - 0.5, { size: font(18), color });
             if (i) {
               if (item.menu) textMiddle(cx, "›", margin + rowW - px(10), middle, { size: font(18), color, opacity: 0.45, align: "right" });
               return;
             }
             const key = margin + rowW - px(32);
-            rounded(cx, key, middle - px(10), px(20), px(20), px(5), accented ? alpha(color, 0.14) : light ? "#ffffff" : white(0.12));
-            textMiddle(cx, "↵", key + px(10), middle, { size: font(13), color, opacity: !accented && light ? 0.6 : 1, align: "center" });
+            rounded(cx, key, middle - px(10), px(20), px(20), px(5), accented ? alpha(color, 0.14) : light() ? "#ffffff" : white(0.12));
+            textMiddle(cx, "↵", key + px(10), middle, { size: font(13), color, opacity: !accented && light() ? 0.6 : 1, align: "center" });
             textMiddle(cx, "Open", key - px(6), middle, { size: font(13), color, opacity: 0.7, align: "right" });
           });
           cx.restore();
@@ -453,7 +455,7 @@ const lightsHover = (s: Settings, hovered: Hovered, windows: PreviewWindow[]) =>
     : null;
 
 const titleBarWindows = (w: number): PreviewWindow[] => [
-  { x: Math.round(w * 0.06), y: 10, w: Math.round(w * 0.5), h: 124, focused: false, title: "Files" },
+  { x: Math.round(w * 0.06), y: 10, w: Math.floor(w * 0.5), h: 124, focused: false, title: "Files" },
   { x: Math.round(w * 0.4), y: 42, w: Math.round(w * 0.54), h: 124, focused: true, title: "Terminal" },
 ];
 
@@ -521,14 +523,14 @@ const STATUS = [
 ];
 
 export function ControlCenterPreview(p: PreviewProps) {
-  const enabled = on(p.s, "control_center_enabled");
+  const enabled = () => on(p.s, "control_center_enabled");
   return (
     <Stage
       {...stageProps(p)}
       label="Control Center preview"
       height={254}
       under={() => {
-        if (!enabled || !frosted(p.s)) return null;
+        if (!enabled() || !frosted(p.s)) return null;
         const { pills, frame, halo } = controlCenter(p.s, p.width(), 254);
         return (
           <View class="absolute inset-0">
@@ -547,12 +549,12 @@ export function ControlCenterPreview(p: PreviewProps) {
         cx.clip();
         rounded(cx, 1, 1, w - 2, 29, 0, alpha(p.t.background, num(p.s, "bar_opacity") / 100));
         cx.restore();
-        textMiddle(cx, "Ghostty", 13, 15.5, { size: 12, weight: 600, color: ink });
+        textMiddle(cx, "Ghostty", 13, 15.5, { size: 12, weight: 500, color: ink });
         const time = formatClock(p.now(), String(p.s.clock_format));
         let right = w - 13;
         textMiddle(cx, time, right, 15.5, { size: 12, color: ink, align: "right" });
         right -= textWidth(cx, time, { size: 12 }) + 14;
-        if (enabled) {
+        if (enabled()) {
           right -= 16;
           for (const [top, dot] of [[9, 10.5], [16, 2.5]]) {
             rounded(cx, right, top, 16, 6, 3, undefined, ink, 1.2);
@@ -560,19 +562,19 @@ export function ControlCenterPreview(p: PreviewProps) {
           }
           right -= 14;
         }
-        for (const icon of STATUS.filter((i) => !enabled || on(p.s, i.key)).reverse()) {
+        for (const icon of STATUS.filter((i) => (p.battery || i.key !== "cc_bar_power") && (!enabled() || on(p.s, i.key))).reverse()) {
           right -= 16;
           svg(cx, icon.path, right, 9.5, { stroke: ink, width: 1.4 });
           right -= 14;
         }
-        if (!enabled) return;
+        if (!enabled()) return;
         const glass = glassPanels(p.s);
         const { pills, frame, halo } = controlCenter(p.s, w, h);
         const raised = dark ? lighter(p.t.background, 1.35) : p.t.background;
         const fill = glass ? alpha(raised, effectiveAlpha(p.s)) : halo ? (dark ? raised : lighter(p.t.background, 1 / 1.04)) : p.t.background;
         const edge = dark ? white(0.22) : black(0.12);
         if (halo) rounded(cx, frame.x, frame.y, frame.w, frame.h, 18, glass ? alpha(p.t.background, clamp(panelAlpha(p.s) * 0.48, 0.24, 0.55)) : p.t.background, glass ? (dark ? white(0.16) : black(0.12)) : look.separator);
-        const label = { size: 9, weight: 600, color: ink };
+        const label = { size: 9, weight: 500, color: ink };
         for (const pill of pills) {
           const { id, x, y, w: width, h: height, r } = pill;
           rounded(cx, x, y, width, height, r, id === "theme" && dark ? "#ffffff" : fill, id === "theme" && dark ? white(0.95) : edge);
@@ -666,7 +668,7 @@ export function SwitcherPreview(p: PreviewProps) {
           glyph(cx, app.icon, tx + tile / 2, ty + tile / 2, { size: Math.round(40 * z), color: "#ffffff", align: "center" });
           if (i !== 1) return;
           const size = Math.round(13 * z);
-          textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(0.96875 * size), { size, weight: 600, color: ink, align: "center" });
+          textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(1.069 * size), { size, weight: 500, color: ink, align: "center" });
         });
         cx.restore();
         if (!on(p.s, "switcher_enabled")) rounded(cx, 1, 1, w - 2, h - 2, 9, alpha(p.t.background, 0.5));
@@ -676,32 +678,32 @@ export function SwitcherPreview(p: PreviewProps) {
 }
 
 export function QuakePreview(p: PreviewProps) {
-  const screen = p.screen ?? { ...QUAKE_SCREEN, consoleArea: QUAKE_SCREEN.height - 29 };
-  const free = p.s.quake_position === "free";
+  const screen = () => p.screen ?? { ...QUAKE_SCREEN, consoleArea: QUAKE_SCREEN.height - 29 };
+  const free = () => p.s.quake_position === "free";
   const { motion } = p;
-  const active = on(p.s, "plugin_bar") && on(p.s, "quake_expand");
-  const look = palette(p.t);
-  const base = quakePanel(screen.width, screen.consoleArea, String(p.s.quake_position), num(p.s, "quake_width"), num(p.s, "quake_height"), num(p.s, "quake_center"));
+  const active = () => on(p.s, "plugin_bar") && on(p.s, "quake_expand");
+  const look = () => palette(p.t);
+  const base = () => quakePanel(screen().width, screen().consoleArea, String(p.s.quake_position), num(p.s, "quake_width"), num(p.s, "quake_height"), num(p.s, "quake_center"));
   const pressed = signal(false);
   const focused = signal(false);
   const layout = () => {
-    const scale = Math.min(Math.max(0, p.width()) / screen.width, 256 / screen.height);
-    const w = Math.round(screen.width * scale);
-    const h = Math.round(screen.height * scale);
-    const center = motion.drag() ?? base.x;
-    const target = ((h - 17) * (active ? base.h : 50)) / 100;
-    const frame = quakeMotion(active ? motion.displayStyle() : "dynamic", motion.progress(), (w * center) / 100, (w * base.w) / 100, target, 70 * scale, 11 * scale);
+    const scale = Math.min(Math.max(0, p.width()) / screen().width, 256 / screen().height);
+    const w = Math.round(screen().width * scale);
+    const h = Math.round(screen().height * scale);
+    const center = motion.drag() ?? base().x;
+    const target = ((h - 17) * (active() ? base().h : 50)) / 100;
+    const frame = quakeMotion(active() ? motion.displayStyle() : "dynamic", motion.progress(), (w * center) / 100, (w * base().w) / 100, target, 70 * scale, 11 * scale);
     return { scale, w, h, center, target, frame };
   };
-  const limit = 2 + base.w / 2;
+  const limit = () => 2 + base().w / 2;
   const tenths = (value: number) => Math.round(value * 10) / 10;
   const commit = (value: number) => {
     motion.drag.set(null);
-    p.set("quake_center", clamp(tenths(value), limit, 100 - limit));
+    p.set("quake_center", clamp(tenths(value), limit(), 100 - limit()));
   };
   const nudge = (step: number) => {
     motion.keepGripFocus.current = true;
-    commit(base.x + step);
+    commit(base().x + step);
   };
   const cancel = () => {
     pressed.set(false);
@@ -718,15 +720,15 @@ export function QuakePreview(p: PreviewProps) {
     cx.fillStyle = black(0.6 * quakeRamp(motion.progress(), 0, 1));
     cx.fillRect(0, 0, w, h);
     const opacity = num(p.s, "bar_opacity") / 100;
-    cx.fillStyle = alpha(p.t.background, opacity + (1 - opacity) * (active ? frame.barFill : 0));
+    cx.fillStyle = alpha(p.t.background, opacity + (1 - opacity) * (active() ? frame.barFill : 0));
     cx.fillRect(0, 0, w, 17);
-    glyph(cx, "arch", 10, 8.5, { size: 9, color: look.text });
-    textMiddle(cx, `${formatClock(p.now(), "HH:mm")}`, w - 10, 8.5, { size: 9, weight: 600, color: look.text, align: "right" });
-    const native = w * Math.min(1, (2 * Math.floor(screen.consoleArea / 2)) / screen.width);
-    const width = active ? frame.width : native;
-    cx.translate(active ? frame.x : (w - native) / 2, 16 + frame.y);
+    glyph(cx, "arch", 10, 8.5, { size: 9, color: look().text });
+    textMiddle(cx, `${formatClock(p.now(), "HH:mm")}`, w - 10, 8.5, { size: 9, weight: 500, color: look().text, align: "right" });
+    const native = w * Math.min(1, (2 * Math.floor(screen().consoleArea / 2)) / screen().width);
+    const width = active() ? frame.width : native;
+    cx.translate(active() ? frame.x : (w - native) / 2, 16 + frame.y);
     cx.globalAlpha = frame.opacity;
-    if (active) {
+    if (active()) {
       const outline = new Path2D(quakeOutline(width, frame.height, quakeRadius(num(p.s, "quake_radius") * scale, frame.growth, 10 * scale), false));
       cx.fillStyle = p.t.background;
       cx.fill(outline);
@@ -734,9 +736,9 @@ export function QuakePreview(p: PreviewProps) {
     cx.beginPath();
     cx.rect(0, 0, width, frame.height);
     cx.clip();
-    textTop(cx, ">_", width / 2, frame.shift + (target - lineHeight(13, "mono")) / 2, { size: 13, face: "mono", color: look.text, align: "center", opacity: frame.content * frame.opacity });
+    textTop(cx, ">_", width / 2, frame.shift + (target - lineHeight(13, "mono")) / 2, { size: 13, face: "mono", color: look().text, align: "center", opacity: frame.content * frame.opacity });
     cx.restore();
-    rounded(cx, 0, 0, w, h, 9, undefined, look.controlBorder);
+    rounded(cx, 0, 0, w, h, 9, undefined, look().controlBorder);
   };
   const grip = () => {
     const { w, h, center, frame, target } = layout();
@@ -745,17 +747,17 @@ export function QuakePreview(p: PreviewProps) {
   };
   return (
     <View class="px-3 pb-3 pt-1.5 items-center" accessibilityLabel="Quake preview">
-      <View class="w-full items-center" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
-        <View class="relative overflow-hidden" style={{ width: layout().w || 1, height: layout().h || 1, borderRadius: 9 }}>
+      <View class="w-full" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
+        <View class="relative overflow-hidden" style={{ width: layout().w || 1, height: layout().h || 1, borderRadius: 9, marginLeft: Math.max(0, Math.floor((p.width() - layout().w - 1) / 2)) }}>
           <Image src={wallpaperOf(p)} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
           <Canvas class="absolute inset-0" draw={draw} />
-          {active && free && base.w < 96 ? (
+          {active() && free() && base().w < 96 ? (
             <View
               class="absolute"
               focusable
               role="adjustable"
               accessibilityLabel="Move Quake horizontally"
-              accessibilityValue={{ min: limit, max: 100 - limit, now: tenths(layout().center), text: `${tenths(layout().center)}%` }}
+              accessibilityValue={{ min: limit(), max: 100 - limit(), now: tenths(layout().center), text: `${tenths(layout().center)}%` }}
               ref={(view: ViewRef) => {
                 if (!motion.keepGripFocus.current) return;
                 motion.keepGripFocus.current = false;
@@ -774,10 +776,10 @@ export function QuakePreview(p: PreviewProps) {
               onResponderGrant={(e) => {
                 origin = e.pageX;
                 pressed.set(true);
-                motion.drag.set(base.x);
+                motion.drag.set(base().x);
               }}
               onResponderMove={(e) => {
-                if (pressed()) motion.drag.set(clamp(base.x + ((e.pageX - origin) * 100) / Math.max(1, layout().w), limit, 100 - limit));
+                if (pressed()) motion.drag.set(clamp(base().x + ((e.pageX - origin) * 100) / Math.max(1, layout().w), limit(), 100 - limit()));
               }}
               onResponderRelease={() => {
                 const value = motion.drag();
@@ -790,8 +792,8 @@ export function QuakePreview(p: PreviewProps) {
               <Canvas
                 class="w-full h-full"
                 draw={(cx) => {
-                  const ink = pressed() ? look.accentText : look.text;
-                  rounded(cx, 0, 0, 64, 32, 16, pressed() ? p.t.accent : p.t.background, focused() ? p.t.accent : look.controlBorder);
+                  const ink = pressed() ? look().accentText : look().text;
+                  rounded(cx, 0, 0, 64, 32, 16, pressed() ? p.t.accent : p.t.background, focused() ? p.t.accent : look().controlBorder);
                   svg(cx, "M6 4L2 8L6 12M32 4L36 8L32 12", 13, 8, { stroke: ink, width: 1.6 });
                   svg(cx, "M14 5.5h.2M19 5.5h.2M24 5.5h.2M14 10.5h.2M19 10.5h.2M24 10.5h.2", 13, 8, { stroke: ink, width: 2.8 });
                 }}
@@ -810,7 +812,7 @@ export function stageRatio(screen?: { width: number; height: number }): number {
 }
 
 const sceneWindows = (night: boolean, w: number, h: number): PreviewWindow[] => [
-  { x: Math.round(w * 0.07), y: Math.round(h * 0.17), w: Math.round(w * 0.5), h: Math.round(h * 0.62), focused: false, title: "seba@omarchy — ~" },
+  { x: Math.round(w * 0.07), y: Math.round(h * 0.17), w: Math.floor(w * 0.5), h: Math.round(h * 0.62), focused: false, title: "seba@omarchy — ~" },
   { x: Math.round(w * 0.43), y: Math.round(h * 0.3), w: Math.round(w * 0.48), h: Math.round(h * 0.56), focused: true, title: night ? "Dark theme" : "Light theme" },
 ];
 
@@ -831,7 +833,7 @@ function drawScene(cx: Draw, p: PreviewProps, night: boolean, w: number, h: numb
   cx.fillStyle = night ? black(0.45) : white(0.65);
   cx.fillRect(0, 0, w, 16);
   glyph(cx, "arch", 12, 8, { size: 9, color: ink });
-  textMiddle(cx, night ? "Dark" : "Light", w - 12, 8, { size: 9, weight: 600, color: ink, align: "right" });
+  textMiddle(cx, night ? "Dark" : "Light", w - 12, 8, { size: 9, weight: 500, color: ink, align: "right" });
   const [back, front] = sceneWindows(night, w, h);
   drawWindow(cx, { s: p.s, t, ...back, hovered: hovered.includes("back") });
   [0.8, 0.55, 0.7, 0.4].forEach((part, i) => rounded(cx, back.x + 10, back.y + 38 + i * 12, Math.round((w * 0.5 - 20) * part), 6, 3, line));
@@ -874,15 +876,15 @@ export function drawFallback(cx: Draw, p: PreviewProps, w: number, h: number, ho
 
 export function AnimationPreview(p: PreviewProps) {
   const { motion } = p;
-  const look = palette(p.t);
-  const active = on(p.s, "transitions_enabled") && !p.disabled;
+  const look = () => palette(p.t);
+  const active = () => on(p.s, "transitions_enabled") && !p.disabled;
   const hovered = signal<string[]>([]);
   const stage = signal({ width: 0, height: 0 });
-  const caption = () => (active ? (motion.dark() ? "Next: Dark to Light" : "Next: Light to Dark") : "Turn on Aresta transitions to preview them");
+  const caption = () => (active() ? (motion.dark() ? "Next: Dark to Light" : "Next: Light to Dark") : "Turn on Aresta transitions to preview them");
   const height = () => Math.round(p.width() * stageRatio(p.screen)) || 1;
   const outgoingStyle = computed(() => (motion.playing() ? motion.playingStyle() : String(p.s.transitions_style)));
   const outgoing = () => {
-    if (!active) return null;
+    if (!active()) return null;
     const style = outgoingStyle();
     const scene = <Canvas class="absolute inset-0" draw={(cx, size) => drawScene(cx, p, motion.fromDark(), size.width, size.height, hovered())} />;
     if (style !== "wipe" && style !== "katana") return <View class="absolute inset-0" style={{ opacity: motion.cover() }}>{scene}</View>;
@@ -898,9 +900,9 @@ export function AnimationPreview(p: PreviewProps) {
       <View class="w-full" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
         <View
           class="relative overflow-hidden w-full"
-          style={{ height: height(), borderRadius: 10, backgroundColor: look.controlSoft, borderWidth: 1, borderColor: look.separator, opacity: active ? 1 : 0.55 }}
+          style={{ height: height(), borderRadius: 10, backgroundColor: look().controlSoft, borderWidth: 1, borderColor: look().separator, opacity: active() ? 1 : 0.55 }}
         >
-          <View class="absolute" style={{ left: 0, top: 0, right: 0, bottom: 0 }} accessibilityLabel={active && motion.playing() ? "Transition playing" : "Transition at rest"} onLayout={(e) => (e.bounds.size.width !== stage().width || e.bounds.size.height !== stage().height ? stage.set(e.bounds.size) : undefined)}>
+          <View class="absolute" style={{ left: 0, top: 0, right: 0, bottom: 0 }} accessibilityLabel={active() && motion.playing() ? "Transition playing" : "Transition at rest"} onLayout={(e) => (e.bounds.size.width !== stage().width || e.bounds.size.height !== stage().height ? stage.set(e.bounds.size) : undefined)}>
             <Canvas class="absolute inset-0" draw={(cx, size) => drawScene(cx, p, motion.dark(), size.width, size.height, hovered())} />
             {outgoing}
             {() => lightsHover(p.s, hovered, sceneWindows(false, stage().width, stage().height))}
@@ -909,7 +911,7 @@ export function AnimationPreview(p: PreviewProps) {
       </View>
       <View class="flex-row items-center justify-between gap-3 h-[26px] px-2.5 mt-2.5">
         <Text class="flex-1 text-[12px] text-muted-foreground truncate">{caption()}</Text>
-        <ActionButton label="Preview" disabled={!active} onPress={motion.playTransition} />
+        <ActionButton label="Preview" disabled={!active()} onPress={motion.playTransition} />
       </View>
     </View>
   );
@@ -932,8 +934,8 @@ const AUTH_HEIGHT = 484;
 const authorizationCard = (s: Settings, w: number) => {
   const summary = on(s, "authorization_summary") && on(s, "authorization_ai");
   const width = Math.min(w - 48, 336);
-  const height = summary ? 386 : on(s, "authorization_ai") ? 306 : 283;
-  return { summary, x: (w - width) / 2, y: (AUTH_HEIGHT - height) / 2, w: width, h: height };
+  const height = summary ? 396 : on(s, "authorization_ai") ? 310 : 287;
+  return { summary, x: Math.floor((w - width) / 2), y: Math.floor((AUTH_HEIGHT - height) / 2), w: width, h: height };
 };
 
 export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
@@ -964,37 +966,35 @@ export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
   const inner = card.w - 40;
   const middle = card.w / 2;
   const original = on(p.s, "authorization_original");
-  textTop(cx, original ? "Authorize running command" : "Run a command as root?", middle, 69, { size: 15, weight: 600, color: ink, align: "center" });
-  let y = 95;
-  rounded(cx, x, y, inner, card.summary ? 137 : 34, 8, alpha(ink, 0.065), alpha(ink, 0.1));
+  textTop(cx, original ? "Authorize running command" : "Run a command as root?", middle, 69, { size: 15, weight: 500, color: ink, align: "center" });
+  let y = 97;
+  rounded(cx, x, y, inner, card.summary ? 143 : 34, 8, alpha(ink, 0.065), alpha(ink, 0.1));
   const mono = { size: 13, weight: 500, face: "mono" as const };
-  textTop(cx, "/usr/bin/echo", x + 11, y + 8, { ...mono, color: link });
-  textTop(cx, " oi", x + 11 + textWidth(cx, "/usr/bin/echo", mono), y + 8, { ...mono, color: ink });
+  textTop(cx, "/usr/bin/echo", x + 11, y + 9, { ...mono, color: link });
+  textTop(cx, " oi", x + 11 + textWidth(cx, "/usr/bin/echo", mono), y + 9, { ...mono, color: ink });
   if (original) rounded(cx, x + inner - 29, y + 8, 18, 18, 9, alpha(link, 0.16));
-  rounded(cx, x + inner - 26.2, y + 10.8, 12.4, 12.4, 6.2, undefined, link, 1);
-  rounded(cx, x + inner - 20.6, y + 13.4, 1.2, 1.4, 0.4, link);
-  rounded(cx, x + inner - 20.6, y + 16, 1.2, 4.6, 0.4, link);
+  textMiddle(cx, "ⓘ", x + inner - 20, y + 17, { size: 14, color: link, align: "center" });
   y += 34;
   if (card.summary) {
     rounded(cx, x + 11, y - 2, inner - 22, 1, 0, alpha(ink, 0.14));
     for (const [title, text] of [["What it does", "Prints \"oi\" in the terminal."], ["System impact", "No files change. Root access is optional."]]) {
-      textTop(cx, title, x + 11, y + 5, { size: 11, weight: 600, color: ink });
-      textTop(cx, text, x + 11, y + 21, { size: 12, color: ink, opacity: 0.86, width: inner - 22 });
-      y += 37;
+      textTop(cx, title, x + 11, y + 5, { size: 11, weight: 500, color: ink });
+      textTop(cx, text, x + 11, y + 22, { size: 12, color: ink, opacity: 0.86, width: inner - 22 });
+      y += 40;
     }
     textMiddle(cx, "Hide", middle, y + 13, { size: 12, weight: 500, color: link, align: "center" });
     y += 29;
   }
   y += 7;
   if (on(p.s, "authorization_ai") && !card.summary) {
-    textTop(cx, "Explain command   Ctrl+E", middle, y, { size: 12, weight: 500, color: link, align: "center" });
+    textTop(cx, "Explain command   Ctrl+E", middle, y - 1, { size: 12, weight: 500, color: link, align: "center" });
     y += 23;
   }
   textTop(cx, "Enter your password to allow this.", middle, y + 3, { size: 12, color: ink, align: "center" });
-  y += 25;
+  y += 27;
   rounded(cx, x, y, inner, 28, 6, alpha(ink, 0.065), alpha(ink, 0.12));
   rounded(cx, x + 8, y + 6, 16, 16, 8, p.t.accent);
-  textMiddle(cx, p.user.charAt(0).toUpperCase(), x + 16, y + 14, { size: 10, weight: 600, color: palette(p.t).accentText, align: "center" });
+  textMiddle(cx, p.user.charAt(0).toUpperCase(), x + 16, y + 14, { size: 10, weight: 500, color: palette(p.t).accentText, align: "center" });
   textMiddle(cx, p.user, x + 32, y + 14, { size: 12, color: ink });
   svg(cx, "M0 0 H4.4 L2.2 3.2 Z", x + inner - 14.5, y + 12.5, { fill: palette(p.t).textSecondary });
   y += 35;
@@ -1013,7 +1013,7 @@ export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
 
 function drawStockAuthorization(cx: Draw, p: PreviewProps, w: number) {
   const ink = p.t.foreground;
-  const face = "mono" as const;
+  const face = "ui" as const;
   rounded(cx, 1, 1, w - 2, AUTH_HEIGHT - 2, 9, alpha(p.t.background, 0.5));
   const title = "Authorize running command";
   const command = "/usr/bin/echo oi";
@@ -1030,10 +1030,10 @@ function drawStockAuthorization(cx: Draw, p: PreviewProps, w: number) {
   const inputW = Math.min(w - 48, 320);
   const x = (w - inputW) / 2;
   rounded(cx, x, y, inputW, 62, r, p.t.background, p.t.accent, 2);
-  svg(cx, "M5 9 V6 A4 4 0 0 1 13 6 V9", x + 16, y + 20, { stroke: ink, width: 2.2, cap: "butt" });
-  svg(cx, "M2.5 9 H15.5 A1.5 1.5 0 0 1 17 10.5 V19.5 A1.5 1.5 0 0 1 15.5 21 H2.5 A1.5 1.5 0 0 1 1 19.5 V10.5 A1.5 1.5 0 0 1 2.5 9 Z", x + 16, y + 20, { fill: ink });
+  svg(cx, "M5 9 V6 A4 4 0 0 1 13 6 V9", x + 16, y + 20, { stroke: p.t.accent, width: 2.2 });
+  svg(cx, "M2.5 9 H15.5 A1.5 1.5 0 0 1 17 10.5 V19.5 A1.5 1.5 0 0 1 15.5 21 H2.5 A1.5 1.5 0 0 1 1 19.5 V10.5 A1.5 1.5 0 0 1 2.5 9 Z", x + 16, y + 20, { fill: p.t.accent });
   rounded(cx, x + 48, y + 20, 2, 22, 0, ink);
-  textMiddle(cx, "Enter password...", x + 54, y + 31, { size: 18, face, color: ink, opacity: 0.36 });
+  textMiddle(cx, "Enter password...", x + 52, y + 31, { size: 18, face, color: ink, opacity: 0.36 });
   y += 73;
   const cancelW = textWidth(cx, "Cancel", { size: 12, face }) + 24;
   rounded(cx, (w - cancelW) / 2, y, cancelW, 28, r, p.t.background);
@@ -1041,9 +1041,9 @@ function drawStockAuthorization(cx: Draw, p: PreviewProps, w: number) {
 }
 
 export function AuthorizationPreview(p: PreviewProps) {
-  const aresta = on(p.s, "authorization_enabled");
+  const aresta = () => on(p.s, "authorization_enabled");
   const badge = (): JSX.Element => {
-    if (!aresta || p.width() <= 0) return null;
+    if (!aresta() || p.width() <= 0) return null;
     const card = authorizationCard(p.s, p.width());
     const left = card.x + card.w / 2 - 23;
     const top = card.y + 16;
@@ -1061,7 +1061,7 @@ export function AuthorizationPreview(p: PreviewProps) {
     );
   };
   return (
-    <Stage {...stageProps(p)} label="Authorization preview" top={6} height={AUTH_HEIGHT} draw={(cx, w) => (aresta ? drawAuthorization(cx, p, w) : drawStockAuthorization(cx, p, w))}>
+    <Stage {...stageProps(p)} label="Authorization preview" top={6} height={AUTH_HEIGHT} draw={(cx, w) => (aresta() ? drawAuthorization(cx, p, w) : drawStockAuthorization(cx, p, w))}>
       {badge}
     </Stage>
   );
@@ -1100,16 +1100,17 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
   const lines: Run[][] = [
     [["~/aresta", blue, 700], [" ", ink], ["main", magenta], [" ", ink], ["❯", green], [" cargo test --quiet", ink]],
     [["   Compiling", cyan], [" aresta-settings ", ink], ["v0.4.2", muted]],
-    [["warning", yellow, 700], [":", muted], [" ", ink], ["unused", orange], [" token ", ink], ["brown", orange]],
+    [["warning", yellow, 700], [":", muted], [" ", ink], ["unused", orange], [" token ", ink], ["brown", t.brown ?? orange]],
     [["test", muted], [" theme::load_toml  ... ", ink], ["ok", green, 700]],
     [["test", muted], [" bar::live_preview ... ", ink], ["ok", green, 700]],
     [["test", muted], [" contrast::aa_min  ... ", ink], ["FAILED", red, 700]],
+    [["diff", blue], [" ", ink], ["+14", green], [" ", ink], ["-3", red], ["  ", ink], ["2 files changed", muted]],
   ];
   lines.forEach((runs, row) => {
     let x = terminal.x + 10;
     for (const [value, color, weight] of runs) {
       const lettering = { size: 10, face: "mono" as const, color, weight };
-      textTop(cx, value, x, terminal.y + 39 + Math.round(row * 21.28), lettering);
+      textTop(cx, value, x, terminal.y + 39 + Math.round(row * 19.76), lettering);
       x += textWidth(cx, value, lettering);
     }
   });
@@ -1129,34 +1130,34 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
   cx.fillRect(left + 91, top, 1, bottom - top);
   [["Inbox", look.accentText, look.accentText], ["Projects", cyan, ink], ["Notes", magenta, muted], ["Archive", orange, muted]].forEach(([name, dot, color], i) => {
     const y = top + 8 + i * 22;
-    if (i === 0) rounded(cx, left + 7, y, 77, 18, 5, t.accent);
+    if (i === 0) rounded(cx, left + 7, y, 78, 18, 5, t.accent);
     rounded(cx, left + 13, y + 6.5, 5, 5, 2.5, dot);
-    textMiddle(cx, name, left + 24, y + 9, { size: 9, weight: 500, color });
+    textMiddle(cx, name, left + 23, y + 9, { size: 9, weight: 500, color });
   });
   cx.restore();
 
   const x = left + 104;
   const width = app.w - 116;
   const badge = t.light ? "light" : "dark";
-  const label = { size: 9, weight: 600 };
+  const label = { size: 9, weight: 500 };
   const badgeWidth = textWidth(cx, badge, label) + 12;
-  textMiddle(cx, "Theme Preview", x, top + 17, { size: 11, weight: 700, color: ink, width: width - badgeWidth - 6 });
-  rounded(cx, x + width - badgeWidth, top + 9.5, badgeWidth, 15, 7.5, t.darker_background ?? mix(t.background, ink, 0.08));
-  textMiddle(cx, badge, x + width - badgeWidth / 2, top + 17, { ...label, color: muted, align: "center" });
-  rounded(cx, x, top + 32, width, 21, 5, selection);
+  textMiddle(cx, "Theme Preview", x, top + 18, { size: 11, weight: 700, color: t.bright_foreground ?? ink, width: width - badgeWidth - 6 });
+  rounded(cx, x + width - badgeWidth, top + 10.5, badgeWidth, 15, 7.5, t.darker_background ?? mix(t.background, ink, 0.08));
+  textMiddle(cx, badge, x + width - badgeWidth / 2, top + 18, { ...label, color: muted, align: "center" });
+  rounded(cx, x, top + 33, width, 23, 5, selection);
   let at = x + 7;
   for (const [value, weight] of [["Selected item uses ", 400], ["selection", 700], [" tint", 400]] as const) {
-    textTop(cx, value, at, top + 37, { size: 9, weight, color: selectionInk });
+    textTop(cx, value, at, top + 38, { size: 9, weight, color: selectionInk });
     at += textWidth(cx, value, { size: 9, weight });
   }
-  rounded(cx, x, top + 60, width, 24, 6, t.dark_background ?? mix(t.background, ink, 0.04), alpha(ink, 0.08));
-  textMiddle(cx, "Adaptive tint", x + 8, top + 72, small);
-  rounded(cx, x + width - 30, top + 66, 22, 12, 6, t.accent);
-  rounded(cx, x + width - 18.5, top + 67.5, 9, 9, 4.5, "#ffffff");
+  rounded(cx, x, top + 63, width, 24, 6, t.dark_background ?? mix(t.background, ink, 0.04), alpha(ink, 0.08));
+  textMiddle(cx, "Adaptive tint", x + 8, top + 75, small);
+  rounded(cx, x + width - 30, top + 69, 22, 12, 6, t.accent);
+  rounded(cx, x + width - 18.5, top + 70.5, 9, 9, 4.5, "#ffffff");
   const apply = textWidth(cx, "Apply", label) + 18;
-  textMiddle(cx, t.name, x, bottom - 19, { ...small, color: muted, width: width - apply - 8 });
-  rounded(cx, x + width - apply, bottom - 28.5, apply, 19, 5, t.accent);
-  textMiddle(cx, "Apply", x + width - apply / 2, bottom - 19, { ...label, color: look.accentText, align: "center" });
+  textMiddle(cx, t.name, x, bottom - 20, { ...small, color: muted, width: width - apply - 8 });
+  rounded(cx, x + width - apply, bottom - 29.5, apply, 19, 5, t.accent);
+  textMiddle(cx, "Apply", x + width - apply / 2, bottom - 20, { ...label, color: look.accentText, align: "center" });
 
   const chip = `${t.name} · ${t.light ? "Light" : "Dark"}`;
   const chipText = { size: 11, weight: 500, color: t.light ? "#1c1e22" : "#eceef2" };

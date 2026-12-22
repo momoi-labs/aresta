@@ -32,7 +32,9 @@
         "/var/lib/flatpak/exports/share/applications",
         "/usr/local/bin",
         "/usr/bin",
-        "/bin"
+        "/bin",
+        "/sys/class/power_supply",
+        "/sys/devices"
       ],
       "write": [
         "${homeDir}/.config/aresta",

@@ -1,13 +1,15 @@
-import { computed, Image, signal, Text, untracked, View, type JSX, type KeyEvent, type ViewRef } from "nsh";
-import { Button as BaseButton, Command, type CommandRef, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
-import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
-import chevrons from "./assets/chevrons.svg";
-import { luminance, pickerItems, type AppSummary, type DesktopApp, type OmarchyTheme, type Option } from "./data";
+import { computed, Image, Scroll, signal, Text, untracked, View, type JSX, type KeyEvent, type ViewRef } from "nsh";
+import { Button as BaseButton, Command, type CommandRef, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Slider as BaseSlider, type SliderRef, Switch as BaseSwitch } from "nsh/base";
+import { clampRangeValue, isPhoneViewport, Popover, rangeKeyValue, stepRangeValue } from "@momoi-labs/kiso-nsh";
+import select from "./assets/select.svg";
+import stepDown from "./assets/step-down.svg";
+import stepUp from "./assets/step-up.svg";
+import { pickerItems, type AppSummary, type DesktopApp, type OmarchyTheme, type Option } from "./data";
 
 export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
     <View class={`gap-2 ${props.class ?? ""}`}>
-      {props.title ? <Text class="px-2.5 text-[13px] leading-[16px] font-bold text-foreground">{props.title}</Text> : null}
+      {props.title ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{props.title}</Text> : null}
       {() => {
         const rows = props.rows.filter(Boolean);
         return rows.length ? (
@@ -21,7 +23,7 @@ export function Card(props: { title?: string; note?: string; rows: JSX.Element[]
           </View>
         ) : null;
       }}
-      {props.note ? <Text class="px-2.5 text-[12px] leading-[15px] text-muted-foreground">{props.note}</Text> : null}
+      {props.note ? <Text class="px-2.5 text-[12px] leading-[17px] text-muted-foreground">{props.note}</Text> : null}
     </View>
   );
 }
@@ -37,7 +39,7 @@ export function LiveCard(props: { title?: string; note?: string; items: CardItem
   const first = computed(() => visible.findIndex((shown) => shown()));
   return (
     <View class="gap-2">
-      {props.title ? <Text class="px-2.5 text-[13px] leading-[16px] font-bold text-foreground">{props.title}</Text> : null}
+      {props.title ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{props.title}</Text> : null}
       <View class="rounded-[12px] bg-card">
         {props.items.map((item, i) => (
           <View>
@@ -46,23 +48,24 @@ export function LiveCard(props: { title?: string; note?: string; items: CardItem
           </View>
         ))}
       </View>
-      {props.note ? <Text class="px-2.5 text-[12px] leading-[15px] text-muted-foreground">{props.note}</Text> : null}
+      {props.note ? <Text class="px-2.5 text-[12px] leading-[17px] text-muted-foreground">{props.note}</Text> : null}
     </View>
   );
 }
 
-export function Row(props: { title: string; hint?: string; hintDanger?: boolean; control?: JSX.Element; disabled?: boolean; accessibilityLabel?: string }) {
+export function Row(props: { title: string; hint?: string; hintDanger?: boolean; control?: JSX.Element; disabled?: boolean; fadesItself?: boolean; accessibilityLabel?: string }) {
+  const fade = () => (props.disabled ? "opacity-40" : "");
   return (
     <View
-      class={`min-h-[42px] py-[7px] px-3 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5 ${props.disabled ? "opacity-40" : ""}`}
+      class={`min-h-[42px] py-[7px] px-3 flex-row ${isPhoneViewport() ? "flex-wrap" : ""} items-center gap-x-3.5 gap-y-1.5`}
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{ disabled: Boolean(props.disabled) }}
     >
-      <View class="flex-1 min-w-[150px]">
-        <Text class="text-[13px] leading-[16px] text-foreground">{props.title}</Text>
-        {props.hint ? <Text class={`text-[11px] leading-[15px] ${props.hintDanger ? "text-danger" : "text-muted-foreground"}`}>{props.hint}</Text> : null}
+      <View class={`flex-1 min-w-[150px] ${fade()}`}>
+        <Text class="text-[13px] leading-[18px] text-foreground">{props.title}</Text>
+        {props.hint ? <Text class={`mt-px text-[11px] leading-[15px] ${props.hintDanger ? "text-danger" : "text-muted-foreground"}`}>{props.hint}</Text> : null}
       </View>
-      {props.control ? <View class="shrink-0 max-w-full min-h-7 ml-auto items-end justify-center">{props.control}</View> : null}
+      {props.control ? <View class={`shrink-0 max-w-full min-h-7 ml-auto items-end justify-center ${props.fadesItself ? "" : fade()}`}>{props.control}</View> : null}
     </View>
   );
 }
@@ -71,7 +74,7 @@ export function KeyCaps(props: { label: string; keys: string[]; locked?: boolean
   return (
     <View class={`h-7 px-0.5 flex-row items-center gap-1 ${props.locked ? "opacity-60" : ""}`} accessibilityLabel={`${props.label}: ${props.keys.join("+")}`}>
       {props.keys.map((key) => (
-        <View class="h-6 min-w-6 px-[7px] rounded-[6px] items-center justify-center bg-foreground/12 border border-foreground/15">
+        <View class="h-6 min-w-6 px-[6px] rounded-[6px] items-center justify-center bg-foreground/[0.1158] border border-foreground/16">
           <Text class="text-[12px] text-foreground">{key}</Text>
         </View>
       ))}
@@ -87,8 +90,8 @@ export function Toggle(props: { checked: boolean; disabled?: boolean; accessibil
       accessibilityLabel={props.accessibilityLabel}
       onChange={(e) => props.onChange(e.checked)}
       class="rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-      trackClass="w-10 h-6 rounded-full p-0.5 justify-center bg-secondary checked:bg-primary transition-colors duration-150"
-      thumbClass="w-6 h-5 rounded-full bg-white border border-black/15 checked:translate-x-3 transition-transform duration-150"
+      trackClass={`w-10 h-6 rounded-full p-0.5 justify-center ${props.disabled ? "bg-secondary/40 checked:bg-primary/40" : "bg-secondary checked:bg-primary"} transition-colors duration-150`}
+      thumbClass={`w-6 h-5 rounded-full ${props.disabled ? "bg-white/40 border-black/6" : "bg-white border-black/15"} border checked:translate-x-3 transition-transform duration-150`}
     />
   );
 }
@@ -108,7 +111,7 @@ export function Segmented(props: { value: string; options: readonly Option[]; di
             }}
             class={`h-6 px-[11px] rounded-[6px] items-center justify-center focus-visible:ring-2 focus-visible:ring-ring ${checked() ? "bg-elevated-surface border border-border" : "bg-transparent border border-transparent"}`}
           >
-            <Text class={`text-[13px] whitespace-nowrap ${checked() ? "text-foreground font-semibold" : "text-muted-foreground"}`}>{opt.label}</Text>
+            <Text class={`text-[13px] whitespace-nowrap ${checked() ? "text-foreground font-medium" : "text-muted-foreground"}`}>{opt.label}</Text>
           </BaseRadio>
         );
       })}
@@ -116,28 +119,84 @@ export function Segmented(props: { value: string; options: readonly Option[]; di
   );
 }
 
-export function rangeText(value: number, unit?: string): string {
-  const v = Number.isInteger(value) ? String(value) : value.toFixed(1);
+export function rangeText(value: number, unit?: string, step = 1): string {
+  const v = value.toFixed(step < 1 ? 1 : 0);
   if (!unit) return v;
   return unit === "%" ? `${v}%` : `${v} ${unit}`;
 }
 
 export function InlineSlider(props: { value: number; min?: number; max?: number; step?: number; unit?: string; text?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
+  const bounds = () => ({ min: props.min ?? 0, max: props.max ?? 100, step: props.step ?? 1 });
+  const current = () => clampRangeValue(props.value, bounds());
+  let slider: SliderRef | undefined;
+  const focus = () => {
+    if (!props.disabled) slider?.focus();
+  };
   return (
     <View class="flex-row items-center gap-2.5">
-      <View class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}>
-        <Slider
-          accessibilityLabel={props.accessibilityLabel}
-          value={props.value}
-          min={props.min}
-          max={props.max}
-          step={props.step}
-          unit={props.unit}
-          disabled={props.disabled}
-          onChange={(v) => props.onChange(v)}
-        />
+      <BaseSlider
+        ref={(ref) => (slider = ref ?? undefined)}
+        accessibilityLabel={props.accessibilityLabel}
+        value={current()}
+        min={bounds().min}
+        max={bounds().max}
+        step={bounds().step}
+        disabled={props.disabled}
+        class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}
+        trackClass="h-5 justify-center cursor-pointer"
+        indicatorClass="w-full h-1 rounded-full bg-secondary"
+        rangeClass={`rounded-full ${props.disabled ? "bg-subtle-foreground" : "bg-primary"}`}
+        thumbClass="w-[22px] h-4 rounded-full bg-white border border-black/20 focus-visible:ring-2 focus-visible:ring-ring"
+        onChange={({ value }) => {
+          if (typeof value === "number") {
+            const next = clampRangeValue(value, bounds());
+            if (next !== current()) props.onChange(next);
+          }
+          focus();
+        }}
+        onChangeEnd={focus}
+      />
+      <Text class="min-w-[44px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums">{props.text ?? rangeText(props.value, props.unit, bounds().step)}</Text>
+    </View>
+  );
+}
+
+export function InlineStepper(props: { value: number; min: number; max: number; unit?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
+  const bounds = () => ({ min: props.min, max: props.max, step: 1 });
+  const current = () => clampRangeValue(props.value, bounds());
+  const text = () => (props.unit ? `${current()} ${props.unit}` : String(current()));
+  const commit = (next: number | null) => {
+    if (!props.disabled && next !== null && next !== current()) props.onChange(next);
+  };
+  const arrow = (up: boolean) => (
+    <BaseButton
+      accessibilityLabel={up ? "Increase" : "Decrease"}
+      disabled={props.disabled || current() === (up ? props.max : props.min)}
+      focusable={false}
+      onPress={() => commit(stepRangeValue(current(), up ? 1 : -1, bounds()))}
+      class="flex-1 items-center justify-center hover:bg-foreground/6"
+    >
+      <Image src={up ? stepUp : stepDown} class="w-2 h-[5px] tint-muted-foreground" />
+    </BaseButton>
+  );
+  return (
+    <View class="h-[26px] rounded-[7px] bg-muted border border-border flex-row items-stretch overflow-hidden">
+      <View
+        role="spinbutton"
+        focusable={!props.disabled}
+        accessibilityLabel={props.accessibilityLabel}
+        accessibilityValue={{ min: props.min, max: props.max, now: current(), text: text() }}
+        accessibilityState={{ disabled: Boolean(props.disabled) }}
+        onKeyDown={(e) => commit(rangeKeyValue(e.key, current(), bounds(), "spinbutton") ?? null)}
+        class="pl-2 pr-[9px] justify-center focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Text class="min-w-[34px] text-right text-[13px] text-foreground tabular-nums whitespace-nowrap">{text()}</Text>
       </View>
-      <Text class="min-w-[52px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums">{props.text ?? rangeText(props.value, props.unit)}</Text>
+      <View class="w-px bg-border" />
+      <View class="w-[17px]">
+        {arrow(true)}
+        {arrow(false)}
+      </View>
     </View>
   );
 }
@@ -150,7 +209,7 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
       onPress={() => props.onPress()}
       class={`h-[26px] px-3 rounded-[7px] items-center justify-center border disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.primary ? "bg-primary border-primary" : "bg-muted border-border hover:bg-secondary"}`}
     >
-      <Text class={`text-[13px] whitespace-nowrap ${props.primary ? "text-primary-foreground font-semibold" : "text-foreground"}`}>{props.label}</Text>
+      <Text class={`text-[13px] whitespace-nowrap ${props.primary ? "text-primary-foreground font-medium" : "text-foreground"}`}>{props.label}</Text>
     </BaseButton>
   );
 }
@@ -158,6 +217,7 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
 export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: AppSummary; disabled?: boolean; label: string; onOpen: () => void; onChoose: () => void; onChange: (v: string) => void }) {
   const open = signal(false);
   const query = signal("");
+  const anchor = signal<ViewRef | undefined>(undefined);
   const items = computed(() => pickerItems(props.apps, props.value, query(), props.saved));
   const label = () => props.saved.label;
   let list: CommandRef | undefined;
@@ -169,14 +229,15 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
     open.set(visible);
   };
   return (
-    <View class="flex-row items-center gap-2 max-w-full">
+    <View ref={(ref) => anchor.set(ref)} class="flex-row items-center gap-2 max-w-full">
       <Popover
+        anchor={anchor()}
         open={open()}
         onOpenChange={show}
         placement="bottom"
         align="end"
         offset={6}
-        popupClass="w-[360px] rounded-[12px]"
+        popupClass="w-[360px] p-[7px] shadow-none rounded-[12px] bg-sidebar border-foreground/16"
         trigger={
           <BaseButton
             accessibilityLabel={`${props.label}: ${label()}`}
@@ -186,7 +247,7 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
             class="h-[26px] max-w-[200px] px-2 rounded-[7px] bg-muted border border-border flex-row items-center gap-1.5 hover:bg-secondary disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Text class="shrink min-w-0 text-[13px] text-foreground truncate">{label()}</Text>
-            <Image src={chevrons} class="w-2.5 h-3.5 tint-muted-foreground" />
+            <Image src={select} class="w-2.5 h-3.5 tint-muted-foreground" />
           </BaseButton>
         }
       >
@@ -219,15 +280,25 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
               <View class="flex-1 min-w-0 flex-row items-center">
                 <Text class="w-4 text-[12px] text-foreground group-focus:text-primary-foreground">{item()?.selected ? "✓" : ""}</Text>
                 <View class="flex-1 min-w-0 gap-px">
-                  <Text class={`text-[12px] leading-[15px] truncate text-foreground group-focus:text-primary-foreground ${item()?.selected ? "font-semibold" : ""}`}>{item()?.name}</Text>
+                  <Text class={`text-[12px] leading-[15px] truncate text-foreground group-focus:text-primary-foreground ${item()?.selected ? "font-medium" : ""}`}>{item()?.name}</Text>
                   <Text class="text-[10px] leading-[13px] truncate text-muted-foreground group-focus:text-primary-foreground">{item()?.detail}</Text>
                 </View>
               </View>
             );
           }}
           footer={
-            <View class="mt-2 h-7 px-1 pt-1 border-t border-border flex-row items-center justify-end">
-              <Text class="text-[11px] text-muted-foreground">↑↓ move · ↵ pick · Esc closes</Text>
+            <View class="mt-2 h-7 px-1 pt-1 border-t border-border flex-row items-center justify-between">
+              <BaseButton
+                accessibilityLabel="Choose File…"
+                class="group rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring"
+                onPress={() => {
+                  show(false);
+                  props.onChoose();
+                }}
+              >
+                <Text class="text-[12px] text-primary group-hover:underline">Choose File…</Text>
+              </BaseButton>
+              <Text class="text-[11px] text-subtle-foreground">↑↓ move · ↵ pick · Esc closes</Text>
             </View>
           }
         />
@@ -246,20 +317,21 @@ export function CompactSelect(props: { value: string; options: readonly Option[]
       onOpenChange={(v) => open.set(v)}
       placement="bottom"
       align="end"
+      popupClass="p-[5px] shadow-none rounded-[10px] bg-sidebar border-foreground/16"
       trigger={
         <BaseButton
           accessibilityLabel={props.accessibilityLabel}
           hasPopup
           expanded={open()}
           disabled={props.disabled}
-          class="h-6 px-2 rounded-[7px] flex-row items-center gap-1 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+          class="h-6 pl-2 pr-0.5 rounded-[7px] flex-row items-center gap-1.5 hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Text class="text-[13px] text-muted-foreground whitespace-nowrap">{label()}</Text>
-          <Image src={chevrons} class="w-3 h-3 tint-muted-foreground" />
+          <Image src={select} class="w-2.5 h-3.5 tint-muted-foreground" />
         </BaseButton>
       }
     >
-      <View class="min-w-[160px] gap-0.5">
+      <View>
         {props.options.map((o) => (
           <BaseButton
             accessibilityLabel={o.label}
@@ -269,9 +341,10 @@ export function CompactSelect(props: { value: string; options: readonly Option[]
               props.onChange(o.value);
               open.set(false);
             }}
-            class={`h-7 px-2 rounded-[6px] flex-row items-center gap-2 ${o.value === props.value ? "bg-primary" : "hover:bg-secondary"}`}
+            class="group h-[26px] min-w-[140px] pr-3 rounded-[6px] flex-row items-center hover:bg-primary focus-visible:bg-primary"
           >
-            <Text class={`text-[13px] ${o.value === props.value ? "text-primary-foreground" : "text-foreground"}`}>{o.label}</Text>
+            <Text class="w-6 pl-2 text-[12px] text-foreground group-hover:text-primary-foreground">{o.value === props.value ? "✓" : ""}</Text>
+            <Text class="text-[13px] text-foreground whitespace-nowrap group-hover:text-primary-foreground">{o.label}</Text>
           </BaseButton>
         ))}
       </View>
@@ -286,78 +359,82 @@ function mixAlpha(hex: string, alpha: number): string {
 }
 
 export function ThemeWindow(props: { t: OmarchyTheme; w: number; h: number }) {
-  const s = props.w / 36;
-  const accentText = luminance(props.t.accent) > 0.5 ? "#111113" : "#ffffff";
+  const u = props.h / 58;
+  const side = Math.round(props.w * 0.3);
+  const area = props.w - side;
+  const box = (left: number, top: number, width: number, height: number, color: string, radius = height / 2) => <View class="absolute" style={{ left, top, width, height, borderRadius: radius, backgroundColor: color }} />;
+  const ink = (a: number) => mixAlpha(props.t.foreground, a);
   return (
-    <View
-      class="overflow-hidden flex-row"
-      style={{ width: props.w, height: props.h, borderRadius: Math.max(3, 4 * s), backgroundColor: props.t.background, borderWidth: 1, borderColor: mixAlpha(props.t.foreground, 0.18) }}
-      accessibilityElementsHidden
-    >
-      <View style={{ width: "30%", height: "100%", backgroundColor: mixAlpha(props.t.foreground, 0.07), padding: 2 * s, gap: 2 * s }}>
-        <View class="flex-row" style={{ gap: s }}>
-          {["#ff5f57", "#febc2e", "#28c840"].map((c) => <View style={{ width: 2.2 * s, height: 2.2 * s, borderRadius: 2 * s, backgroundColor: c }} />)}
-        </View>
-        <View style={{ height: 2.6 * s, borderRadius: 1.3 * s, backgroundColor: props.t.accent }} />
-        <View style={{ height: 1.6 * s, width: "70%", borderRadius: s, backgroundColor: mixAlpha(props.t.foreground, 0.3) }} />
+    <View class="overflow-hidden" style={{ width: props.w, height: props.h, borderRadius: 4 * u, backgroundColor: props.t.background }} accessibilityElementsHidden>
+      <View class="absolute left-0 top-0 bottom-0" style={{ width: side, backgroundColor: ink(0.08) }}>
+        {["#ff5f57", "#febc2e", "#28c840"].map((c, i) => box((5 + 7 * i) * u, 5 * u, 4.5 * u, 4.5 * u, c))}
+        {box(4 * u, 15 * u, side - 8 * u, 6 * u, props.t.accent, 2 * u)}
+        {box(4 * u, 26 * u, side * 0.5, 2.5 * u, ink(0.6))}
+        {box(4 * u, 33 * u, side * 0.5, 2.5 * u, ink(0.6))}
       </View>
-      <View class="flex-1" style={{ padding: 2.5 * s, gap: 2 * s }}>
-        <View style={{ height: 1.8 * s, width: "60%", borderRadius: s, backgroundColor: mixAlpha(props.t.foreground, 0.7) }} />
-        <View class="flex-1" style={{ borderRadius: 1.5 * s, backgroundColor: mixAlpha(props.t.foreground, 0.08) }} />
-        <View class="self-end" style={{ height: 3 * s, width: 7 * s, borderRadius: 1.5 * s, backgroundColor: props.t.accent }}>
-          <View style={{ height: 0.8 * s, width: 3 * s, margin: 1.1 * s, marginLeft: 2 * s, backgroundColor: accentText, opacity: 0.8 }} />
-        </View>
-      </View>
+      {box(side + 6 * u, 6 * u, area * 0.35, 3 * u, props.t.foreground)}
+      {box(side + 6 * u, 14 * u, area - 12 * u, 10 * u, ink(0.08), 2 * u)}
+      {box(side + 6 * u, 31 * u, area * 0.45, 2.5 * u, ink(0.45))}
+      {box(side + area * 0.72 - 6 * u, props.h - 13 * u, area * 0.28, 7 * u, props.t.accent, 2 * u)}
+      <View class="absolute inset-0" style={{ borderRadius: 4 * u, borderWidth: 1, borderColor: ink(0.25) }} />
     </View>
   );
 }
 
 export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; current: OmarchyTheme; label: string; footer: string; onChange: (id: string) => void }) {
   const open = signal(false);
+  const hovered = signal("");
   return (
     <Popover
       open={open()}
       onOpenChange={(v) => open.set(v)}
       placement="bottom"
       align="end"
-      popupClass="w-[320px]"
+      offset={6}
+      popupClass={`${isPhoneViewport() ? "w-[240px]" : "w-[688px]"} rounded-[12px] bg-sidebar border-foreground/16`}
       trigger={
         <BaseButton
           accessibilityLabel={props.label}
           hasPopup
           expanded={open()}
-          class="h-8 rounded-[8px] px-1.5 bg-muted border border-border flex-row items-center gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+          class="h-8 rounded-[8px] pl-[3px] pr-[7px] bg-muted border border-border flex-row items-center gap-2 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ThemeWindow t={props.current} w={36} h={24} />
           <Text class="text-[13px] text-foreground whitespace-nowrap">{props.current.name}</Text>
           <View class="w-4 h-5 rounded-[5px] bg-primary items-center justify-center">
-            <Image src={chevrons} class="w-3 h-3" />
+            <Image src={select} class="w-2.5 h-3.5 tint-primary-foreground" />
           </View>
         </BaseButton>
       }
     >
-      <View class="gap-2 p-1" accessibilityLabel={`${props.label} grid`}>
-        <View class="flex-row flex-wrap gap-2">
-          {props.themes.map((t) => (
-            <BaseButton
-              accessibilityLabel={`Theme ${t.name}`}
-              role="menuitemradio"
-              accessibilityState={{ checked: t.id === props.value }}
-              onPress={() => {
-                props.onChange(t.id);
-                open.set(false);
-              }}
-              class="w-[94px] items-center gap-1"
-            >
-              <View class={`rounded-[7px] p-[2px] border-2 ${t.id === props.value ? "border-primary" : "border-transparent"}`}>
-                <ThemeWindow t={t} w={86} h={54} />
-              </View>
-              <Text class="text-[11px] text-foreground truncate max-w-[94px]">{t.name}</Text>
-            </BaseButton>
-          ))}
+      <View accessibilityLabel={`${props.label} grid`}>
+        <Scroll class="max-h-[400px]">
+          <View class="flex-row flex-wrap">
+            {props.themes.map((t) => (
+              <BaseButton
+                accessibilityLabel={`Theme ${t.name}`}
+                role="menuitemradio"
+                accessibilityState={{ checked: t.id === props.value }}
+                onPress={() => {
+                  props.onChange(t.id);
+                  open.set(false);
+                }}
+                onPointerEnter={() => hovered.set(t.id)}
+                class="group w-[112px] h-[100px] pt-2 items-center"
+              >
+                <View class="absolute inset-0.5 rounded-[10px] group-hover:bg-foreground/6" />
+                <View class={`w-[98px] h-16 rounded-[8px] items-center justify-center border-2 ${t.id === props.value ? "border-primary" : "border-transparent"}`}>
+                  <ThemeWindow t={t} w={90} h={56} />
+                </View>
+                <Text class={`mt-1.5 max-w-[104px] text-[12px] leading-[17px] truncate ${t.id === props.value ? "text-foreground font-medium" : "text-muted-foreground"}`}>{t.name}</Text>
+              </BaseButton>
+            ))}
+          </View>
+        </Scroll>
+        <View class="h-[30px] px-1.5 border-t border-border flex-row items-center gap-2">
+          <Text class="text-[11px] font-bold text-muted-foreground">{(props.themes.find((t) => t.id === hovered()) ?? props.current).name}</Text>
+          <Text class="text-[11px] text-muted-foreground">{props.footer}</Text>
         </View>
-        <View class="h-px bg-border" />
-        <Text class="text-[11px] text-muted-foreground">{props.footer}</Text>
       </View>
     </Popover>
   );
@@ -396,7 +473,7 @@ export function Recorder(props: { label: string; error?: string; onCommit: (v: s
         }}
         class={`h-7 rounded-[8px] border-2 px-2 flex-row items-center gap-[7px] ${props.error ? "border-danger" : "border-primary"}`}
       >
-        <View class="w-2 h-2 rounded-full bg-danger" />
+        <View class="w-2 h-2 rounded-full bg-[#ff5f57]" />
         <Text class={`text-[13px] font-medium ${props.error ? "text-danger" : "text-primary"}`}>Type the new shortcut</Text>
       </View>
       <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-[26px] px-3 rounded-full bg-muted border border-border hover:bg-secondary items-center justify-center">

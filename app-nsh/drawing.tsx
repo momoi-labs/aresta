@@ -75,8 +75,8 @@ export function svg(cx: Draw, path: string, x: number, y: number, paint: { strok
 }
 
 const FACES = {
-  ui: { family: "Inter, sans-serif", ascent: 0.96875, descent: 0.2412 },
-  mono: { family: "\"JetBrains Mono\", monospace", ascent: 1.02, descent: 0.3 },
+  ui: { family: "\"Noto Sans\", sans-serif", ascent: 1.069, descent: 0.293 },
+  mono: { family: "monospace", ascent: 0.9231, descent: 0.3077 },
   sans: { family: "sans-serif", ascent: 0.905, descent: 0.212 },
 };
 
@@ -90,7 +90,7 @@ export interface Lettering {
   width?: number;
 }
 
-export const lineHeight = (size: number, face: keyof typeof FACES = "ui") => Math.ceil((FACES[face].ascent + FACES[face].descent) * size);
+export const lineHeight = (size: number, face: keyof typeof FACES = "ui") => Math.round(FACES[face].ascent * size) + Math.round(FACES[face].descent * size);
 
 function setFont(cx: Draw, o: Pick<Lettering, "size" | "weight" | "face">) {
   cx.font = `${o.weight ?? 400} ${o.size}px ${FACES[o.face ?? "ui"].family}`;

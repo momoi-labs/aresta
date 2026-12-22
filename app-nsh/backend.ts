@@ -7,6 +7,8 @@ import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, ser
 export interface Message {
   text: string;
   details?: string[];
+  failed?: boolean;
+  backup?: string;
 }
 
 export interface WallpaperItem {
@@ -23,6 +25,7 @@ export interface WallpaperSource {
 export interface Gallery {
   sources: WallpaperSource[];
   current: string;
+  place?: string;
 }
 
 export interface BackendEvents {
@@ -73,7 +76,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   const state = `${home}/.local/state/omarchy`;
   const omarchy = `${home}/.config/omarchy`;
   const short = (path: string) => path.replace(`${home}/`, "~/");
-  const say = (text: string, details?: string[]) => events.say({ text, details });
+  const say = (text: string, details?: string[], backup?: string) => events.say({ text, details, ...(backup ? { backup } : {}) });
+  const fail = (text: string, details?: string[]) => events.say({ text, details, failed: true });
   let busy = 0;
 
   const track = async <T>(work: Promise<T>): Promise<T | undefined> => {
@@ -81,7 +85,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     try {
       return await work;
     } catch (error) {
-      say(reason(error));
+      fail(reason(error));
       return undefined;
     } finally {
       busy--;
@@ -280,10 +284,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const chosen = (await saved()).wallpaper_folders as string[];
     const sources = await Promise.all([
       ...(folder ? [images(themeTitle, "from the theme", `${folder}/backgrounds`)] : []),
-      images(`Yours for ${themeTitle}`, "", `${root}/${slug}`),
-      ...[...others.map((name) => `${root}/${name}`), ...chosen].map((path) => images("Folder", short(path), path)),
+      images(`Yours for ${themeTitle}`, `${short(`${root}/${slug}`)}/`, `${root}/${slug}`),
+      ...[...others.map((name) => `${root}/${name}`), ...chosen].map((path) => images("Folder", `${short(path)}/`, path)),
     ]);
-    return { sources: sources.filter((source) => source.items.length), current: (await currentWallpaper()) ?? "" };
+    const current = (await currentWallpaper()) ?? "";
+    return { sources, current, place: short(current) };
   };
 
   const setWallpaper = async (path: string) => {
@@ -320,7 +325,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   const importText = async (name: string, text: string): Promise<Settings | null> => {
     const backup = parseBackup(text);
     if ("errors" in backup) {
-      say(`${name} was not imported`, backup.errors.map(({ line, message }) => `Line ${line}: ${message}`));
+      fail(`${name} was not imported`, backup.errors.map(({ line, message }) => `Line ${line}: ${message}`));
       return null;
     }
     await saving;
@@ -347,7 +352,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     await a.run("hyprctl", ["reload"]);
     if (current.appearance_auto !== next.appearance_auto) await setAuto(next.appearance_auto === true).catch((error) => details.push(reason(error)));
     else if (next.appearance_auto) await runAuto().catch((error) => details.push(reason(error)));
-    say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details);
+    say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details, short(copy));
     return next;
   };
 
@@ -408,7 +413,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           const folders = (await saved()).wallpaper_folders as string[];
           if (!folder || folders.includes(folder)) return null;
           await save({ wallpaper_folders: [...folders, folder] });
-          if ((await fs.kind(folder)) === "hidden") say(`Aresta Settings cannot read ${short(folder)}. Use a folder in Pictures, Downloads or Documents.`);
+          if ((await fs.kind(folder)) === "hidden") fail(`Aresta Settings cannot read ${short(folder)}. Use a folder in Pictures, Downloads or Documents.`);
           return [...folders, folder];
         })(),
       ),
@@ -437,6 +442,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           events.rescan();
         })(),
       ),
+    previewQuake: () => track(run("omarchy-shell", "aresta.quake", "preview")),
     autoStatus: () => fs.text(`${home}/.local/state/aresta/auto-status`).catch(() => ""),
   };
 }
