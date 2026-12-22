@@ -1,4 +1,4 @@
-export type Value = string | number | boolean;
+export type Value = string | number | boolean | string[];
 export type Settings = Record<string, Value>;
 
 export interface OmarchyTheme {
@@ -65,7 +65,7 @@ export interface DoctorCheck {
   label: string;
   detail: string;
   level: "ok" | "warn" | "err";
-  fixable?: boolean;
+  toggle?: string;
 }
 
 export const FIXTURE_THEMES: OmarchyTheme[] = [
@@ -166,6 +166,9 @@ export const DEFAULTS: Settings = {
   transitions_enabled: true,
   transitions_style: "crossfade",
   authorization_enabled: true,
+  search_position: [],
+  search_height: [],
+  wallpaper_folders: [],
   authorization_original: false,
   authorization_ai: true,
   authorization_summary: false,
@@ -522,8 +525,16 @@ export function shortcutConflict(settings: Settings, key: string, chord: string)
   return null;
 }
 
+export function recordShortcut(settings: Settings, key: string, raw: string): { chord: string } | { error: string } {
+  if (!raw) return { chord: "" };
+  const next = normalizeChord(raw);
+  if ("error" in next) return next;
+  const taken = shortcutConflict(settings, key, next.chord);
+  return taken ? { error: `${formatShortcutKeys(next.chord).join("+")} is already used by ${taken}` } : next;
+}
+
 export function restoreDefaults(settings: Settings, page: string): { settings: Settings; held: string[] } {
-  const keys = (PAGES[page] ?? []).filter((k) => settings[k] !== DEFAULTS[k]);
+  const keys = (PAGES[page] ?? []).filter((k) => JSON.stringify(settings[k]) !== JSON.stringify(DEFAULTS[k]));
   const changes = new Set(keys);
   const held: string[] = [];
   const holds = (k: string) => {
@@ -544,19 +555,6 @@ export function restoreDefaults(settings: Settings, page: string): { settings: S
 function shortcutLabel(key: string): string {
   for (const section of SECTIONS) for (const g of section.groups) for (const r of g.rows) if (r.key === key) return r.label;
   return key;
-}
-
-export function parseSettings(text: string): Settings {
-  const out: Settings = {};
-  for (const line of text.split("\n")) {
-    const m = line.match(/^\s*([a-z0-9_]+)\s*=\s*(.+?)\s*$/);
-    if (!m) continue;
-    const raw = m[2];
-    if (raw === "true" || raw === "false") out[m[1]] = raw === "true";
-    else if (/^-?\d+(\.\d+)?$/.test(raw)) out[m[1]] = Number(raw);
-    else if (/^".*"$/.test(raw)) out[m[1]] = raw.slice(1, -1);
-  }
-  return out;
 }
 
 export function luminance(hex: string): number {
@@ -591,6 +589,17 @@ export function autoHint(settings: Settings, now: Date): string {
   ].sort((a, b) => a.at - b.at);
   const next = events.find((e) => e.at > t);
   return next ? `Switches to ${next.name} today at ${next.time}` : `Switches to ${events[0].name} tomorrow at ${events[0].time}`;
+}
+
+export function autoStatusHint(text: string, now: Date): string {
+  const status = Object.fromEntries(text.split("\n").map((line) => line.trim().split("=")));
+  if (status.error === "no-location") return "No location. Auto changes nothing until weather.json or the network gives one.";
+  const next = new Date(Number(status.next) * 1000);
+  if (!(next.getTime() > now.getTime())) return "Finding the next switch...";
+  const dark = status.next_dark === "true";
+  const day = next.toDateString() === now.toDateString() ? "today" : next.toLocaleDateString("en-US", { weekday: "short" });
+  const time = `${String(next.getHours()).padStart(2, "0")}:${String(next.getMinutes()).padStart(2, "0")}`;
+  return `Switches to ${dark ? "Dark" : "Light"} ${day} at ${time}${status.schedule === "custom" ? "" : dark ? ", at sunset" : ", at sunrise"}`;
 }
 
 export const FIXTURE_NOW = "2026-12-22T14:00:00";

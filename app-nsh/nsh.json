@@ -4,12 +4,20 @@
   "version": "0.1.0",
   "theme": "node_modules/@momoi-labs/kiso-nsh/tokens/theme.json",
   "capabilities": {
+    "application": true,
     "homeDir": true,
     "fs": {
       "read": [
         "${homeDir}/.config/omarchy",
         "${homeDir}/.config/aresta",
-        "${homeDir}/.local/share/aresta/themes",
+        "${homeDir}/.config/hypr",
+        "${homeDir}/.local/share/aresta",
+        "${homeDir}/.local/lib/aresta",
+        "${homeDir}/.local/state/aresta",
+        "${homeDir}/Pictures",
+        "${homeDir}/Downloads",
+        "${homeDir}/Documents",
+        "/usr/lib/omarchy-hyprland-titlebars",
         "${homeDir}/.local/share/omarchy/themes",
         "${homeDir}/.local/state/omarchy",
         "${homeDir}/.local/bin",
@@ -25,10 +33,49 @@
         "/usr/local/bin",
         "/usr/bin",
         "/bin"
+      ],
+      "write": [
+        "${homeDir}/.config/aresta",
+        "${homeDir}/.config/omarchy/backgrounds",
+        "${homeDir}/.local/state/omarchy/theme-backgrounds",
+        "${homeDir}/.local/state/omarchy/toggles/hypr",
+        "${homeDir}/.local/state/aresta/backups",
+        "${homeDir}/Documents",
+        "${homeDir}/Downloads"
       ]
     },
     "process": {
-      "env": ["USER", "PATH", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "XDG_DATA_HOME"]
-    }
+      "env": [
+        "USER",
+        "PATH",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_DATA_DIRS",
+        "XDG_DATA_HOME",
+        "XDG_RUNTIME_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+        "HYPRLAND_INSTANCE_SIGNATURE",
+        "WAYLAND_DISPLAY",
+        "DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "OMARCHY_PATH"
+      ],
+      "execute": [
+        "hyprctl",
+        "systemctl",
+        "omarchy-theme-set",
+        "omarchy-theme-bg-set",
+        "omarchy-plugin-enable",
+        "omarchy-plugin-disable",
+        "omarchy-shell",
+        "omarchy-toggle-animations",
+        "omarchy-hyprland-corners",
+        "omarchy-hyprland-toggle",
+        "zenity",
+        "aresta-settings"
+      ]
+    },
+    "clipboard": true,
+    "picker": true
   }
 }

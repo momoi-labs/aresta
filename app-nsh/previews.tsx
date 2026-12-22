@@ -1,6 +1,7 @@
-import { Canvas, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { Canvas, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { isPhoneViewport } from "@momoi-labs/kiso-nsh";
+import { imageTitle, type Gallery, type WallpaperSource } from "./backend";
 import { FIXTURE_THEMES, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
 import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, white, type Draw, type Glyph } from "./drawing";
 import type { PreviewMotion } from "./preview-motion";
@@ -29,8 +30,9 @@ export interface PreviewProps {
   now: () => Date;
   user: string;
   screen?: { width: number; height: number; consoleArea: number };
-  expanded: () => boolean;
-  setExpanded: (expanded: boolean) => void;
+  gallery: Gallery;
+  expanded: () => number[];
+  expand: (source: number) => void;
   width: () => number;
   onWidth: (width: number) => void;
 }
@@ -43,25 +45,24 @@ const LIGHT_IMAGES = [light1, light2, light3, light4, light5];
 const DARK_IMAGES = [dark1, dark2, dark3, dark4, dark5];
 
 export function wallpaperImage(light: boolean, name: string) {
+  if (name.startsWith("/")) return `file://${encodeURI(name)}`;
   const i = Math.max(0, WALLPAPERS.indexOf(name));
   return (light ? LIGHT_IMAGES : DARK_IMAGES)[i];
 }
 
-export function wallpaperTitle(name: string) {
-  return name.replace("-", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
+export const FIXTURE_GALLERY: Gallery = { current: WALLPAPERS[0], sources: [{ title: "", detail: "from the theme", items: WALLPAPERS.map((id) => ({ id, title: imageTitle(id) })) }] };
 
 export function WallpaperPreview(p: PreviewProps) {
-  const id = WALLPAPERS.includes(String(p.s.wallpaper_current)) ? String(p.s.wallpaper_current) : WALLPAPERS[0];
+  const id = String(p.s.wallpaper_current);
   const phone = isPhoneViewport();
   return (
     <View class={`p-[14px] gap-4 ${phone ? "flex-col" : "flex-row items-center"}`} accessibilityLabel="Current wallpaper">
       <View class={`rounded-[8px] overflow-hidden bg-muted ${phone ? "w-full h-[170px]" : "w-[208px] h-[130px]"}`}>
-        <Image src={wallpaperImage(p.t.light, id)} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${wallpaperTitle(id)}`} />
+        <Image src={wallpaperImage(p.t.light, id)} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id)}`} />
       </View>
       <View class="flex-1 min-w-0 gap-1">
-        <Text class="text-[15px] font-semibold text-foreground truncate">{wallpaperTitle(id)}</Text>
-        <Text class="text-[12px] text-muted-foreground truncate">{`~/.config/omarchy/current/theme/backgrounds/${id}.webp`}</Text>
+        <Text class="text-[15px] font-semibold text-foreground truncate">{imageTitle(id)}</Text>
+        <Text class="text-[12px] text-muted-foreground truncate">{id.startsWith("/") ? id.replace(/^\/home\/[^/]+\//, "~/") : `~/.config/omarchy/current/theme/backgrounds/${id}.webp`}</Text>
         <Text class="pt-1.5 text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
       </View>
     </View>
@@ -73,40 +74,49 @@ export function galleryColumns(width: number) {
 }
 
 export function WallpaperGallery(p: PreviewProps) {
-  const id = String(p.s.wallpaper_current);
   const perRow = () => galleryColumns(p.width());
-  return (
-    <View class="gap-2" accessibilityLabel="Wallpaper gallery" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
+  const chosen = (id: string) => String(p.s.wallpaper_current) === id;
+  const block = ({ title, detail, items }: WallpaperSource, i: number) => (
+    <View class={`gap-2 ${i ? "mt-3" : ""}`}>
       <View class="flex-row items-center gap-2 px-2.5 h-[18px]">
-        <Text class="text-[13px] font-bold text-foreground truncate">{p.t.name}</Text>
-        <Text class="text-[12px] text-muted-foreground truncate">from the theme</Text>
+        <Text class="text-[13px] font-bold text-foreground truncate">{title || p.t.name}</Text>
+        <Text class="text-[12px] text-muted-foreground truncate">{detail}</Text>
         <View class="flex-1" />
         {() =>
-          WALLPAPERS.length > perRow() ? (
-            <BaseButton class="rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring" onPress={() => p.setExpanded(!p.expanded())}>
-              <Text class="text-[12px] text-primary">{p.expanded() ? "Show Less" : `Show All (${WALLPAPERS.length})`}</Text>
+          items.length > perRow() ? (
+            <BaseButton class="rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring" onPress={() => p.expand(i)}>
+              <Text class="text-[12px] text-primary">{p.expanded().includes(i) ? "Show Less" : `Show All (${items.length})`}</Text>
             </BaseButton>
           ) : null
         }
       </View>
       <View class="rounded-[12px] bg-card p-2.5 flex-row flex-wrap gap-2.5">
-        {() =>
-          (p.expanded() ? WALLPAPERS : WALLPAPERS.slice(0, perRow())).map((w) => (
+        {() => {
+          const shown = p.expanded().includes(i) ? items : items.slice(0, perRow());
+          return untracked(() => shown.map((w) => (
             <BaseButton
               class="w-[128px] gap-1 rounded-[10px] focus-visible:ring-2 focus-visible:ring-ring"
-              accessibilityLabel={`Wallpaper ${wallpaperTitle(w)}`}
-              selected={w === id}
-              onPress={() => p.set("wallpaper_current", w)}
+              accessibilityLabel={`Wallpaper ${w.title}`}
+              selected={chosen(w.id)}
+              onPress={() => p.set("wallpaper_current", w.id)}
             >
               <View class="relative w-full" style={{ aspectRatio: 1.6 }}>
-                <Image src={wallpaperImage(p.t.light, w)} class="w-full h-full rounded-[7px]" style={{ objectFit: "cover" }} />
-                {w === id ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -3, top: -3, right: -3, bottom: -3 }} /> : null}
+                <Image src={wallpaperImage(p.t.light, w.id)} class="w-full h-full rounded-[7px]" style={{ objectFit: "cover" }} />
+                {() => (chosen(w.id) ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -3, top: -3, right: -3, bottom: -3 }} /> : null)}
               </View>
-              <Text class={`text-[11px] h-4 truncate ${w === id ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{wallpaperTitle(w)}</Text>
+              <Text class={`text-[11px] h-4 truncate ${chosen(w.id) ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{w.title}</Text>
             </BaseButton>
-          ))
-        }
+          )));
+        }}
       </View>
+    </View>
+  );
+  return (
+    <View accessibilityLabel="Wallpaper gallery" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
+      {() => {
+        const sources = p.gallery.sources;
+        return untracked(() => sources.map(block));
+      }}
     </View>
   );
 }

@@ -1,5 +1,5 @@
-import { computed, Image, signal, Text, untracked, View, type JSX } from "nsh";
-import { Button as BaseButton, Command, type CommandRef, Input as BaseInput, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
+import { computed, Image, signal, Text, untracked, View, type JSX, type KeyEvent, type ViewRef } from "nsh";
+import { Button as BaseButton, Command, type CommandRef, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Switch as BaseSwitch } from "nsh/base";
 import { Icon, isPhoneViewport, Popover, Slider } from "@momoi-labs/kiso-nsh";
 import chevrons from "./assets/chevrons.svg";
 import { luminance, pickerItems, type AppSummary, type DesktopApp, type OmarchyTheme, type Option } from "./data";
@@ -21,6 +21,31 @@ export function Card(props: { title?: string; note?: string; rows: JSX.Element[]
           </View>
         ) : null;
       }}
+      {props.note ? <Text class="px-2.5 text-[12px] leading-[15px] text-muted-foreground">{props.note}</Text> : null}
+    </View>
+  );
+}
+
+export interface CardItem {
+  shown: () => boolean;
+  render: () => JSX.Element;
+  undivided?: boolean;
+}
+
+export function LiveCard(props: { title?: string; note?: string; items: CardItem[] }) {
+  const visible = props.items.map((item) => computed(item.shown));
+  const first = computed(() => visible.findIndex((shown) => shown()));
+  return (
+    <View class="gap-2">
+      {props.title ? <Text class="px-2.5 text-[13px] leading-[16px] font-bold text-foreground">{props.title}</Text> : null}
+      <View class="rounded-[12px] bg-card">
+        {props.items.map((item, i) => (
+          <View>
+            {() => (visible[i]() && first() < i && !item.undivided ? <View class="absolute left-3 right-3 top-0 h-px bg-border" /> : null)}
+            {() => (visible[i]() ? untracked(item.render) : null)}
+          </View>
+        ))}
+      </View>
       {props.note ? <Text class="px-2.5 text-[12px] leading-[15px] text-muted-foreground">{props.note}</Text> : null}
     </View>
   );
@@ -101,7 +126,16 @@ export function InlineSlider(props: { value: number; min?: number; max?: number;
   return (
     <View class="flex-row items-center gap-2.5">
       <View class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}>
-        <Slider accessibilityLabel={props.accessibilityLabel} value={props.value} min={props.min} max={props.max} step={props.step} unit={props.unit} showValue={false} disabled={props.disabled} onChange={props.onChange} />
+        <Slider
+          accessibilityLabel={props.accessibilityLabel}
+          value={props.value}
+          min={props.min}
+          max={props.max}
+          step={props.step}
+          unit={props.unit}
+          disabled={props.disabled}
+          onChange={(v) => props.onChange(v)}
+        />
       </View>
       <Text class="min-w-[52px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums">{props.text ?? rangeText(props.value, props.unit)}</Text>
     </View>
@@ -121,7 +155,7 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
   );
 }
 
-export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: AppSummary; disabled?: boolean; label: string; onOpen: () => void; onChange: (v: string) => void }) {
+export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: AppSummary; disabled?: boolean; label: string; onOpen: () => void; onChoose: () => void; onChange: (v: string) => void }) {
   const open = signal(false);
   const query = signal("");
   const items = computed(() => pickerItems(props.apps, props.value, query(), props.saved));
@@ -198,7 +232,7 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
           }
         />
       </Popover>
-      <ActionButton label="Choose…" accessibilityLabel="Choose app file or desktop shortcut" disabled onPress={() => undefined} />
+      <ActionButton label="Choose…" accessibilityLabel="Choose app file or desktop shortcut" disabled={props.disabled} onPress={() => props.onChoose()} />
     </View>
   );
 }
@@ -329,46 +363,44 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
   );
 }
 
-const MODS: Record<string, string> = { Meta: "SUPER", Super: "SUPER", OS: "SUPER", Control: "CTRL", Shift: "SHIFT", Alt: "ALT" };
+const MODIFIER_KEYS = ["Meta", "Super", "Hyper", "OS", "Control", "Shift", "Alt", "AltGraph", "CapsLock", "NumLock", "Dead", "Unidentified"];
+const CODE_KEYS: Record<string, string> = { Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", Comma: ",", Period: ".", Slash: "/" };
+const NAMED_KEYS: Record<string, string> = { " ": "Space", Enter: "Return", Escape: "Esc", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
 
-export function chordFromKey(e: { key: string; modifiers: { shift?: boolean; ctrl?: boolean; control?: boolean; alt?: boolean; meta?: boolean; super?: boolean } }): string | null {
-  if (MODS[e.key]) return null;
-  const parts: string[] = [];
-  const m = e.modifiers ?? {};
-  if (m.meta || m.super) parts.push("SUPER");
-  if (m.ctrl || m.control) parts.push("CTRL");
-  if (m.alt) parts.push("ALT");
-  if (m.shift) parts.push("SHIFT");
-  const key = e.key === " " ? "SPACE" : e.key === "`" ? "code:49" : e.key.length === 1 ? e.key.toUpperCase() : e.key.toUpperCase();
-  parts.push(key);
-  return parts.join(" + ");
+export function chordFromKey(e: Pick<KeyEvent, "key" | "code" | "modifiers">): string | null {
+  const { platform, control, alt, shift } = e.modifiers;
+  if (MODIFIER_KEYS.includes(e.key) || !(platform || control || alt)) return null;
+  const physical = /^(?:Key|Digit)(.)$/.exec(e.code)?.[1] ?? CODE_KEYS[e.code];
+  const key = physical ?? NAMED_KEYS[e.key] ?? e.key;
+  return [platform && "SUPER", control && "CTRL", alt && "ALT", shift && "SHIFT", key].filter(Boolean).join(" + ");
 }
 
-export function Recorder(props: { label: string; value: string; error?: string; onCommit: (v: string) => void; onCancel: () => void }) {
-  const draft = signal(props.value);
+export function Recorder(props: { label: string; error?: string; onCommit: (v: string) => void; onCancel: () => void }) {
   return (
-    <View
-      class={`h-7 rounded-full bg-muted border pl-2.5 pr-1 flex-row items-center gap-1.5 ${props.error ? "border-danger" : "border-border"}`}
-      captureKeys={["mod+a", "mod+q", "mod+w"]}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") return props.onCancel();
-        if (e.key === "Backspace" && !draft()) return props.onCommit("");
-        const chord = chordFromKey(e as never);
-        if (chord && (chord.includes(" + ") || e.key.length > 1) && e.key !== "Enter" && e.key !== "Backspace") draft.set(chord);
-      }}
-    >
-      <View class="w-2 h-2 rounded-full bg-danger" />
-      <BaseInput
+    <View class="flex-row items-center gap-2">
+      <View
+        focusable
+        captureKeys="all"
         accessibilityLabel={`${props.label} shortcut`}
-        value={draft()}
-        placeholder="Type the new shortcut"
-        autoFocus
-        onChange={(e) => draft.set(e.value)}
-        onSubmit={() => props.onCommit(draft())}
-        class="w-[150px] h-6 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground"
-      />
-      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-5 px-2 rounded-full bg-secondary items-center justify-center">
-        <Text class="text-[11px] text-foreground">Cancel</Text>
+        ref={(view: ViewRef) => {
+          setTimeout(() => view.focus(), 0);
+        }}
+        onBlur={() => props.onCancel()}
+        onKeyDown={(e) => {
+          const { platform, control, alt, shift } = e.modifiers;
+          const plain = !(platform || control || alt || shift);
+          if (plain && e.key === "Escape") return props.onCancel();
+          if (plain && e.key === "Backspace") return props.onCommit("");
+          const chord = chordFromKey(e);
+          if (chord) props.onCommit(chord);
+        }}
+        class={`h-7 rounded-[8px] border-2 px-2 flex-row items-center gap-[7px] ${props.error ? "border-danger" : "border-primary"}`}
+      >
+        <View class="w-2 h-2 rounded-full bg-danger" />
+        <Text class={`text-[13px] font-medium ${props.error ? "text-danger" : "text-primary"}`}>Type the new shortcut</Text>
+      </View>
+      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-[26px] px-3 rounded-full bg-muted border border-border hover:bg-secondary items-center justify-center">
+        <Text class="text-[13px] font-medium text-foreground">Cancel</Text>
       </BaseButton>
     </View>
   );

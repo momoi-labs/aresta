@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, parseSettings, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop } from "./data";
 import { createPreviewMotion } from "./preview-motion";
 import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
@@ -8,6 +8,11 @@ import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
 import { accountName, applicationDirs, bootState, describeApp, executableExists, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, refreshHostSnapshot } from "./host";
 import manifest from "./nsh.json";
+import { parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, validateText } from "./toml";
+import { memoryActions, type MemoryActions } from "./actions";
+import { chooseMode, createBackend, writeAtomic, type Message } from "./backend";
+import { chordFromKey } from "./ui";
+import { doctorReport, effectiveValue, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
   windows_enabled: true,
@@ -161,7 +166,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(parsed?.light).toBe(true);
     expect(parsed?.ansi.length).toBe(1);
     expect(parseColors('accent = "#007aff"').accent).toBe("#007aff");
-    const settings = parseSettings('panels_translucent = false\npanels_opacity = 55\ntitle_align = "left"\n');
+    const settings = readSettings('panels_translucent = false\npanels_opacity = 55\ntitle_align = "left"\n');
     expect(settings.panels_translucent).toBe(false);
     expect(settings.panels_opacity).toBe(55);
     expect(settings.title_align).toBe("left");
@@ -426,29 +431,26 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(node(app, "textbox", "Search")?.value ?? "").toBe("");
   });
 
-  test("shortcuts edit and reset, read-only actions are disabled, previews react", async () => {
+  test("shortcuts edit and reset, actions are enabled, previews react", async () => {
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
     await app.press("text:Shortcuts");
     await app.waitFor("text:Keyboard Shortcuts");
     await app.press("role:button[Edit Quit app]");
     await app.waitFor("label:Quit app shortcut");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + X");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("label:Quit app: Super+X");
-    await app.press("role:button[Reset Quit app]");
+    await app.press("role:button[Cancel]");
     await app.waitFor("label:Quit app: Super+Q");
+    expect(app.shows("label:Quit app shortcut")).toBe(false);
     await app.press("role:switch[Use Quit app]");
     await app.waitUntil(() => !app.enabled("role:button[Edit Quit app]"));
     expect(app.shows("role:button[Edit Close window]")).toBe(false);
     await app.press("text:Search");
     await app.waitFor("label:Search preview");
-    expect(app.enabled("role:button[Reset position]")).toBe(false);
+    expect(app.enabled("role:button[Reset position]")).toBe(true);
     await app.press("text:Doctor");
     await app.waitFor("text:Backup & Restore");
-    expect(app.enabled("role:button[Export…]")).toBe(false);
-    expect(app.enabled("role:button[Import…]")).toBe(false);
+    expect(app.enabled("role:button[Export…]")).toBe(true);
+    expect(app.enabled("role:button[Import…]")).toBe(true);
     expect(app.enabled("role:button[Check Again]")).toBe(true);
     expect(app.shows("text:Sample checks (no host files read) · 3 checks passed")).toBe(true);
     expect(app.shows("text:3 checks passed · Last checked today at 14:00")).toBe(false);
@@ -476,8 +478,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.press("role:button[Wallpaper 5 Chamfer]");
     await app.waitFor("text:5 Chamfer");
     expect(app.shows("role:button[Add Photo…]")).toBe(true);
-    expect(app.enabled("role:button[Add Photo…]")).toBe(false);
-    expect(app.enabled("role:button[Add Folder…]")).toBe(false);
+    expect(app.enabled("role:button[Add Photo…]")).toBe(true);
+    expect(app.enabled("role:button[Add Folder…]")).toBe(true);
     expect(app.shows("text:Stays when you change the theme.")).toBe(true);
     await app.press("role:switch[Keep this wallpaper when the theme changes]");
     await app.waitFor("text:Light and dark show the matching wallpaper.");
@@ -544,15 +546,15 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await phone.press("text:More");
     await phone.press("text:Quake Console");
     await phone.waitFor("label:Quake preview");
-    expect(node(phone, "adjustable", "Width")?.value).toBe("60%");
+    expect(node(phone, "adjustable", "Width")?.value).toBe("60");
     const desktop = await open("App.tsx", DESKTOP);
     await desktop.waitFor("text:Translucent panels");
     await desktop.press("text:Quake Console");
     await desktop.waitFor("label:Quake preview");
-    expect(node(desktop, "adjustable", "Width")?.value).toBe("60%");
+    expect(node(desktop, "adjustable", "Width")?.value).toBe("60");
     expect(desktop.shows("text:60%")).toBe(true);
     await desktop.drag("role:adjustable[Width]", { x: -1000, y: 0 });
-    await desktop.waitUntil(() => node(desktop, "adjustable", "Width")?.value === "34%");
+    await desktop.waitUntil(() => node(desktop, "adjustable", "Width")?.value === "34");
   });
 
   test("sliders sit on the middle of their row", async () => {
@@ -612,34 +614,23 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + W")).toBe("Close window (Omarchy)");
     expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + `")).toBe("Cycle windows of the same app");
     expect(shortcutConflict(DEFAULTS, "shortcut_quit", "SUPER + Q")).toBe(null);
-    const app = await open("App.tsx", DESKTOP);
-    await app.waitFor("text:Translucent panels");
-    await app.press("text:Shortcuts");
-    await app.press("role:button[Edit Quit app]");
-    await app.waitFor("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "X");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Add Super, Ctrl or Alt to the key");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SHIFT + X");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Add Super, Ctrl or Alt to the key");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + code:25");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Super+W is already used by Close window (Omarchy)");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + W");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Super+W is already used by Close window (Omarchy)");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + `");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("text:Super+` is already used by Cycle windows of the same app");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + CTRL + K");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("label:Quit app: Super+Ctrl+K");
+    const record = (raw: string, settings = DEFAULTS) => JSON.stringify(recordShortcut(settings, "shortcut_quit", raw));
+    expect(record("SUPER + W")).toBe('{"error":"Super+W is already used by Close window (Omarchy)"}');
+    expect(record("SUPER + `")).toBe('{"error":"Super+` is already used by Cycle windows of the same app"}');
+    expect(record("SUPER + CTRL + K")).toBe('{"chord":"SUPER + CTRL + code:45"}');
+    expect(record("SUPER + VolumeUp").includes("error")).toBe(true);
+    expect(record("")).toBe('{"chord":""}');
+  });
+
+  test("a recorded chord reads the physical key and every modifier", () => {
+    const none = { platform: false, control: false, alt: false, shift: false, altGraph: false };
+    const chord = (key: string, code: string, held: Partial<typeof none>) => chordFromKey({ key, code, modifiers: { ...none, ...held } });
+    expect(chord("K", "KeyK", { platform: true, shift: true })).toBe("SUPER + SHIFT + K");
+    expect(chord("!", "Digit1", { control: true, shift: true })).toBe("CTRL + SHIFT + 1");
+    expect(chord("~", "Backquote", { alt: true, shift: true })).toBe("ALT + SHIFT + `");
+    expect(chord("ArrowLeft", "", { platform: true })).toBe("SUPER + Left");
+    expect(chord("Meta", "MetaLeft", { platform: true })).toBe(null);
+    expect(chord("X", "KeyX", { shift: true })).toBe(null);
   });
 
   test("explicit Omarchy palette tokens win over synthesized swatches", () => {
@@ -682,27 +673,6 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     const both = restoreDefaults({ ...DEFAULTS, shortcut_switcher_next: "SUPER + SHIFT + code:23", shortcut_switcher_previous: "SUPER + code:23" }, "switcher");
     expect(both.held.length).toBe(0);
     expect(both.settings.shortcut_switcher_next).toBe("SUPER + code:23");
-    const app = await open("App.tsx", DESKTOP);
-    await app.waitFor("text:Translucent panels");
-    await app.press("text:App Switcher");
-    await app.press("role:button[Edit Switch apps]");
-    await app.type("label:Switch apps shortcut", "SUPER + K");
-    await app.submit("label:Switch apps shortcut");
-    await app.waitFor("label:Switch apps: Super+K");
-    await app.press("text:Shortcuts");
-    await app.press("role:button[Edit Quit app]");
-    await app.clear("label:Quit app shortcut");
-    await app.type("label:Quit app shortcut", "SUPER + TAB");
-    await app.submit("label:Quit app shortcut");
-    await app.waitFor("label:Quit app: Super+Tab");
-    await app.press("text:App Switcher");
-    await app.press("role:button[Reset Switch apps]");
-    await app.waitFor("text:Super+Tab is already used by Quit app, so Switch apps kept its shortcut");
-    expect(app.shows("label:Switch apps: Super+K")).toBe(true);
-    await app.press("role:button[Restore Defaults]");
-    await app.waitFor("text:Super+Tab is already in use, so that shortcut was not restored");
-    expect(app.shows("label:Switch apps: Super+K")).toBe(true);
-    expect(app.shows("label:Switch apps backwards: Super+Shift+Tab")).toBe(true);
   });
 
   test("the quake geometry matches the vectors of plugins/bar/Quake.js", () => {
@@ -740,8 +710,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("label:Quake preview");
     await app.press("role:radio[Free]");
     await app.waitFor(grip);
-    for (let x = 60; x < 80 && node(app, "adjustable", "Width")?.value !== "95%"; x++) await app.drag("role:adjustable[Width]", { x, y: 0 });
-    expect(node(app, "adjustable", "Width")?.value).toBe("95%");
+    const width = () => Number(node(app, "adjustable", "Width")?.value);
+    for (let i = 0; i < 60 && width() !== 95; i++) await app.drag("role:adjustable[Width]", { x: width() < 95 ? Math.max(2, (95 - width()) * 2) : -2, y: 0 });
+    expect(node(app, "adjustable", "Width")?.value).toBe("95");
     await app.drag(grip, { x: -300, y: 0 });
     expect(app.accessibility(grip)?.value).toBe("49.5%");
     await app.drag(grip, { x: 300, y: 0 });
@@ -940,7 +911,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Translucent panels");
     await app.press("text:Quake Console");
     await app.waitFor("role:button[Default app: Omarchy default]");
-    expect(app.enabled("role:button[Choose app file or desktop shortcut]")).toBe(false);
+    expect(app.enabled("role:button[Choose app file or desktop shortcut]")).toBe(true);
     expect(findNode(app.accessibility(), (n) => String(n.name ?? "").startsWith("Opens when the Aresta Quake"))).toBe(null);
   });
 
@@ -1237,3 +1208,242 @@ const QUAKE_VECTORS: {
     [[273,143,24,true],"M-19.68 0 Q0 0 0 19.68 V0 Z M273 0 V19.68 Q273 0 292.68 0 Z"]
   ],
 };
+
+const HOME = "/home/seba";
+const SETTINGS_FILE = `${HOME}/.config/aresta/settings.toml`;
+const SHELL_FILE = `${HOME}/.config/omarchy/shell.json`;
+const THEME_NAME = `${HOME}/.local/state/omarchy/current/theme.name`;
+const PLUGINS = `${HOME}/.config/omarchy/plugins`;
+
+function backendOn(tree: Record<string, string> = {}, prepare: (a: MemoryActions) => void = () => undefined) {
+  const a = memoryActions(HOME, { [THEME_NAME]: "aresta-light\n", [`${HOME}/.config/omarchy/themes/aresta-light/colors.toml`]: "", [`${HOME}/.config/omarchy/themes/aresta-dark/colors.toml`]: "", ...tree });
+  a.replies["omarchy-theme-set"] = () => {
+    const slug = a.log.filter((line) => line.startsWith("omarchy-theme-set")).pop()!.split(" ")[1];
+    a.files.set(THEME_NAME, `${slug}\n`);
+    return {};
+  };
+  prepare(a);
+  const said: Message[] = [];
+  const b = createBackend(a, { say: (message) => said.push(message), rescan: () => undefined });
+  return { a, b, said, commands: () => a.log.filter((line) => !/^(write|rename|remove) /.test(line)), saved: () => String(a.files.get(SETTINGS_FILE)) };
+}
+
+describe("aresta-settings host backend", () => {
+  test("settings survive a TOML round trip and bad lines are reported", () => {
+    const settings = { ...DEFAULTS, panels_opacity: 47.5, clock_format: "HH:mm x \\\\", wallpaper_folders: ["/home/seba/Pictures/a b", "/quote"], quake_enabled: true };
+    const text = serialize(settings);
+    const read = { ...DEFAULTS, ...readSettings(text) };
+    for (const key of SAVED_KEYS) expect(read[key]).toEqual(settings[key]);
+    expect(serialize(read)).toBe(text);
+    expect(readSettings(serialize({ ...DEFAULTS, quake_app: 'a"b' })).quake_app).toBe("ab");
+    expect(text.includes("appearance_mode")).toBe(false);
+    expect(validateText(text)).toEqual([]);
+    expect(validateText("quake_height = 60\npanels_opacity = maybe\n").map((e) => e.line)).toEqual([2]);
+  });
+
+  test("saves are atomic, keep other keys and join a slider drag", async () => {
+    const { a, b, saved, commands } = backendOn({ [SETTINGS_FILE]: 'quake_enabled = true\nclock_format = "HH:mm"\n' });
+    await writeAtomic(a, `${HOME}/x/y.toml`, "z");
+    expect(a.log).toEqual([`write ${HOME}/x/y.toml.tmp`, `rename ${HOME}/x/y.toml.tmp ${HOME}/x/y.toml`]);
+    a.log.length = 0;
+    for (let v = 90; v >= 40; v--) void b.change({ ...DEFAULTS, panels_opacity: v }, "panels_opacity");
+    await b.idle();
+    expect(a.log.filter((line) => line.startsWith("rename")).length <= 2).toBe(true);
+    expect(a.log[0]).toBe(`write ${SETTINGS_FILE}.tmp`);
+    const text = readSettings(saved());
+    expect([text.panels_opacity, text.quake_enabled, text.clock_format]).toEqual([40, true, "HH:mm"]);
+    expect(commands()).toEqual([]);
+    await b.change({ ...DEFAULTS, quake_height: 44 }, "quake_height");
+    await b.idle();
+    expect(commands()).toEqual([]);
+    await b.change({ ...DEFAULTS, quake_expand: !DEFAULTS.quake_expand }, "quake_expand");
+    await b.idle();
+    expect(commands().length).toBe(1);
+    expect(commands()[0].startsWith("hyprctl eval")).toBe(true);
+  });
+
+  test("recording a shortcut holds the Hyprland submap and lets go in order", async () => {
+    const { a, b, commands } = backendOn();
+    a.replies["hyprctl"] = () => new Promise((done) => setTimeout(() => done({}), a.log.length === 1 ? 20 : 0));
+    void b.record(true);
+    await b.record(false);
+    expect(commands()).toEqual(['hyprctl dispatch hl.dsp.submap("aresta-record")', 'hyprctl dispatch hl.dsp.submap("reset")']);
+  });
+
+  test("a failed save says why and leaves the old file", async () => {
+    const { a, b, said, saved } = backendOn({ [SETTINGS_FILE]: "dock_size = 50\n" });
+    a.fs.rename = async () => {
+      throw new Error("disk full");
+    };
+    await b.change({ ...DEFAULTS, dock_size: 60 }, "dock_size");
+    expect(said).toEqual([{ text: "Could not save ~/.config/aresta/settings.toml: disk full", details: undefined }]);
+    expect(saved()).toBe("dock_size = 50\n");
+  });
+
+  test("the active appearance is a no-op and three fast clicks end on the last one", async () => {
+    const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
+    expect(chooseMode(light, "light")).toBe(null);
+    expect(chooseMode({ ...light, appearance_auto: true }, "auto")).toBe(null);
+    const { a, b, commands } = backendOn();
+    await b.applyMode(light, light);
+    expect(a.log).toEqual([]);
+    const dark = chooseMode(light, "dark")!;
+    const again = chooseMode(dark, "light")!;
+    const last = chooseMode(again, "dark")!;
+    await Promise.all([b.applyMode(dark, light), b.applyMode(again, dark), b.applyMode(last, again)]);
+    expect(commands()).toEqual(["omarchy-theme-set aresta-dark"]);
+    expect(a.files.get(THEME_NAME)).toBe("aresta-dark\n");
+  });
+
+  test("a click while a theme is applying waits for it and then wins", async () => {
+    const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
+    const dark = { ...light, appearance_mode: "dark" };
+    let running = 0;
+    const { a, b, commands } = backendOn({}, (host) => {
+      const reply = host.replies["omarchy-theme-set"] as () => object;
+      host.replies["omarchy-theme-set"] = async () => {
+        expect(++running).toBe(1);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        running--;
+        return reply();
+      };
+    });
+    const first = b.applyMode(dark, light);
+    while (!commands().length) await new Promise((resolve) => setTimeout(resolve, 1));
+    await Promise.all([first, b.applyMode(light, dark), b.applyMode(dark, light), b.applyMode(light, dark)]);
+    expect(commands()).toEqual(["omarchy-theme-set aresta-dark", "omarchy-theme-set aresta-light"]);
+    expect(a.files.get(THEME_NAME)).toBe("aresta-light\n");
+  });
+
+  test("Auto drives the user timer and a theme choice switches only the active mode", async () => {
+    const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
+    const auto = chooseMode(light, "auto")!;
+    const { a, b, commands, saved } = backendOn({ [`${HOME}/.config/omarchy/themes/nord/colors.toml`]: "" });
+    await b.applyMode(auto, light);
+    expect(commands()).toEqual(["systemctl --user enable aresta-auto.timer", "systemctl --user start aresta-auto.timer", "aresta-settings --auto --force"]);
+    expect(readSettings(saved()).appearance_auto).toBe(true);
+    a.log.length = 0;
+    await b.applyMode(chooseMode(auto, "light")!, auto);
+    expect(commands()).toEqual(["systemctl --user stop aresta-auto.timer", "systemctl --user disable aresta-auto.timer"]);
+    a.log.length = 0;
+    await b.change({ ...light, dark_theme: "nord" }, "dark_theme");
+    expect(commands()).toEqual([]);
+    expect(readSettings(saved()).dark_theme).toBe("nord");
+    await b.change({ ...light, light_theme: "nord" }, "light_theme");
+    expect(commands()).toEqual(["omarchy-theme-set nord"]);
+  });
+
+  test("plugin and authorization switches run the Omarchy commands", async () => {
+    const { a, b, commands, said } = backendOn({ [`${PLUGINS}/dev.momoi-labs.aresta.polkit/manifest.json`]: "{}" });
+    const flip = async (key: string, on: boolean) => {
+      a.log.length = 0;
+      await b.change({ ...DEFAULTS, [key]: on }, key);
+      return commands().filter((line) => line.startsWith("omarchy-"));
+    };
+    expect(await flip("plugin_bar", false)).toEqual(["omarchy-plugin-enable omarchy.bar"]);
+    expect(await flip("plugin_bar", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta"]);
+    expect(await flip("plugin_dock", false)).toEqual(["omarchy-plugin-disable dev.momoi-labs.aresta.dock"]);
+    expect(await flip("plugin_search", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.menu"]);
+    expect(await flip("switcher_enabled", false)).toEqual(["omarchy-plugin-disable dev.momoi-labs.aresta.switcher"]);
+    expect(await flip("transitions_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.animations"]);
+    expect(await flip("authorization_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.polkit", "omarchy-plugin-disable omarchy.polkit"]);
+    expect(await flip("authorization_enabled", false)).toEqual(["omarchy-plugin-enable omarchy.polkit", "omarchy-plugin-disable dev.momoi-labs.aresta.polkit"]);
+    a.replies["omarchy-plugin-enable"] = { code: 1, stderr: "no such plugin\n" };
+    await flip("plugin_dock", true);
+    expect(said.map((m) => m.text)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.dock: no such plugin"]);
+  });
+
+  test("wallpapers come from the host, pair across themes and accept photos and folders", async () => {
+    const theme = (slug: string) => `${HOME}/.config/omarchy/themes/${slug}/backgrounds`;
+    const staged = `${HOME}/.local/state/omarchy/current/theme/backgrounds`;
+    const { a, b, commands, saved } = backendOn(
+      { [`${theme("aresta-light")}/1-aurora.webp`]: "a", [`${theme("aresta-light")}/2-tiles.webp`]: "b", [`${theme("aresta-dark")}/2-tiles.webp`]: "c", [`${staged}/1-aurora.webp`]: "a", [`${staged}/2-tiles.webp`]: "b", [`${HOME}/Pictures/walls/x.png`]: "x", [`${HOME}/Pictures/walls/notes.txt`]: "" },
+      (host) => {
+        host.links.set(`${HOME}/.local/state/omarchy/current/background`, `${staged}/2-tiles.webp`);
+        host.chosen.folder = `${HOME}/Pictures/walls`;
+        host.chosen.image = { name: "me.jpg", data: new Uint8Array([1, 2]) };
+      },
+    );
+    const first = await b.gallery("Aresta Light");
+    expect(first.sources.map((source) => [source.title, source.items.map((item) => item.title)])).toEqual([["Aresta Light", ["1 Aurora", "2 Tiles"]]]);
+    expect(first.current).toBe(`${theme("aresta-light")}/2-tiles.webp`);
+    await b.change({ ...DEFAULTS, wallpaper_current: `${theme("aresta-light")}/1-aurora.webp` }, "wallpaper_current");
+    expect(commands()).toEqual([`omarchy-theme-bg-set ${staged}/1-aurora.webp`]);
+    expect(await b.addPhoto()).toBe(`${HOME}/.config/omarchy/backgrounds/aresta-light/me.jpg`);
+    expect(commands()[1]).toBe(`omarchy-theme-bg-set ${HOME}/.config/omarchy/backgrounds/aresta-light/me.jpg`);
+    expect(await b.addFolder()).toEqual([`${HOME}/Pictures/walls`]);
+    expect(await b.addFolder()).toBe(null);
+    expect(readSettings(saved()).wallpaper_folders).toEqual([`${HOME}/Pictures/walls`]);
+    expect((await b.gallery("Aresta Light")).sources.map((source) => source.items.length)).toEqual([2, 1, 1]);
+    const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
+    await b.applyMode({ ...light, appearance_mode: "dark" }, light);
+    expect(a.files.get(`${HOME}/.local/state/omarchy/theme-backgrounds/aresta-dark`)).toBe(`${staged}/2-tiles.webp\n`);
+  });
+
+  test("Doctor finds an Omarchy toggle, shows the live value and turns it off", async () => {
+    const file = `${HOME}/.local/state/omarchy/toggles/hypr/corners-sharp.lua`;
+    const { a, b } = backendOn({ [file]: "-- sharp", [SETTINGS_FILE]: serialize(DEFAULTS) }, (host) => {
+      host.replies["hyprctl"] = { code: 1 };
+      host.replies["hyprctl getoption decoration:rounding -j"] = { stdout: '{"option":"decoration:rounding","int":0,"set":true}' };
+    });
+    const scan = await scanHost(a, DEFAULTS, false);
+    expect(scan.items.find((item) => item.option === "decoration:rounding")?.source).toEqual({ toggle: "corners-sharp" });
+    expect(rowDisabled(scan, "window_rounding")).toBe(true);
+    expect(rowDisabled(scan, "panels_opacity")).toBe(false);
+    expect(effectiveValue(scan, DEFAULTS, "corners_enabled")).toBe(false);
+    expect(effectiveValue(scan, DEFAULTS, "window_rounding")).toBe(0);
+    expect(effectiveValue(scan, DEFAULTS, "border_size")).toBe(undefined);
+    expect(pageWarning(scan, "windows")).toBe("Some settings on this page are overridden by Omarchy: Sharp corners.");
+    expect(scanChecks(scan).filter((check) => check.toggle).map((check) => check.label)).toEqual(['Omarchy "Sharp corners" is on']);
+    expect(doctorReport(scan, "0.1.0", "14:00", HOME).includes("Fix: omarchy-hyprland-corners theme")).toBe(true);
+    a.log.length = 0;
+    a.replies["hyprctl"] = {};
+    await b.turnOff(["corners-sharp"]);
+    expect(a.files.has(file)).toBe(false);
+    expect(a.files.get(`${HOME}/.local/state/aresta/backups/toggles/20261222-140000/corners-sharp.lua`) !== undefined).toBe(true);
+    expect(a.log.filter((line) => /^(omarchy|hyprctl)/.test(line))).toEqual(["omarchy-hyprland-corners theme", "hyprctl reload"]);
+  });
+
+  test("Doctor reports broken settings lines", async () => {
+    const { a } = backendOn({ [SETTINGS_FILE]: "quake_height = tall\n" });
+    const scan = await scanHost(a, DEFAULTS, false);
+    expect(scan.issues.some((issue) => /settings\.toml/.test(`${issue.title} ${issue.subtitle}`))).toBe(true);
+  });
+
+  test("Export and Import round trip, back up first and reject a bad file untouched", async () => {
+    const dock = "dev.momoi-labs.aresta.dock";
+    const tree = { [SETTINGS_FILE]: serialize({ ...DEFAULTS, dock_size: 44, quake_app: "/usr/bin/foot" }), [SHELL_FILE]: JSON.stringify({ bar: {}, plugins: [dock], disabledPlugins: [] }), [`${PLUGINS}/${dock}/manifest.json`]: "{}" };
+    const { a, b, said, saved, commands } = backendOn(tree);
+    a.chosen.save = `${HOME}/Documents/out.toml`;
+    await b.exportSettings();
+    const exported = String(a.files.get(`${HOME}/Documents/out.toml`));
+    expect(exported.includes("format_version = 1")).toBe(true);
+    const parsed = parseBackup(exported);
+    expect("errors" in parsed ? parsed.errors : [parsed.settings.dock_size, parsed.plugins]).toEqual([44, [[dock, true]]]);
+    a.log.length = 0;
+    a.chosen.settings = exported.replace("dock_size = 44", "dock_size = 9000");
+    expect(await b.importSettings()).toBe(null);
+    expect(a.log).toEqual([]);
+    expect(said[said.length - 1].text).toBe("settings.toml was not imported");
+    a.chosen.settings = renderBackup({ ...DEFAULTS, dock_size: 52, quake_app: "/usr/bin/kitty" }, [[dock, false]]);
+    const next = await b.importSettings();
+    expect([next?.dock_size, next?.quake_app]).toEqual([52, "/usr/bin/foot"]);
+    expect(readSettings(saved()).dock_size).toBe(52);
+    const backup = parseBackup(String(a.files.get(`${HOME}/.config/aresta/backups/aresta-settings-20261222-140000.toml`)));
+    expect("errors" in backup ? backup.errors : backup.settings.dock_size).toBe(44);
+    expect(commands()).toEqual([`omarchy-plugin-disable ${dock}`, "hyprctl reload"]);
+    expect(said[said.length - 1].text).toBe("Settings and 1 plugin restored");
+  });
+
+  test("a changed value updates one row and keeps the page mounted", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    const page = app.workCounts();
+    await app.press("role:button[Decrease Panel background opacity]").catch(() => undefined);
+    await app.drag("role:adjustable[Panel background opacity]", { x: -30, y: 0 });
+    const work = app.workCounts();
+    const ops = Number(work.ops) - Number(page.ops);
+    expect(ops > 0 && ops < Number(page.ops) / 4).toBe(true);
+    expect(app.shows("text:Translucent panels")).toBe(true);
+  });
+});

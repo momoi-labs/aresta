@@ -1,5 +1,6 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, parseSettings, savedApp, shortPath, sortApps, themeFromColors, themeName, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { readSettings } from "./toml";
 
 export interface HostSnapshot {
   source: "host" | "fixtures";
@@ -8,7 +9,6 @@ export interface HostSnapshot {
   currentName: string | null;
   settings: Settings;
   checks: DoctorCheck[];
-  blocked: string[];
   user: string;
 }
 
@@ -19,7 +19,6 @@ export const FIXTURE_SNAPSHOT: HostSnapshot = {
   currentName: null,
   settings: {},
   checks: FIXTURE_CHECKS,
-  blocked: [],
   user: "seba",
 };
 
@@ -33,6 +32,19 @@ export const DOCK_PLUGIN = "dev.momoi-labs.aresta.dock";
 export const POLKIT_PLUGIN = "dev.momoi-labs.aresta.polkit";
 
 type Files = Pick<typeof import("fs/promises"), "readdir" | "readFile" | "readlink" | "stat">;
+
+export function pluginEnabled(shellJson: string | null, id: string): boolean {
+  try {
+    const data = JSON.parse(shellJson ?? "") as Record<string, unknown>;
+    const present = new Set<string>();
+    collectIds(data.bar, present);
+    collectIds(data.plugins, present);
+    const barOnly = id !== BAR_PLUGIN || (data.bar as { id?: unknown } | undefined)?.id === id;
+    return barOnly && present.has(id) && !(Array.isArray(data.disabledPlugins) && data.disabledPlugins.includes(id));
+  } catch {
+    return false;
+  }
+}
 
 const errorCode = (error: unknown) => (error as { code?: string } | null)?.code;
 
@@ -259,7 +271,6 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     const home = os.homedir();
     const themes: OmarchyTheme[] = [];
     const seen = new Set<string>();
-    const blocked: string[] = [];
     for (const dir of [`${home}/.config/omarchy/themes`, `${home}/.local/share/aresta/themes`, `${home}/.local/share/omarchy/themes`, "/usr/share/omarchy/themes"]) {
       let names: string[] = [];
       try {
@@ -274,9 +285,7 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
         if (theme) {
           seen.add(name);
           themes.push(theme);
-          const i = blocked.indexOf(name);
-          if (i >= 0) blocked.splice(i, 1);
-        } else if (!blocked.includes(name)) blocked.push(name);
+        }
       }
     }
     const currentText =
@@ -289,19 +298,7 @@ export async function loadHostSnapshot(): Promise<HostSnapshot> {
     const user = accountName(process.env.USER, home);
     if (!themes.length && !current && !settingsText && !shellJson) return { ...FIXTURE_SNAPSHOT, user };
     const plugins = pluginState(shellJson);
-    const stillBlocked = blocked.filter((n) => !seen.has(n) && (!current || themeSlug(currentName ?? "") !== n));
-    const checks: DoctorCheck[] = [
-      { id: "settings", category: "Aresta", label: "Settings file", detail: settingsText ? "~/.config/aresta/settings.toml" : "Missing, using defaults", level: settingsText ? "ok" : "warn" },
-      { id: "shell", category: "Shell", label: "Omarchy shell config", detail: shellJson ? (plugins ? "~/.config/omarchy/shell.json" : "shell.json could not be parsed") : "Missing shell.json", level: plugins ? "ok" : "warn" },
-      plugins
-        ? { id: "plugins", category: "Shell", label: "Aresta plugins", detail: `Menu bar ${plugins.plugin_bar ? "on" : "off"}, Search ${plugins.plugin_search ? "on" : "off"}, Dock ${plugins.plugin_dock ? "on" : "off"}, Authorization ${plugins.authorization_enabled ? "on" : "off"}`, level: "ok" }
-        : { id: "plugins", category: "Shell", label: "Aresta plugins", detail: "Unknown: shell.json is not readable, showing defaults", level: "warn" },
-      { id: "themes", category: "Themes", label: "Installed themes", detail: `${themes.length} theme(s) found`, level: themes.length ? "ok" : "err" },
-      { id: "current", category: "Themes", label: "Current Omarchy theme", detail: currentText ? `${currentName ?? "Current"}: colors.toml found` : "No current theme link", level: currentText ? "ok" : "warn" },
-    ];
-    if (stillBlocked.length)
-      checks.push({ id: "blocked-themes", category: "Themes", label: "Inaccessible custom themes", detail: `${stillBlocked.join(", ")}: symlinked outside the allowed folders or missing colors.toml`, level: "warn" });
-    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? parseSettings(settingsText) : {}), ...(plugins ?? {}) }, checks, blocked: stillBlocked, user };
+    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user };
   } catch {
     return FIXTURE_SNAPSHOT;
   }
@@ -339,5 +336,6 @@ export function refreshHostSnapshot(prevSnap: HostSnapshot, prevSettings: Settin
     settings.appearance_mode = live.light ? "light" : "dark";
     settings[live.light ? "light_theme" : "dark_theme"] = live.id;
   }
+  for (const key of ["plugin_bar", "plugin_search", "plugin_dock", "authorization_enabled"]) if (key in nextSnap.settings) settings[key] = nextSnap.settings[key];
   return { snapshot: { ...nextSnap, themes: live.themes }, settings };
 }
