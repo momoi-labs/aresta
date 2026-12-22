@@ -974,7 +974,7 @@ PanelWindow {
         if (id !== capture) return
         reader.capture = id
         probe.source = result.url
-      })
+      }, Qt.size(2, 1))
     })
   }
 
@@ -996,7 +996,7 @@ PanelWindow {
       if (probe.status !== Image.Ready) return
       var context = getContext("2d")
       context.clearRect(0, 0, 2, 1)
-      context.drawImage(probe, 0, 0)
+      context.drawImage(probe, 0, 0, 2, 1)
       var data = context.getImageData(0, 0, 2, 1).data
       var resolved = Quake.sampledColor([data[0], data[1], data[2], data[3]], [data[4], data[5], data[6], data[7]])
       var id = capture
