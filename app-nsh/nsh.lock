@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "kiso-nsh",
+      "version": "0.2.0",
+      "source": "crates.io",
+      "checksum": "sha256-503a48c48c8cde5d582581f84ac143ec0947e55665e2bacfea3d01a040c8d298",
+      "dir": "kiso-nsh/0.2.0",
+      "exports": {
+        "kiso-nsh": "src/index.tsx",
+        "kiso-nsh/fonts": "src/fonts.ts",
+        "kiso-nsh/fonts/bundled": "src/bundled-fonts.ts",
+        "kiso-nsh/icons": "src/icons.tsx",
+        "kiso-nsh/theme": "src/theme.ts"
+      }
+    }
+  ]
+}
