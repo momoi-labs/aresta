@@ -65,9 +65,9 @@ export function WallpaperPreview(p: PreviewProps) {
         {() => (available() ? <Image src={wallpaperImage(p.t.light, id()) as string} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id())}`} onError={() => broken.set(id())} /> : null)}
       </View>
       <View class="flex-1 min-w-0 gap-1">
-        <Text class="text-[15px] font-medium text-foreground truncate">{available() ? imageTitle(id()) : "Wallpaper unavailable"}</Text>
+        <Text class="-mt-px text-[15px] font-medium text-foreground truncate">{available() ? imageTitle(id()) : "Wallpaper unavailable"}</Text>
         <Text class="text-[12px] text-muted-foreground truncate">{available() ? where() : lost()}</Text>
-        <Text class="pt-1.5 text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
+        <Text class="pt-[7px] text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
       </View>
     </View>
   );
@@ -84,12 +84,12 @@ export function WallpaperGallery(p: PreviewProps) {
     <View class={`gap-2 ${i ? "mt-5" : ""}`}>
       <View class="flex-row items-center gap-2 px-2.5 h-[18px]">
         <Text class="text-[13px] font-bold text-foreground truncate">{title || p.t.name}</Text>
-        <Text class="text-[12px] text-muted-foreground truncate">{detail}</Text>
+        <Text class="mb-0.5 text-[12px] text-muted-foreground truncate">{detail}</Text>
         <View class="flex-1" />
         {() =>
           items.length > perRow() ? (
             <BaseButton class="rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring" onPress={() => p.expand(i)}>
-              <Text class="text-[12px] text-primary">{p.expanded().includes(i) ? "Show Less" : `Show All (${items.length})`}</Text>
+              <Text class="mb-0.5 text-[12px] text-primary">{p.expanded().includes(i) ? "Show Less" : `Show All (${items.length})`}</Text>
             </BaseButton>
           ) : null
         }
@@ -837,7 +837,7 @@ function drawScene(cx: Draw, p: PreviewProps, night: boolean, w: number, h: numb
   cx.fillStyle = night ? black(0.45) : white(0.65);
   cx.fillRect(0, 0, w, 16);
   glyph(cx, "arch", 12, 8, { size: 9, color: ink });
-  textMiddle(cx, night ? "Dark" : "Light", w - 12, 8, { size: 9, weight: 500, color: ink, align: "right" });
+  textMiddle(cx, night ? "Dark" : "Light", w - 12, 7, { size: 9, weight: 500, color: ink, align: "right" });
   const [back, front] = sceneWindows(night, w, h);
   drawWindow(cx, { s: p.s, t, ...back, hovered: hovered.includes("back") });
   [0.8, 0.55, 0.7, 0.4].forEach((part, i) => rounded(cx, back.x + 10, back.y + 38 + i * 12, Math.round((w * 0.5 - 20) * part), 6, 3, line));
@@ -914,7 +914,7 @@ export function AnimationPreview(p: PreviewProps) {
         </View>
       </View>
       <View class="flex-row items-center justify-between gap-3 h-[26px] px-2.5 mt-2.5">
-        <Text class="flex-1 text-[12px] text-muted-foreground truncate">{caption()}</Text>
+        <Text class="flex-1 mb-0.5 text-[12px] text-muted-foreground truncate">{caption()}</Text>
         <ActionButton label="Preview" disabled={!active()} onPress={motion.playTransition} />
       </View>
     </View>
@@ -977,7 +977,7 @@ export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
   textTop(cx, "/usr/bin/echo", x + 11, y + 9, { ...mono, color: link });
   textTop(cx, " oi", x + 11 + textWidth(cx, "/usr/bin/echo", mono), y + 9, { ...mono, color: ink });
   if (original) rounded(cx, x + inner - 29, y + 8, 18, 18, 9, alpha(link, 0.16));
-  textMiddle(cx, "ⓘ", x + inner - 20, y + 17, { size: 14, color: link, align: "center" });
+  textMiddle(cx, "ⓘ", x + inner - 20, y + 16, { size: 14, color: link, align: "center" });
   y += 34;
   if (card.summary) {
     rounded(cx, x + 11, y - 2, inner - 22, 1, 0, alpha(ink, 0.14));
@@ -999,13 +999,13 @@ export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
   rounded(cx, x, y, inner, 28, 6, alpha(ink, 0.065), alpha(ink, 0.12));
   rounded(cx, x + 8, y + 6, 16, 16, 8, p.t.accent);
   textMiddle(cx, p.user.charAt(0).toUpperCase(), x + 16, y + 14, { size: 10, weight: 500, color: palette(p.t).accentText, align: "center" });
-  textMiddle(cx, p.user, x + 32, y + 14, { size: 12, color: ink });
+  textMiddle(cx, p.user, x + 32, y + 13, { size: 12, color: ink });
   svg(cx, "M0 0 H4.4 L2.2 3.2 Z", x + inner - 14.5, y + 12.5, { fill: palette(p.t).textSecondary });
   y += 35;
   rounded(cx, x, y, inner, 28, 6, alpha(ink, 0.065), alpha(ink, 0.16));
   rounded(cx, x - 2.5, y - 2.5, inner + 5, 33, 8.5, undefined, alpha(p.t.accent, 0.55), 2.5);
   rounded(cx, x + 9, y + 7, 1.5, 14, 0, alpha(ink, 0.72));
-  textMiddle(cx, "Password", x + 13, y + 14, { size: 12, color: ink, opacity: 0.55 });
+  textMiddle(cx, "Password", x + 13, y + 13, { size: 12, color: ink, opacity: 0.55 });
   y += 41;
   const half = (inner - 8) / 2;
   rounded(cx, x, y, half, 30, 6, alpha(ink, 0.105));
@@ -1058,7 +1058,7 @@ export function AuthorizationPreview(p: PreviewProps) {
           class="absolute inset-0"
           draw={(cx) => {
             rounded(cx, 27, 27, 19, 19, 4.5, "#24252b", "#888888");
-            textMiddle(cx, ">_", 36.5, 36.5, { size: 10, face: "mono", color: "#ffffff", align: "center" });
+            textMiddle(cx, ">_", 36.5, 35.5, { size: 10, face: "mono", color: "#ffffff", align: "center" });
           }}
         />
       </View>
@@ -1114,7 +1114,7 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
     let x = terminal.x + 10;
     for (const [value, color, weight] of runs) {
       const lettering = { size: 10, face: "mono" as const, color, weight };
-      textTop(cx, value, x, terminal.y + 39 + Math.round(row * 19.76), lettering);
+      textTop(cx, value, x, terminal.y + Math.round(38.3 + row * 19.76), lettering);
       x += textWidth(cx, value, lettering);
     }
   });
@@ -1136,7 +1136,7 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
     const y = top + 8 + i * 22;
     if (i === 0) rounded(cx, left + 7, y, 78, 18, 5, t.accent);
     rounded(cx, left + 13, y + 6.5, 5, 5, 2.5, dot);
-    textMiddle(cx, name, left + 23, y + 9, { size: 9, weight: 500, color });
+    textMiddle(cx, name, left + 23, y + 8, { size: 9, weight: 500, color });
   });
   cx.restore();
 
@@ -1145,9 +1145,9 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
   const badge = t.light ? "light" : "dark";
   const label = { size: 9, weight: 500 };
   const badgeWidth = textWidth(cx, badge, label) + 12;
-  textMiddle(cx, "Theme Preview", x, top + 18, { size: 11, weight: 700, color: t.bright_foreground ?? ink, width: width - badgeWidth - 6 });
+  textMiddle(cx, "Theme Preview", x, top + 17, { size: 11, weight: 700, color: t.bright_foreground ?? ink, width: width - badgeWidth - 6 });
   rounded(cx, x + width - badgeWidth, top + 10.5, badgeWidth, 15, 7.5, t.darker_background ?? mix(t.background, ink, 0.08));
-  textMiddle(cx, badge, x + width - badgeWidth / 2, top + 18, { ...label, color: muted, align: "center" });
+  textMiddle(cx, badge, x + width - badgeWidth / 2, top + 17, { ...label, color: muted, align: "center" });
   rounded(cx, x, top + 33, width, 23, 5, selection);
   let at = x + 7;
   for (const [value, weight] of [["Selected item uses ", 400], ["selection", 700], [" tint", 400]] as const) {
@@ -1155,13 +1155,13 @@ export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hover
     at += textWidth(cx, value, { size: 9, weight });
   }
   rounded(cx, x, top + 63, width, 24, 6, t.dark_background ?? mix(t.background, ink, 0.04), alpha(ink, 0.08));
-  textMiddle(cx, "Adaptive tint", x + 8, top + 75, small);
+  textMiddle(cx, "Adaptive tint", x + 8, top + 74, small);
   rounded(cx, x + width - 30, top + 69, 22, 12, 6, t.accent);
   rounded(cx, x + width - 18.5, top + 70.5, 9, 9, 4.5, "#ffffff");
   const apply = textWidth(cx, "Apply", label) + 18;
-  textMiddle(cx, t.name, x, bottom - 20, { ...small, color: muted, width: width - apply - 8 });
+  textMiddle(cx, t.name, x, bottom - 21, { ...small, color: muted, width: width - apply - 8 });
   rounded(cx, x + width - apply, bottom - 29.5, apply, 19, 5, t.accent);
-  textMiddle(cx, "Apply", x + width - apply / 2, bottom - 20, { ...label, color: look.accentText, align: "center" });
+  textMiddle(cx, "Apply", x + width - apply / 2, bottom - 21, { ...label, color: look.accentText, align: "center" });
 
   const chip = `${t.name} · ${t.light ? "Light" : "Dark"}`;
   const chipText = { size: 11, weight: 500, color: t.light ? "#1c1e22" : "#eceef2" };

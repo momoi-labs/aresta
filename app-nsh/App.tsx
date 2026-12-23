@@ -505,7 +505,7 @@ export function App() {
             value={str(key)}
             disabled={disabled()}
             onChange={(e) => set(key, e.value)}
-            class={`h-[26px] px-2 rounded-[7px] bg-muted border focus:border-primary text-foreground ${row.type === "time" ? "w-16 text-center text-[13px] tabular-nums" : "w-[190px] max-w-full font-mono text-[12px]"} ${row.type === "time" && !validTime(str(key)) ? "border-danger" : "border-foreground/[0.064]"}`}
+            class={`h-[26px] px-2 rounded-[7px] bg-muted border focus:border-primary text-foreground ${row.type === "time" ? "w-16 text-center text-[13px] tabular-nums" : "w-[190px] max-w-full pb-0.5 font-mono text-[12px]"} ${row.type === "time" && !validTime(str(key)) ? "border-danger" : "border-foreground/[0.064]"}`}
           />
         );
       case "app":

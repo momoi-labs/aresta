@@ -280,7 +280,7 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
             return (
               <View class="flex-1 min-w-0 flex-row items-center">
                 <Text class="w-4 text-[12px] text-foreground group-focus:text-primary-foreground">{item()?.selected ? "✓" : ""}</Text>
-                <View class="flex-1 min-w-0 gap-px">
+                <View class="flex-1 min-w-0 gap-[3px]">
                   <Text class={`text-[12px] leading-[15px] truncate text-foreground group-focus:text-primary-foreground ${item()?.selected ? "font-medium" : ""}`}>{item()?.name}</Text>
                   <Text class="text-[10px] leading-[13px] truncate text-muted-foreground group-focus:text-primary-foreground">{item()?.detail}</Text>
                 </View>
@@ -288,7 +288,7 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
             );
           }}
           footer={
-            <View class="mt-2 h-7 px-1 pt-1 border-t border-border flex-row items-center justify-between">
+            <View class="mt-2 h-7 px-1 pt-0.5 border-t border-border flex-row items-center justify-between">
               <BaseButton
                 accessibilityLabel="Choose File…"
                 class="group rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring"
