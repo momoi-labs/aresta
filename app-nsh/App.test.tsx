@@ -1013,7 +1013,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(dirs("relative", "")).toBe(defaults);
     expect(dirs("/data", "/opt/share:relative::/usr/share/")).toBe(["/data/applications", "/opt/share/applications", "/usr/share/applications", ...flatpak].join());
     expect(dirs("/usr/share", "/usr/share:/var/lib/flatpak/exports/share:/usr/share")).toBe(["/usr/share/applications", flatpak[1], flatpak[0]].join());
-    for (const dir of flatpak) expect(manifest.capabilities.fs.read.includes(dir.replace("/home/alex", "${homeDir}"))).toBe(true);
+    for (const root of ["${homeDir}", flatpak[1]]) expect(manifest.capabilities.fs.read.includes(root)).toBe(true);
   });
 
   test("Flatpak exports are read through their links", async () => {
@@ -1759,7 +1759,28 @@ describe("aresta-settings review regressions", () => {
     const missing = (path: string) => (read.push(path), Promise.reject(Object.assign(new Error("gone"), { code: "ENOENT" })));
     await readHostSnapshot({ readdir: missing, readFile: missing, readlink: missing, stat: missing } as never, HOME, env);
     expect(read.includes("/srv/config/aresta/settings.toml")).toBe(true);
-    expect(manifest.capabilities.fs.read.some((path) => path === "/" || path === "${homeDir}")).toBe(false);
+    expect(manifest.capabilities.fs.read.includes("/")).toBe(false);
+    expect(manifest.capabilities.fs.write).toEqual([
+      "${homeDir}/.config/aresta",
+      "${homeDir}/.config/omarchy/backgrounds",
+      "${homeDir}/.local/state/omarchy/theme-backgrounds",
+      "${homeDir}/.local/state/omarchy/toggles/hypr",
+      "${homeDir}/.local/state/aresta/backups",
+      "${homeDir}/Documents",
+      "${homeDir}/Downloads",
+    ]);
+  });
+
+  test("a toggle that cannot be backed up under XDG_STATE_HOME stays on and says why", async () => {
+    const state = `${HOME}/.state`;
+    const toggle = `${state}/omarchy/toggles/hypr/corners-sharp.lua`;
+    const a = memoryActions(HOME, { [toggle]: "-- sharp" }, { XDG_STATE_HOME: state });
+    a.fs.makeFolder = () => Promise.reject(Object.assign(new Error("denied"), { code: "ERR_ACCESS_DENIED" }));
+    const said: string[] = [];
+    const b = createBackend(a, { say: (message) => said.push(message.text), rescan: () => undefined });
+    expect(await b.turnOff("corners-sharp")).toBe(undefined);
+    expect(said).toEqual([`XDG_STATE_HOME points to ${state}, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it.`]);
+    expect([a.files.get(toggle), a.log.length]).toEqual(["-- sharp", 0]);
   });
 
   const gate = () => {

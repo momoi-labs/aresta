@@ -535,8 +535,12 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     for (const name of toggle.startsWith("corners-") ? ["corners-sharp", "corners-rounded"] : [toggle]) if ((await fs.kind(togglePath(name))) === "file") affected.push(name);
     if (!affected.length) throw new Error(`Toggle file not found: ${short(togglePath(toggle))}`);
     const folder = await freePath((suffix) => `${a.stateHome}/aresta/backups/toggles/${stamp(a.now())}${suffix}`);
-    await fs.makeFolder(folder);
-    for (const name of affected) await fs.write(`${folder}/${name}.lua`, await fs.bytes(togglePath(name)));
+    try {
+      await fs.makeFolder(folder);
+      for (const name of affected) await fs.write(`${folder}/${name}.lua`, await fs.bytes(togglePath(name)));
+    } catch (error) {
+      throw sandboxed(error) ? failedAt("write", folder, error) : error;
+    }
     const [command, ...args] = TOGGLES[toggle].off;
     const { code, stderr, missing } = await a.run(command, args);
     if (code !== 0 && !missing) throw new Error(stderr.trim() || `${command}: exit status ${code}`);
@@ -615,7 +619,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       ask(a.choosePath("folder"), async (folder) => {
         const folders = (await saved()).wallpaper_folders as string[];
         if (folders.includes(folder) || !(await save({ wallpaper_folders: [...folders, folder] }))) return null;
-        if ((await fs.kind(folder)) === "hidden") fail(`Aresta Settings cannot read ${short(folder)}. Use a folder in Pictures, Downloads or Documents.`);
+        if ((await fs.kind(folder)) === "hidden") fail(`Aresta Settings cannot read ${short(folder)}. Use a folder in your home folder.`);
         return [...folders, folder];
       }),
     chooseApp: () =>

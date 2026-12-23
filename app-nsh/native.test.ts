@@ -9,6 +9,9 @@ import { readSettings } from "./toml";
 
 const unsupported = (name: string, root: string) => `${name} points to ${root}, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it.`;
 
+const LINK = ".config/omarchy/backgrounds/nosferatu/sample.png";
+const linked = await import("fs/promises").then(async (fs) => fs.readlink(`${(await import("os")).homedir()}/${LINK}`)).catch(() => null);
+
 const clear = async (path: string): Promise<void> => {
   const fs = await import("fs/promises");
   if (!(await fs.stat(path)).isDirectory()) return fs.unlink(path);
@@ -42,21 +45,37 @@ describe("aresta-settings on the native filesystem", () => {
     }
   });
 
-  test("custom XDG folders outside the grant say so and put the value back", async () => {
+  test("custom XDG folders outside the write grant say so and put the value back", async () => {
     const fs = await import("fs/promises");
     const home = (await import("os")).homedir();
-    for (const root of ["/srv/aresta-native", `${home}/.aresta-native`]) {
+    for (const { root, readable } of [
+      { root: "/srv/aresta-native", readable: false },
+      { root: `${home}/.aresta-native`, readable: true },
+    ]) {
       const env = { XDG_CONFIG_HOME: `${root}/config`, XDG_STATE_HOME: `${root}/state` };
       const said: Message[] = [];
       const reverts: Settings[] = [];
       const b = createBackend({ ...(await liveActions(env)), run: async () => ({ code: 0, stdout: "", stderr: "" }) }, { say: (message) => said.push(message), rescan: () => undefined, revert: (values) => reverts.push(values) });
       await b.change({ ...DEFAULTS, dock_size: 47 }, "dock_size");
       await b.turnOff("corners-sharp");
-      expect(said.map((message) => message.text)).toEqual([unsupported("XDG_CONFIG_HOME", `${root}/config`), unsupported("XDG_STATE_HOME", `${root}/state`)]);
+      const toggle = readable ? "Toggle file not found: ~/.aresta-native/state/omarchy/toggles/hypr/corners-sharp.lua" : unsupported("XDG_STATE_HOME", `${root}/state`);
+      expect(said.map((message) => message.text)).toEqual([unsupported("XDG_CONFIG_HOME", `${root}/config`), toggle]);
       expect(reverts).toEqual([{ dock_size: DEFAULTS.dock_size }]);
       const snap = await readHostSnapshot(fs, home, env);
-      expect([snap.problem, snap.warning]).toEqual([unsupported("XDG_CONFIG_HOME", `${root}/config`), unsupported("XDG_STATE_HOME", `${root}/state`)]);
+      expect([snap.problem, snap.warning]).toEqual(readable ? [undefined, undefined] : [unsupported("XDG_CONFIG_HOME", `${root}/config`), unsupported("XDG_STATE_HOME", `${root}/state`)]);
     }
+  });
+
+  (linked ? test : test.skip)("a wallpaper linked from another folder in home is listed and read", async () => {
+    const home = (await import("os")).homedir();
+    const link = `${home}/${LINK}`;
+    expect(linked).toBe(`${home}/dotfiles-test/wallpapers/sample.png`);
+    const actions = { ...(await liveActions({})), run: async () => ({ code: 0, stdout: "", stderr: "" }) };
+    const b = createBackend(actions, { say: () => undefined, rescan: () => undefined });
+    const { sources } = await b.gallery("Aresta Light");
+    expect(sources.flatMap((source) => source.items.map((item) => item.id))).toEqual([link]);
+    expect(await actions.fs.kind(link)).toBe("file");
+    expect([...(await actions.fs.bytes(link)).slice(1, 4)]).toEqual([80, 78, 71]);
   });
 
   test("a refresh with XDG_CONFIG_HOME outside the grant still scans the host", async () => {
