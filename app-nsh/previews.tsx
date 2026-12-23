@@ -105,8 +105,8 @@ export function WallpaperGallery(p: PreviewProps) {
               selected={chosen(w.id)}
               onPress={() => p.set("wallpaper_current", w.id)}
             >
-              <View class="relative w-full rounded-[7px] border border-border bg-secondary" style={{ aspectRatio: 1.6 }}>
-                <Image src={wallpaperImage(p.t.light, w.id) as string} class="w-full h-full rounded-[6px]" style={{ objectFit: "cover" }} />
+              <View class="relative w-full rounded-[7px] border border-border" style={{ aspectRatio: 1.6 }}>
+                <Image src={wallpaperImage(p.t.light, w.id) as string} class="w-full h-full rounded-[6px] bg-secondary" style={{ objectFit: "cover" }} />
                 {() => (chosen(w.id) ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -4, top: -4, right: -4, bottom: -4 }} /> : null)}
               </View>
               <Text class={`text-[11px] h-4 truncate ${chosen(w.id) ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{w.title}</Text>
