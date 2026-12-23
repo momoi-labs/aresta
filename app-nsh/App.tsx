@@ -13,11 +13,11 @@ import {
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
 import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
-import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
+import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
-import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost, TOGGLES, type Scan } from "./doctor";
+import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, TOGGLES, type Scan } from "./doctor";
 import { alpha, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
 import find from "./assets/find.svg";
 import markErr from "./assets/mark-err.svg";
@@ -28,6 +28,7 @@ import navForward from "./assets/nav-forward.svg";
 import manifest from "./nsh.json";
 import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProps } from "./previews";
 import { createPreviewMotion } from "./preview-motion";
+import { createRefresh, sameValue } from "./refresh";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -35,7 +36,6 @@ const arestaPreset = KISO_APPEARANCE_PRESETS.find((p) => p.id === "aresta");
 if (arestaPreset) setKisoAppearance(arestaPreset.appearance);
 setKisoAppearance({ visualStyle: "aresta" });
 
-const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const clock = () => (isLinuxRuntime() ? new Date() : new Date(FIXTURE_NOW));
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -80,7 +80,7 @@ export function App() {
   });
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  let transferring = false;
+  let transferring = 0;
   const flash = (text: string) => {
     clearTimeout(toastTimer);
     toast.set(text);
@@ -126,13 +126,19 @@ export function App() {
     persist(before, next);
   };
   const firstWallpaper = () => gallery().sources.find((source) => source.detail === "from the theme")?.items[0]?.id ?? gallery().current;
-  const loadGallery = async () => {
-    if (snapshot().source !== "host") return;
-    const next = await (await backend).gallery(activeTheme().name);
-    if (sameValue(gallery(), next)) return;
-    gallery.set(next);
-    settings.set({ ...settings(), wallpaper_current: next.current });
-  };
+  const { loadGallery, recheck, rescan } = createRefresh({
+    actions,
+    backend,
+    load: loadHostSnapshot,
+    theme: () => activeTheme(),
+    snapshot,
+    settings,
+    gallery,
+    scan,
+    autoStatus,
+    loaded: () => now.set(clock()),
+    scanned: () => checkedAt.set(clock()),
+  });
 
   const refreshApps = () => void loadDesktopApps().then((next) => apps.set(next));
   const described = signal<{ value: string; summary: AppSummary } | null>(null);
@@ -150,33 +156,6 @@ export function App() {
     if (section() === "quake") untracked(describeSaved);
   });
 
-  const recheck = async () => {
-    const b = await backend;
-    if (b.busy()) return;
-    const next = await loadHostSnapshot();
-    const status = await b.autoStatus();
-    if (b.busy()) return;
-    if (!next.problem) b.confirm(next.settings);
-    const r = refreshHostSnapshot(snapshot(), settings(), next);
-    if (!sameValue(snapshot(), r.snapshot)) snapshot.set(r.snapshot);
-    if (!sameValue(settings(), r.settings)) settings.set(r.settings);
-    autoStatus.set(status);
-    now.set(clock());
-    await loadGallery();
-  };
-  let scanning = 0;
-  const rescan = async () => {
-    const mine = ++scanning;
-    await (await backend).idle();
-    if (mine !== scanning) return;
-    await recheck();
-    if (snapshot().source === "host") {
-      const found = await scanHost(await actions, settings(), !activeTheme().light);
-      if (mine !== scanning) return;
-      if (!sameValue(scan(), found)) scan.set(found);
-    }
-    checkedAt.set(clock());
-  };
   if (isLinuxRuntime() && typeof setInterval === "function") {
     setInterval(() => now.set(clock()), 1000);
     setInterval(() => (snapshot().source === "host" ? void recheck() : undefined), 15000);
@@ -452,11 +431,11 @@ export function App() {
   }
 
   async function moveSettings<T>(work: () => Promise<T>): Promise<T> {
-    transferring = true;
+    transferring++;
     try {
       return await work();
     } finally {
-      transferring = false;
+      transferring--;
     }
   }
 

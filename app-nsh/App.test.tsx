@@ -6,14 +6,15 @@ import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
-import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor } from "./host";
+import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import manifest from "./nsh.json";
 import { parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, validateText } from "./toml";
 import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions";
 import { authorizationStatus } from "./authorization";
-import { chooseMode, createBackend, writeAtomic, type Backend, type Message } from "./backend";
+import { chooseMode, createBackend, writeAtomic, type Backend, type Gallery, type Message } from "./backend";
+import { createRefresh } from "./refresh";
 import { chordFromKey } from "./ui";
-import { doctorReport, effectiveValue, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
+import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
 
 const RUST_DEFAULTS: Record<string, string | number | boolean> = {
   windows_enabled: true,
@@ -1888,6 +1889,138 @@ describe("aresta-settings review regressions", () => {
     a.fs.write = refused;
     await b.change({ ...DEFAULTS, dock_size: 70 }, "dock_size");
     expect(reverts).toEqual([{ dock_size: 61 }]);
+  });
+
+  test("three quick themes keep the first when the last two fail together", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light" };
+    const { a, b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const pick = (light_theme: string) => b.change({ ...own, light_theme }, "light_theme");
+    const first = pick("nosferatu-light");
+    await pause.reached;
+    const write = a.fs.write;
+    a.fs.write = async (path, data) => (String(data).includes('light_theme = "last"') ? refused() : write(path, data));
+    const second = pick("custom");
+    const third = pick("last");
+    pause.open();
+    await Promise.all([first, second, third]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set nosferatu-light"]);
+    expect(readSettings(saved()).light_theme).toBe("nosferatu-light");
+  });
+
+  test("a theme that joins a failing save late leaves the earlier choice running", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const pick = (light_theme: string) => b.change({ ...own, light_theme }, "light_theme");
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const first = pick("nosferatu-light");
+    await pause.reached;
+    const write = a.fs.write;
+    a.fs.write = async (path, data) => (String(data).includes('light_theme = "last"') ? refused() : write(path, data));
+    const second = pick("custom");
+    pause.open();
+    await wait(20);
+    const third = pick("last");
+    await Promise.all([first, second, third]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set nosferatu-light"]);
+  });
+
+  test("a theme that fails to save during Import runs no theme command", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dock_size: 50 };
+    const { a, b, said, reverts, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    a.chosen.settings = renderBackup({ ...own, dock_size: 55 }, []);
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const importing = b.importSettings(() => ({ ...own, light_theme: "nosferatu-light" }));
+    await pause.reached;
+    const write = a.fs.write;
+    a.fs.write = async (path, data) => (String(data).includes('light_theme = "nosferatu-light"') ? refused() : write(path, data));
+    const changing = b.change({ ...own, light_theme: "nosferatu-light" }, "light_theme");
+    pause.open();
+    const [next] = await Promise.all([importing, changing]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual([]);
+    expect(reverts).toEqual([{ light_theme: "aresta-light" }]);
+    expect([next?.light_theme, next?.dock_size]).toEqual(["aresta-light", 55]);
+    expect([readSettings(saved()).light_theme, readSettings(saved()).dock_size]).toEqual(["aresta-light", 55]);
+    expect(said.map((message) => [message.text.split(":")[0], message.failed === true])).toEqual([["Could not save ~/.config/aresta/settings.toml", true], ["Settings restored", false]]);
+  });
+
+  test("a second Import waits for the first one to finish", async () => {
+    const own = { ...DEFAULTS, dock_size: 50 };
+    const { a, b, said, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const { open: release, passed } = gate();
+    const reached = gate();
+    let reloads = 0;
+    a.replies["hyprctl reload"] = async () => {
+      if (++reloads === 1) {
+        reached.open();
+        await passed;
+      }
+      return {};
+    };
+    const done: number[] = [];
+    const start = (dock_size: number) => {
+      a.chosen.settings = renderBackup({ ...own, dock_size }, []);
+      return b.importSettings(() => own).then((next) => done.push(Number(next?.dock_size)));
+    };
+    const first = start(55);
+    await reached.passed;
+    const second = start(61);
+    await wait(20);
+    expect([done, reloads, readSettings(saved()).dock_size]).toEqual([[], 1, 55]);
+    release();
+    await Promise.all([first, second]);
+    expect(done).toEqual([55, 61]);
+    expect(readSettings(saved()).dock_size).toBe(61);
+    expect(said.map((message) => message.text)).toEqual(["Settings restored", "Settings restored"]);
+  });
+
+  test("a refresh that a whole save overlapped never brings the old value back", async () => {
+    const { a, b, saved } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, dock_size: 50 }) });
+    const cell = <T,>(value: T) => Object.assign(() => value, { set: (next: T) => void (value = next) });
+    const snap = (): HostSnapshot => ({ ...emptySnapshot(), settings: readSettings(saved()) });
+    const settings = cell<Settings>({ ...DEFAULTS, dock_size: 50 });
+    const sizes: unknown[] = [];
+    const reached = gate();
+    const slow = gate();
+    let loads = 0;
+    const scanned = gate();
+    const refresh = createRefresh({
+      actions: Promise.resolve(a),
+      backend: Promise.resolve(b),
+      load: async () => {
+        const next = snap();
+        if (++loads === 1) {
+          reached.open();
+          await slow.passed;
+        }
+        return next;
+      },
+      theme: () => FIXTURE_THEMES[0],
+      snapshot: cell(snap()),
+      settings: Object.assign(() => settings(), {
+        set: (next: Settings) => {
+          sizes.push(next.dock_size);
+          settings.set(next);
+        },
+      }),
+      gallery: cell<Gallery>({ sources: [], current: "" }),
+      scan: cell(NO_SCAN),
+      autoStatus: cell(""),
+      loaded: () => undefined,
+      scanned: () => scanned.open(),
+    });
+    const refreshing = refresh.recheck();
+    await reached.passed;
+    settings.set({ ...settings(), dock_size: 61 });
+    await b.change(settings(), "dock_size");
+    await b.idle();
+    expect(b.busy()).toBe(false);
+    slow.open();
+    await refreshing;
+    await scanned.passed;
+    expect(loads).toBe(2);
+    expect(settings().dock_size).toBe(61);
+    expect(sizes.filter((size) => size !== 61)).toEqual([]);
   });
 
   test("closing waits for an Import that is still writing its backup", async () => {

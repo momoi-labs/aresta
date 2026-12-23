@@ -1,8 +1,10 @@
 import { describe, expect, test } from "nsh/test";
 import { liveActions } from "./actions";
-import { createBackend, type Message } from "./backend";
-import { DEFAULTS, type Settings } from "./data";
-import { readHostSnapshot } from "./host";
+import { createBackend, type Gallery, type Message } from "./backend";
+import { DEFAULTS, FIXTURE_THEMES, type Settings } from "./data";
+import { NO_SCAN } from "./doctor";
+import { emptySnapshot, readHostSnapshot } from "./host";
+import { createRefresh } from "./refresh";
 import { readSettings } from "./toml";
 
 const unsupported = (name: string, root: string) => `${name} points to ${root}, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it.`;
@@ -55,5 +57,44 @@ describe("aresta-settings on the native filesystem", () => {
       const snap = await readHostSnapshot(fs, home, env);
       expect([snap.problem, snap.warning]).toEqual([unsupported("XDG_CONFIG_HOME", `${root}/config`), unsupported("XDG_STATE_HOME", `${root}/state`)]);
     }
+  });
+
+  test("a refresh with XDG_CONFIG_HOME outside the grant still scans the host", async () => {
+    const fs = await import("fs/promises");
+    const home = (await import("os")).homedir();
+    const env = { XDG_CONFIG_HOME: "/srv/aresta-native/config" };
+    const commands: string[] = [];
+    const actions = {
+      ...(await liveActions(env)),
+      run: async (command: string, args: string[]) => {
+        commands.push([command, ...args].join(" "));
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    };
+    const cell = <T,>(value: T) => Object.assign(() => value, { set: (next: T) => void (value = next) });
+    const b = createBackend(actions, { say: () => undefined, rescan: () => undefined });
+    b.confirm({ wallpaper_folders: [`${home}/Pictures/mine`] });
+    const snapshot = cell(emptySnapshot());
+    const gallery = cell<Gallery>({ sources: [], current: "" });
+    const scan = cell(NO_SCAN);
+    let scanned = 0;
+    const { rescan } = createRefresh({
+      actions: Promise.resolve(actions),
+      backend: Promise.resolve(b),
+      load: () => readHostSnapshot(fs, home, env),
+      theme: () => FIXTURE_THEMES[0],
+      snapshot,
+      settings: cell<Settings>(DEFAULTS),
+      gallery,
+      scan,
+      autoStatus: cell(""),
+      loaded: () => undefined,
+      scanned: () => scanned++,
+    });
+    await rescan();
+    expect(snapshot().problem).toBe(unsupported("XDG_CONFIG_HOME", "/srv/aresta-native/config"));
+    expect(gallery().sources.some((source) => source.detail.includes("Pictures/mine"))).toBe(true);
+    expect([scanned, scan() === NO_SCAN]).toEqual([1, false]);
+    expect(commands.some((line) => line.startsWith("hyprctl"))).toBe(true);
   });
 });
