@@ -46,7 +46,7 @@ const LIGHT_IMAGES = [light1, light2, light3, light4, light5];
 const DARK_IMAGES = [dark1, dark2, dark3, dark4, dark5];
 
 export function wallpaperImage(light: boolean, name: string) {
-  if (name.startsWith("/")) return `file://${encodeURI(name)}`;
+  if (name.startsWith("/")) return `file://${name.split("/").map(encodeURIComponent).join("/")}`;
   return (light ? LIGHT_IMAGES : DARK_IMAGES)[WALLPAPERS.indexOf(name)] ?? null;
 }
 

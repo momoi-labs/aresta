@@ -33,7 +33,8 @@ function createTween() {
   return { start, stop };
 }
 
-export function createPreviewMotion(settings: () => Settings) {
+export function createPreviewMotion(settings: () => Settings, still: () => boolean = () => false) {
+  const reduced = () => reduceMotion() || still();
   const text = (key: string) => String(settings()[key] ?? "");
   const flag = (key: string) => settings()[key] === true;
 
@@ -58,7 +59,7 @@ export function createPreviewMotion(settings: () => Settings) {
     playingStyle.set(style);
     fromDark.set(dark());
     dark.set(!dark());
-    if (reduceMotion()) return stopTransition();
+    if (reduced()) return stopTransition();
     cover.set(1);
     playing.set(true);
     fade.start(1, 0, style === "katana" ? 600 : 840, style === "katana" ? linear : outCubic, cover.set, stopTransition);
@@ -74,7 +75,7 @@ export function createPreviewMotion(settings: () => Settings) {
   let replay: ReturnType<typeof setTimeout> | undefined;
 
   const quakeActive = () => flag("plugin_bar") && flag("quake_expand");
-  const quakeStill = () => !quakeActive() || text("quake_style") === "none" || reduceMotion();
+  const quakeStill = () => !quakeActive() || text("quake_style") === "none" || reduced();
   const quakeDuration = () => clamp(Number(settings().quake_duration) || 180, 160, 600);
 
   function stopQuake() {
@@ -143,7 +144,7 @@ export function createPreviewMotion(settings: () => Settings) {
   function moveDock(hidden: boolean, animate: boolean) {
     const target = hidden ? 1 : 0;
     slide.stop();
-    if (!animate || reduceMotion()) dockHidden.set(target);
+    if (!animate || reduced()) dockHidden.set(target);
     else slide.start(dockHidden(), target, 180, outCubic, dockHidden.set);
   }
 

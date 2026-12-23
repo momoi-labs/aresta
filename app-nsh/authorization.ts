@@ -1,5 +1,6 @@
 import type { HostActions, HostFiles } from "./actions";
 import { BAR_PLUGIN, POLKIT_PLUGIN } from "./host";
+import { readProviders, type Provider } from "./plugins";
 
 const STOCK = "omarchy.polkit";
 
@@ -10,12 +11,6 @@ export interface Authorization {
   helper: string | null;
 }
 
-export interface Provider {
-  id?: unknown;
-  enabled?: unknown;
-  clonedFrom?: unknown;
-}
-
 export const AUTHORIZATION_HINTS: Partial<Record<AuthorizationState, string>> = {
   retry: "The last switch was interrupted. Retry when the session is unlocked.",
   external: "Another installation manages this agent.",
@@ -24,7 +19,7 @@ export const AUTHORIZATION_HINTS: Partial<Record<AuthorizationState, string>> = 
   unknown: "Could not identify a single Polkit agent. Check the Omarchy shell.",
 };
 
-async function realPath(fs: HostFiles, path: string): Promise<string> {
+export async function realPath(fs: HostFiles, path: string): Promise<string> {
   const done: string[] = [];
   const todo = path.split("/");
   for (let hops = 40; todo.length; ) {
@@ -83,15 +78,34 @@ export async function authorizationStatus(a: HostActions, providers: Provider[])
 }
 
 export async function readAuthorization(a: HostActions): Promise<Authorization> {
-  const { code, stdout } = await a.run("omarchy-plugin-list", ["--json"]);
-  let providers: Provider[] = [];
-  try {
-    const parsed: unknown = code === 0 ? JSON.parse(stdout) : [];
-    if (Array.isArray(parsed)) providers = parsed.filter((entry) => entry && typeof entry === "object");
-  } catch {
-    providers = [];
-  }
-  return authorizationStatus(a, providers);
+  return authorizationStatus(a, (await readProviders(a)) ?? []);
+}
+
+export function createAuthorizationStatus(show: (state: AuthorizationState) => void, busy: (on: boolean) => void) {
+  let latest = 0;
+  let switching = false;
+  return {
+    refresh: async (read: () => Promise<AuthorizationState>) => {
+      if (switching) return;
+      const mine = ++latest;
+      const state = await read();
+      if (mine === latest) show(state);
+    },
+    change: async (work: () => Promise<unknown>, read: () => Promise<AuthorizationState>) => {
+      if (switching) return;
+      switching = true;
+      const mine = ++latest;
+      busy(true);
+      try {
+        await work();
+        const state = await read();
+        if (mine === latest) show(state);
+      } finally {
+        switching = false;
+        busy(false);
+      }
+    },
+  };
 }
 
 export async function switchAuthorization(a: HostActions, on: boolean): Promise<void> {

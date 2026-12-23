@@ -1,4 +1,4 @@
-import { DEFAULTS, keycodeLabel, shortcutConflict, validTime, type Settings, type Value } from "./data";
+import { DEFAULTS, keycodeLabel, safeThemeName, shortcutConflict, validTime, type Settings, type Value } from "./data";
 
 export interface LineError {
   line: number;
@@ -153,6 +153,7 @@ function validShortcut(binding: string): boolean {
 }
 
 function rejected(key: string, value: Value): string | null {
+  if ((key === "light_theme" || key === "dark_theme") && value !== "" && !safeThemeName(String(value))) return `${key} must be a theme name without slashes, found "${value}"`;
   if (CHOICES[key] && !CHOICES[key].includes(String(value))) return `${key} must be one of ${CHOICES[key].join(", ")}, found "${value}"`;
   const range = RANGES[key];
   if (range && !(key === "quake_width" && value === 0) && (Number(value) < range[0] || Number(value) > range[1])) return `${key} must be between ${range[0]} and ${range[1]}, found ${value}`;

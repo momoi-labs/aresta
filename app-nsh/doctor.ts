@@ -1,5 +1,6 @@
 import type { DoctorCheck, Settings, Value } from "./data";
 import type { HostActions } from "./actions";
+import { loadsAresta, optionLine } from "./lua";
 import { validateText } from "./toml";
 
 type Kind = "int" | "float" | "bool" | "vec2" | "color" | "text";
@@ -35,10 +36,12 @@ export interface Scan {
   passed: Passed[];
   blurred: boolean;
   dark: boolean;
+  still: boolean;
+  reserved: Record<string, number>;
   version: string;
 }
 
-export const NO_SCAN: Scan = { items: [], issues: [], passed: [], blurred: false, dark: false, version: "unknown" };
+export const NO_SCAN: Scan = { items: [], issues: [], passed: [], blurred: false, dark: false, still: false, reserved: {}, version: "unknown" };
 
 const CORNERS = ["corners_enabled", "window_rounding", "window_rounding_power"];
 const BORDERS = ["border_enabled", "border_size", "border_light_opacity", "border_dark_opacity"];
@@ -83,7 +86,7 @@ const OPTION_ROWS: Record<string, string[]> = {
 };
 
 const blackArgb = (percent: number) => Math.floor((Math.max(0, Math.min(100, percent)) * 255) / 100 + 0.5) * 0x1000000;
-const opacity = (argb: Actual) => Math.round((Math.floor(Number(argb) / 0x1000000) * 100) / 255);
+const opacity = (argb: Actual | undefined) => (typeof argb === "number" && argb % 0x1000000 === 0 ? Math.round(((argb / 0x1000000) * 100) / 255) : undefined);
 const sameActual = (kind: Kind, a: Actual, b: Actual) => (kind === "float" ? Math.abs(Number(a) - Number(b)) <= 0.01 : a === b);
 
 function shown(kind: Kind, value: Actual): string {
@@ -93,7 +96,7 @@ function shown(kind: Kind, value: Actual): string {
   return `rgba(${hex.slice(2)}${hex.slice(0, 2)})`;
 }
 
-export function expectedOptions(s: Settings, live: { dark: boolean; blurred: boolean; hyprbars: boolean; appIcon: boolean }): Omit<CheckItem, "actual">[] {
+export function expectedOptions(s: Settings, live: { dark: boolean; blurred: boolean; hyprbars: boolean; appIcon: boolean; software?: boolean }): Omit<CheckItem, "actual">[] {
   const out: Omit<CheckItem, "actual">[] = [];
   const add = (option: string, label: string, page: string, kind: Kind, expected: Actual) => out.push({ option, label, page, kind, expected });
   const n = (key: string) => Number(s[key]);
@@ -117,7 +120,7 @@ export function expectedOptions(s: Settings, live: { dark: boolean; blurred: boo
     add("decoration:shadow:color", "Active shadow color", "windows", "color", blackArgb(n("shadow_active_opacity")));
     add("decoration:shadow:color_inactive", "Inactive shadow color", "windows", "color", blackArgb(n("shadow_inactive_opacity")));
   }
-  if (s.panels_translucent && s.panels_blur) add("decoration:blur:enabled", "Blur behind panels", "appearance", "bool", true);
+  if (s.panels_translucent && s.panels_blur && !live.software) add("decoration:blur:enabled", "Blur behind panels", "appearance", "bool", true);
   if (s.transitions_enabled) add("animations:enabled", "Animations", "animations", "bool", true);
   if (s.traffic_lights_enabled && live.hyprbars) {
     const bars = (option: string, label: string, kind: Kind, expected: Actual) => add(`plugin:hyprbars:${option}`, label, "titlebars", kind, expected);
@@ -159,43 +162,23 @@ export function parseOption(kind: Kind, text: string): Actual | null {
   return rgba ? parseInt(`${rgba[2] ?? "ff"}${rgba[1]}`, 16) : words;
 }
 
-const withoutComments = (source: string) => source.replace(/--\[\[[\s\S]*?\]\]/g, (block) => block.replace(/[^\n]/g, " ")).replace(/--[^\n]*/g, "");
-
-export function optionLine(source: string, option: string): number | null {
-  const plain = (text: string) => text.replace(/[:.]/g, ".");
-  const target = plain(option);
-  const stack: string[] = [];
-  const token = /\n|[{}]|(?:\[\s*["']([^"']+)["']\s*\]|([A-Za-z_][\w.]*))\s*=(?!=)\s*(\{)?/g;
-  let line = 1;
-  for (const m of withoutComments(source).matchAll(token)) {
-    if (m[0] === "{") stack.push("");
-    else if (m[0] === "}") stack.pop();
-    else if (m[0] !== "\n") {
-      const path = plain([...stack, m[1] ?? m[2]].filter(Boolean).join("."));
-      if (path === target || path.endsWith(`.${target}`)) return line;
-      if (m[3]) stack.push(m[1] ?? m[2]);
-    }
-    line += m[0].split("\n").length - 1;
-  }
-  return null;
-}
-
-export function loadsAresta(source: string): boolean {
-  const text = withoutComments(source);
-  return /\brequire\s*\(?\s*["']hypr[./]aresta["']/.test(text) || /\bpcall\s*\(\s*require\s*,\s*["']hypr[./]aresta["']/.test(text) || /\bdofile\b[^\n]*["'](?:[^"'\n]*\/)?aresta\.lua["']/.test(text);
-}
-
-async function luaFiles(a: HostActions, folder: string, depth = 0): Promise<string[]> {
-  if (depth > 4) return [];
+async function luaFiles(a: HostActions, folder: string, top = folder): Promise<string[]> {
   const names = await a.fs.list(folder).catch(() => []);
   const found = await Promise.all(
-    names.sort().map(async (name) => {
+    names.map(async (name) => {
       const path = `${folder}/${name}`;
-      if (name.endsWith(".lua")) return name === "aresta.lua" ? [] : [path];
-      return (await a.fs.kind(path)) === "folder" ? luaFiles(a, path, depth + 1) : [];
+      const kind = await a.fs.kind(path);
+      if (kind === "folder") return (await a.fs.link(path)) === null ? luaFiles(a, path, top) : [];
+      return kind === "file" && name.endsWith(".lua") && path !== `${top}/aresta.lua` ? [path] : [];
     }),
   );
-  return found.flat();
+  const last = (path: string) => Number(path === `${top}/hyprland.lua`);
+  return found.flat().sort((x, y) => last(x) - last(y) || (x < y ? -1 : 1));
+}
+
+async function softwareRendering(a: HostActions): Promise<boolean> {
+  if (!a.session || (await a.fs.kind(`${a.session}/omarchy-software-rendering`)) !== "file") return false;
+  return (await a.fs.kind(`${a.home}/.local/state/omarchy/toggles/animations-without-gpu`)) === "missing";
 }
 
 const present = (kind: string) => kind !== "missing";
@@ -262,7 +245,7 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
       return null;
     }
   };
-  const [plugins, build, toggleFiles] = await Promise.all([json(["plugin", "list", "-j"]), json(["version", "-j"]), a.fs.list(`${a.stateHome}/omarchy/toggles/hypr`).catch(() => [])]);
+  const [plugins, build, motion, screens, software, toggleFiles] = await Promise.all([json(["plugin", "list", "-j"]), json(["version", "-j"]), json(["-j", "getoption", "animations:enabled"]), json(["-j", "monitors"]), softwareRendering(a), a.fs.list(`${a.stateHome}/omarchy/toggles/hypr`).catch(() => [])]);
   const loaded = Array.isArray(plugins) ? plugins.map((plugin: { name?: string }) => plugin.name) : [];
   const blurred = loaded.includes("aresta-windows");
   const hyprbars = loaded.includes("hyprbars");
@@ -272,7 +255,7 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
     return code === 0 ? parseOption(kind, stdout) : null;
   };
   const appIcon = hyprbars && (await query("plugin:hyprbars:bar_app_icon", "bool")) !== null;
-  const read = await Promise.all(expectedOptions(s, { dark, blurred, hyprbars, appIcon }).map(async (item) => ({ item, actual: await query(item.option, item.kind) })));
+  const read = await Promise.all(expectedOptions(s, { dark, blurred, hyprbars, appIcon, software }).map(async (item) => ({ item, actual: await query(item.option, item.kind) })));
   const items: CheckItem[] = read.flatMap(({ item, actual }) => (actual === null ? [] : [{ ...item, actual }]));
   const active = Object.keys(TOGGLES).filter((name) => toggleFiles.includes(`${name}.lua`)).reverse();
   let sources: { path: string; text: string }[] | undefined;
@@ -284,7 +267,7 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
       continue;
     }
     sources ??= await Promise.all((await luaFiles(a, `${a.home}/.config/hypr`)).map(async (path) => ({ path, text: await a.fs.text(path).catch(() => "") })));
-    const place = sources.map(({ path, text }) => ({ path, line: optionLine(text, item.option) })).find(({ line }) => line !== null);
+    const place = sources.map(({ path, text }) => ({ path, line: optionLine(text, item.option) })).filter(({ line }) => line !== null).pop();
     const loose = active.find((name) => item.option in TOGGLES[name].values);
     item.source = place ? { location: `${place.path.replace(`${a.home}/`, "~/")}:${place.line}` } : loose ? { toggle: loose } : {};
   }
@@ -301,6 +284,8 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
     passed: [...items.filter((item) => !item.source).map((item) => ({ label: item.label, detail: `${item.option} · ${shown(item.kind, item.actual)}` })), ...passed],
     blurred,
     dark,
+    still: motion !== null && parseOption("bool", JSON.stringify(motion)) === false,
+    reserved: Object.fromEntries((Array.isArray(screens) ? (screens as { name?: string; reserved?: number[] }[]) : []).map(({ name, reserved }) => [name, (reserved?.[1] ?? 0) + (reserved?.[3] ?? 0)])),
     version: (version || tag || "unknown").replace(/^v/, ""),
   };
 }
@@ -315,9 +300,10 @@ export function scanChecks(scan: Scan): DoctorCheck[] {
 const diverged = (scan: Scan, option: string) => scan.items.find((item) => item.option === option && item.source);
 
 export function rowDisabled(scan: Scan, key: string): boolean {
+  if (key === "quake_duration" && scan.still) return true;
   return scan.items.some((item) => {
     if (!item.source) return false;
-    if (item.source.toggle) return TOGGLES[item.source.toggle].rows.includes(key);
+    if (item.source.toggle && TOGGLES[item.source.toggle].rows.includes(key)) return true;
     if (item.option.startsWith("general:col.")) return key === "border_enabled" || key === (scan.dark ? "border_dark_opacity" : "border_light_opacity");
     if (item.option === "general:border_size" && item.actual === 0) return BORDERS.includes(key);
     return (OPTION_ROWS[item.option] ?? []).includes(key);
@@ -326,10 +312,7 @@ export function rowDisabled(scan: Scan, key: string): boolean {
 
 export function effectiveValue(scan: Scan, settings: Settings, key: string): Value | undefined {
   const of = (option: string) => diverged(scan, option)?.actual;
-  const alpha = (option: string) => {
-    const color = of(option);
-    return typeof color === "number" ? opacity(color) : undefined;
-  };
+  const alpha = (option: string) => opacity(of(option));
   const rounding = of("decoration:rounding");
   switch (key) {
     case "corners_enabled":

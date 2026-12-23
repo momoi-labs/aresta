@@ -1,8 +1,9 @@
 import { deniedRoot, sandboxed, type HostActions } from "./actions";
-import { readAuthorization, switchAuthorization } from "./authorization";
-import { DEFAULTS, validTime, type Settings } from "./data";
+import { readAuthorization, realPath, switchAuthorization } from "./authorization";
+import { DEFAULTS, safeThemeName, validTime, type Settings } from "./data";
 import { TOGGLES } from "./doctor";
-import { BAR_PLUGIN, DOCK_PLUGIN, pluginEnabled, SEARCH_PLUGIN, themeSlug } from "./host";
+import { BAR_PLUGIN, pluginEnabled, themeSlug } from "./host";
+import { installedPlugins, PLUGIN_KEYS } from "./plugins";
 import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, TRANSFER_PLUGINS, type Backup } from "./toml";
 
 export interface Message {
@@ -41,13 +42,13 @@ export interface BackendEvents {
   revert?: (values: Settings) => void;
 }
 
-const PLUGIN_KEYS: Record<string, string> = { plugin_bar: BAR_PLUGIN, plugin_dock: DOCK_PLUGIN, plugin_search: SEARCH_PLUGIN };
 const FLAG_PLUGINS: Record<string, string> = { switcher_enabled: `${BAR_PLUGIN}.switcher`, transitions_enabled: `${BAR_PLUGIN}.animations` };
 const QUAKE_REFRESH = 'local q = package.loaded["aresta.quake"]; if q and q.refresh then q.refresh() else hl.reload_config() end';
 const IMAGE = /\.(jpe?g|png|gif|bmp|webp)$/i;
 const SAVE_GAP = 120;
 const RELOAD_GAP = 250;
 const CLOSE_LIMIT = 10000;
+const AUTO_LIMIT = 30000;
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const reason = (error: unknown) => (error as Error | null)?.message ?? String(error);
@@ -181,7 +182,6 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   const replaced = (mine: number) => [...wanted].some((other) => other > mine);
   let lastSave = 0;
   let saving: Promise<boolean> = Promise.resolve(true);
-  let reloading: Promise<unknown> = Promise.resolve();
   let reloadAt = 0;
   const waits = new Set<() => void>();
   const gap = (ms: number) =>
@@ -197,11 +197,15 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           waits.add(end);
         });
 
-  const reload = async () => {
+  let smooth = false;
+  const reload = async (freeze: boolean) => {
     const mine = ++reloadAt;
+    smooth ||= freeze;
     await gap(RELOAD_GAP);
     if (mine !== reloadAt) return;
-    await smoothly("freeze");
+    const wanted = smooth;
+    smooth = false;
+    if (wanted) await smoothly("freeze");
     await run("hyprctl", "reload");
     events.rescan();
   };
@@ -235,7 +239,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const keys = Object.keys(changes);
     const quake = keys.filter((key) => /^(shortcut_)?quake_/.test(key) && HYPRLAND_KEYS.includes(key));
     if (quake.length) await track(run("hyprctl", "eval", QUAKE_REFRESH));
-    if (keys.some((key) => HYPRLAND_KEYS.includes(key) && !quake.includes(key))) reloading = Promise.all([reloading, track(reload())]);
+    const reloads = keys.filter((key) => HYPRLAND_KEYS.includes(key) && !quake.includes(key));
+    if (reloads.length) void track(reload(reloads.some((key) => typeof changes[key] !== "number")));
     return true;
   };
 
@@ -279,27 +284,26 @@ export function createBackend(a: HostActions, events: BackendEvents) {
 
   const currentTheme = async () => themeSlug(await fs.text(`${state}/current/theme.name`).catch(() => ""));
   const themeFolder = async (slug: string) => {
-    for (const root of [`${omarchy}/themes`, "/usr/share/omarchy/themes"]) if (slug && (await fs.kind(`${root}/${slug}`)) !== "missing") return `${root}/${slug}`;
+    if (safeThemeName(slug)) for (const root of [`${omarchy}/themes`, `${a.omarchyPath}/themes`]) if ((await fs.kind(`${root}/${slug}`)) === "folder") return `${root}/${slug}`;
     return null;
-  };
-
-  const resolved = async (path: string, hops = 8): Promise<string> => {
-    const link = hops > 0 ? await fs.link(path) : null;
-    if (!link) return path;
-    return resolved(link.startsWith("/") ? link : `${parent(path)}/${link}`, hops - 1);
   };
 
   const stagedFolder = `${state}/current/theme/backgrounds`;
 
   const currentWallpaper = async (): Promise<string | null> => {
-    const link = `${state}/current/background`;
-    const path = await resolved(link);
-    if (path === link && (await fs.kind(path)) !== "file") return null;
-    const folder = path.startsWith(`${stagedFolder}/`) ? await themeFolder(await currentTheme()) : null;
-    return folder ? `${folder}/backgrounds/${path.slice(stagedFolder.length + 1)}` : path;
+    const path = await realPath(fs, `${state}/current/background`);
+    if ((await fs.kind(path)) === "missing") return null;
+    const staged = [stagedFolder, await realPath(fs, stagedFolder)].find((each) => path.startsWith(`${each}/`));
+    const folder = staged ? await themeFolder(await currentTheme()) : null;
+    return staged && folder ? `${folder}/backgrounds/${path.slice(staged.length + 1)}` : path;
   };
 
-  const pictures = async (folder: string) => (await fs.list(folder).catch(() => [])).filter((name) => IMAGE.test(name)).sort().map((name) => `${folder}/${name}`);
+  const children = async (folder: string, kind: "file" | "folder") => {
+    const names = (await fs.list(folder).catch(() => [])).sort();
+    const kinds = await Promise.all(names.map((name) => fs.kind(`${folder}/${name}`)));
+    return names.filter((_, i) => kinds[i] === kind);
+  };
+  const pictures = async (folder: string) => (await children(folder, "file")).filter((name) => IMAGE.test(name)).map((name) => `${folder}/${name}`);
   const themePictures = async (slug: string) => {
     const folder = await themeFolder(slug);
     return [...(folder ? await pictures(`${folder}/backgrounds`) : []), ...(await pictures(`${omarchy}/backgrounds/${slug}`))];
@@ -312,7 +316,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     if (!source) return;
     let path: string | undefined;
     if (settings.wallpaper_keep === true) {
-      path = previous.startsWith("aresta-") && slug.startsWith("aresta-") ? await resolved(`${state}/current/background`) : source;
+      path = previous.startsWith("aresta-") && slug.startsWith("aresta-") ? await realPath(fs, `${state}/current/background`) : source;
     } else {
       const pair = [settings.light_theme, settings.dark_theme];
       if (previous === slug || !pair.includes(previous) || !pair.includes(slug)) return;
@@ -346,17 +350,29 @@ export function createBackend(a: HostActions, events: BackendEvents) {
 
   const inTurnAfterSaves = <T,>(work: () => Promise<T>) => inTurn(() => afterSaves(work));
 
+  const autoDone = async () => {
+    for (const limit = Date.now() + AUTO_LIMIT; Date.now() < limit; await pause(50)) if ((await a.run("systemctl", ["--user", "is-active", "aresta-auto.service"])).stdout.trim() !== "activating") return;
+  };
+
   const applyTheme = (choose: () => string, mine: number): Promise<boolean> =>
     inTurnAfterSaves(async () => {
       accept(mine);
       const slug = choose();
-      if (replaced(mine) || (await currentTheme()) === slug) return true;
-      await frozen(async () => {
-        await prepareWallpaper(slug).catch(() => undefined);
-        await run("omarchy-theme-set", slug);
+      if (!safeThemeName(slug)) throw new Error(`"${slug}" is not a theme name`);
+      await autoDone();
+      return afterSaves(async () => {
+        if (replaced(mine) || (await currentTheme()) === slug) return true;
+        try {
+          await frozen(async () => {
+            await prepareWallpaper(slug).catch(() => undefined);
+            await run("omarchy-theme-set", slug);
+            if ((await currentTheme()) !== slug) await afterSaves(async () => (replaced(mine) ? undefined : run("omarchy-theme-set", slug)));
+          });
+        } finally {
+          events.rescan();
+        }
+        return true;
       });
-      events.rescan();
-      return true;
     });
 
   const modeKey = (settings: Settings) => (settings.appearance_mode === "dark" ? "dark_theme" : "light_theme");
@@ -385,9 +401,20 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   };
 
   let plugins: Promise<unknown> = Promise.resolve();
-  const inOrder = (work: () => Promise<unknown>) => (plugins = track(plugins.then(work)).then(events.rescan));
+  const inOrder = <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+    const turn = track(plugins.then(work)).then((done) => (events.rescan(), done));
+    plugins = turn;
+    return turn;
+  };
+  let picks = 0;
+  const pickedAt: Record<string, number> = {};
 
   const switchPlugin = (id: string, on: boolean) => (on ? run("omarchy-plugin-enable", id) : id === BAR_PLUGIN ? run("omarchy-plugin-enable", "omarchy.bar") : run("omarchy-plugin-disable", id));
+  const choosePlugin = (id: string, on: boolean) =>
+    inOrder(async () => {
+      await switchPlugin(id, on);
+      if (id === BAR_PLUGIN) void track(reload(false));
+    });
 
   const images = async (title: string, detail: string, folder: string): Promise<WallpaperSource> => {
     return { title, detail, items: (await pictures(folder)).map((id) => ({ id, title: imageTitle(id) })) };
@@ -397,7 +424,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const slug = await currentTheme();
     const root = `${omarchy}/backgrounds`;
     const folder = await themeFolder(slug);
-    const others = (await fs.list(root).catch(() => [])).filter((name) => name !== slug && !IMAGE.test(name)).sort();
+    const others = (await children(root, "folder")).filter((name) => name !== slug);
     const chosen = (await known()).wallpaper_folders as string[];
     const sources = await Promise.all([
       ...(folder ? [images(themeTitle, "from the theme", `${folder}/backgrounds`)] : []),
@@ -440,15 +467,9 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
   };
 
-  const installedPlugins = async (): Promise<[string, boolean][]> => {
-    const text = await shell();
-    const found = await Promise.all(TRANSFER_PLUGINS.map(async (id): Promise<[string, boolean][]> => ((await fs.kind(`${omarchy}/plugins/${id}`)) === "missing" ? [] : [[id, pluginEnabled(text, id)]])));
-    return found.flat();
-  };
-
   const write = async (path: string, settings: Settings) => {
     try {
-      await writeAtomic(a, path, renderBackup(settings, await installedPlugins()));
+      await writeAtomic(a, path, renderBackup(settings, [...(await installedPlugins(a, TRANSFER_PLUGINS))]));
     } catch (error) {
       throw failedAt("write", path, error);
     }
@@ -461,6 +482,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       return null;
     }
     const mine = claim();
+    const pickedBefore = picks;
     const edits: Settings = {};
     importing = { edits, since: settled };
     batch = null;
@@ -481,30 +503,32 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       () => (release(mine), false),
     );
     try {
-      return await applyImport(backup, await turn, shown, edits, mine);
+      return await applyImport(backup, await turn, shown, edits, mine, pickedBefore);
     } finally {
       importing = null;
     }
   };
 
-  const applyImport = async (backup: Backup, { current, copy, next }: { current: Settings; copy: string; next: Settings }, shown: () => Settings, edits: Settings, mine: number): Promise<Settings> => {
+  const applyImport = async (backup: Backup, { current, copy, next }: { current: Settings; copy: string; next: Settings }, shown: () => Settings, edits: Settings, mine: number, pickedBefore: number): Promise<Settings> => {
     const details = [`Previous settings saved to ${short(copy)}`];
     const app = String(backup.settings.quake_app);
     if (app && app !== current.quake_app) details.push(`Quake default app kept unchanged (re-select in Quake Console): ${app}`);
     for (const folder of next.wallpaper_folders as string[]) if ((await fs.kind(folder.replace(/^~(?=\/)/, home))) === "missing") details.push(`Wallpaper folder not found: ${folder}`);
-    const now = new Map(await installedPlugins());
     const failures: string[] = [];
     const attempt = (label: string, work: Promise<unknown>) => work.catch((error) => void failures.push(`${label}: ${reason(error)}`));
     let changed = 0;
-    for (const [id, on] of backup.plugins) {
-      if (!now.has(id) || now.get(id) === on) continue;
-      try {
-        await switchPlugin(id, on);
-        changed++;
-      } catch (error) {
-        failures.push(`Plugin did not change: ${reason(error)}`);
+    await inOrder(async () => {
+      const now = await installedPlugins(a, TRANSFER_PLUGINS);
+      for (const [id, on] of backup.plugins) {
+        if (!now.has(id) || now.get(id) === on || (pickedAt[id] ?? 0) > pickedBefore) continue;
+        try {
+          await switchPlugin(id, on);
+          changed++;
+        } catch (error) {
+          failures.push(`Plugin did not change: ${reason(error)}`);
+        }
       }
-    }
+    });
     await attempt("Hyprland did not reload", run("hyprctl", "reload"));
     await savesDone();
     const restored = () => ({ ...shown(), ...next, ...edits });
@@ -576,12 +600,14 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       fail(problem);
       return events.revert?.({ quake_app: (await known()).quake_app });
     }
-    if (PLUGIN_KEYS[key]) return inOrder(() => switchPlugin(PLUGIN_KEYS[key], value === true));
+    const plugin = PLUGIN_KEYS[key] ?? FLAG_PLUGINS[key];
+    if (plugin) pickedAt[plugin] = ++picks;
+    if (PLUGIN_KEYS[key]) return choosePlugin(plugin, value === true);
     const auto = /^appearance_auto_/.test(key) && settings.appearance_auto === true;
     const theme = key === modeKey(settings);
     const mine = auto || theme ? claim() : 0;
     if (!(await save({ [key]: value }, mine))) return;
-    if (FLAG_PLUGINS[key]) return inOrder(() => switchPlugin(FLAG_PLUGINS[key], value === true));
+    if (FLAG_PLUGINS[key]) return choosePlugin(plugin, value === true);
     if (auto || theme) await track(auto ? runAuto(mine) : applyTheme(() => String(value), mine));
   };
 

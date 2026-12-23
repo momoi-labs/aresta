@@ -1,4 +1,4 @@
-import { Canvas, computed, effect, Image, mount, cleanup, Scroll, setColorScheme, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { Canvas, computed, effect, Image, keymap, mount, cleanup, Scroll, setColorScheme, signal, Text, untracked, View, type InputRef, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import { Application, currentWindow, windowState } from "nsh/desktop";
 import {
@@ -13,9 +13,9 @@ import {
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
 import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
-import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
+import { activeTheme as liveTheme, bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
-import { AUTHORIZATION_HINTS, type AuthorizationState } from "./authorization";
+import { AUTHORIZATION_HINTS, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, TOGGLES, type Scan } from "./doctor";
 import { alpha, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
@@ -27,8 +27,10 @@ import navBack from "./assets/nav-back.svg";
 import navForward from "./assets/nav-forward.svg";
 import manifest from "./nsh.json";
 import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProps } from "./previews";
+import { pluginMissing } from "./plugins";
 import { createPreviewMotion } from "./preview-motion";
 import { createRefresh, sameValue } from "./refresh";
+import { atDefaults, restorePlan } from "./restore";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -52,7 +54,6 @@ export function App() {
   const rootWidth = signal(1040);
   const shortcutError = signal("");
   const notice = signal<{ key: string; text: string }>({ key: "", text: "" });
-  const motion = createPreviewMotion(settings);
   const now = signal(clock());
   const checkedAt = signal(clock());
   const showPassed = signal(false);
@@ -60,6 +61,7 @@ export function App() {
   const galleryExpanded = signal<number[]>([]);
   const gallery = signal<Gallery>(isLinuxRuntime() ? { sources: [], current: "" } : FIXTURE_GALLERY);
   const scan = signal<Scan>(NO_SCAN);
+  const motion = createPreviewMotion(settings, () => scan().still);
   const autoStatus = signal("");
   const authorization = signal<AuthorizationState>(isLinuxRuntime() ? "unknown" : "on");
   const authorizing = signal(false);
@@ -97,20 +99,18 @@ export function App() {
     authorization.set(state);
     settings.set({ ...settings(), authorization_enabled: state === "on" || state === "external" });
   };
+  const authorizationStatus = createAuthorizationStatus(showAuthorization, (on) => authorizing.set(on));
   const refreshAuthorization = async () => {
-    if (snapshot().source !== "host" || authorizing()) return;
-    const state = await (await backend).authorization();
-    if (!authorizing()) showAuthorization(state);
+    if (snapshot().source !== "host") return;
+    const b = await backend;
+    await authorizationStatus.refresh(() => b.authorization());
   };
   const switchAuthorization = async (on: boolean) => {
     if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
     if (authorizing()) return;
-    authorizing.set(true);
     failure.set("");
     const b = await backend;
-    await b.switchAuthorization(on);
-    showAuthorization(await b.authorization());
-    authorizing.set(false);
+    await authorizationStatus.change(() => b.switchAuthorization(on), () => b.authorization());
   };
   const persist = (before: Settings, next: Settings) =>
     void backend.then((b) => {
@@ -157,8 +157,8 @@ export function App() {
   });
 
   if (isLinuxRuntime() && typeof setInterval === "function") {
-    setInterval(() => now.set(clock()), 1000);
-    setInterval(() => (snapshot().source === "host" ? void recheck() : undefined), 15000);
+    const timers = [setInterval(() => now.set(clock()), 1000), setInterval(() => (snapshot().source === "host" ? void recheck() : undefined), 15000)];
+    cleanup(() => timers.forEach((timer) => clearInterval(timer)));
   }
 
   const cells = new Map(Object.keys(DEFAULTS).map((key) => [key, computed(() => settings()[key], { equals: sameValue })]));
@@ -170,7 +170,7 @@ export function App() {
   const shown = new Proxy({} as Settings, { get: (_, key) => effective(String(key)) });
   const win = currentWindow();
   const display = computed(() => screenSize(win.state()?.display?.bounds.size), { equals: (a, b) => a.width === b.width && a.height === b.height });
-  const screen = () => ({ ...display(), consoleArea: Math.max(1, display().height - num("bar_height")) });
+  const screen = () => ({ ...display(), consoleArea: Math.max(1, display().height - ((section() === "quake" && scan().reserved[win.state()?.display?.name ?? ""]) || num("bar_height"))) });
   const set = (key: string, value: Value) => {
     const next = { ...settings(), [key]: value };
     const sc = screen();
@@ -215,12 +215,12 @@ export function App() {
     const on = recording;
     void backend.then((b) => b.record(on));
   });
+  const settle = () => backend.then((b) => b.settle());
+  const leave = () => void settle().finally(() => Application.quit());
   if (isLinuxRuntime()) {
-    const settle = () => backend.then((b) => b.settle());
-    const leave = () => void settle().finally(() => Application.quit());
     win.set({ closeOnPress: false });
     cleanup(win.on("closePress", leave));
-    cleanup(Application.on("quitRequest", leave));
+    cleanup(Application.on("quitRequest", () => (editing() === "" ? leave() : undefined)));
     cleanup(Application.on("quit", settle));
   }
   const refreshPage = (focused: boolean) => {
@@ -258,7 +258,7 @@ export function App() {
   const themes = () => snapshot().themes;
   const themeById = (id: string, dark: boolean): OmarchyTheme => themeFor(snapshot(), id, dark);
   const mode = () => (flag("appearance_auto") ? "auto" : str("appearance_mode") === "dark" ? "dark" : "light");
-  const activeTheme = computed(() => (str("appearance_mode") === "dark" ? themeById(str("dark_theme"), true) : themeById(str("light_theme"), false)));
+  const activeTheme = computed(() => liveTheme(snapshot(), settings()));
 
   effect(() => {
     const t = activeTheme();
@@ -282,9 +282,13 @@ export function App() {
     setColorScheme(mode);
   });
 
+  let scroller: ScrollRef | undefined;
+  let column: ViewRef | undefined;
+  const toTop = () => scroller?.scrollTo({ y: 0, animated: false });
   const go = (id: string) => {
     editing.set("");
     if (id === section()) return;
+    toTop();
     back.set([...back(), section()]);
     forward.set([]);
     section.set(id);
@@ -293,6 +297,7 @@ export function App() {
     const stack = back();
     if (!stack.length) return;
     editing.set("");
+    toTop();
     forward.set([section(), ...forward()]);
     section.set(stack[stack.length - 1]);
     back.set(stack.slice(0, -1));
@@ -301,10 +306,31 @@ export function App() {
     const stack = forward();
     if (!stack.length) return;
     editing.set("");
+    toTop();
     back.set([...back(), section()]);
     section.set(stack[0]);
     forward.set(stack.slice(1));
   };
+  const target = signal("");
+  const reveal = async (row: ViewRef) => {
+    const [found, page, port] = await Promise.all([row.measure(), column?.measure(), scroller?.measure()]);
+    if (!found || !page || !port) return;
+    const top = found.pagePosition.y - page.pagePosition.y - 40;
+    scroller?.scrollTo({ y: Math.max(0, Math.min(top, page.bounds.size.height - port.bounds.size.height)), animated: false });
+  };
+  let searchInput: InputRef | undefined;
+  const searching = signal(false);
+  const leaveSearch = () => {
+    query.set("");
+    searchInput?.blur();
+  };
+  effect(() => {
+    if (searching()) cleanup(keymap.bind({ escape: leaveSearch }, { when: "always", forFocus: true }));
+  });
+  effect(() => {
+    if (editing() !== "") return;
+    cleanup(keymap.bind({ "ctrl+f": () => searchInput?.focus(), "ctrl+w": leave, "alt+left": goBack, "alt+right": goForward }, { when: "always" }));
+  });
 
   const checks = computed(() => (snapshot().source === "host" ? scanChecks(scan()) : snapshot().checks.filter((check) => !reverted().some((entry) => entry.toggle === check.toggle))));
   const issues = () => checks().filter((c) => c.level !== "ok");
@@ -365,19 +391,21 @@ export function App() {
 
   const restorable = () => (section() !== "quake" || quakeActive()) && !current().groups.every((g) => typeof g.requires === "object" && g.requires.plugin !== undefined && !flag(g.requires.plugin));
 
-  const atDefaults = () => {
-    const now = settings();
-    return (PAGES[section()] ?? []).every((key) => (key === "wallpaper_current" ? now[key] === firstWallpaper() : sameValue(now[key], DEFAULTS[key])));
-  };
+  const restoring = () => ({ snap: snapshot(), live: activeTheme(), wallpaper: firstWallpaper() });
 
   function restoreSection() {
-    const r = restoreDefaults(settings(), section());
-    update(section() === "wallpaper" ? { ...r.settings, wallpaper_current: firstWallpaper() || settings().wallpaper_current } : r.settings);
+    const r = restorePlan(settings(), section(), restoring());
+    const retheme = r.retheme;
+    update(r.next);
+    if (retheme) void backend.then((b) => b.change({ ...r.next, appearance_mode: retheme === "dark_theme" ? "dark" : "light" }, retheme));
     notice.set(r.held.length ? { key: "restore", text: `${r.held.map((b) => formatShortcutKeys(b).join("+")).join(", ")} ${r.held.length > 1 ? "are" : "is"} already in use, so ${r.held.length > 1 ? "those shortcuts were" : "that shortcut was"} not restored` } : { key: "", text: "" });
   }
 
   function shortcutControl(row: RowSpec, key: string, disabled: () => boolean) {
     const recording = computed(() => editing() === key && !disabled());
+    effect(() => {
+      if (editing() === key && disabled()) untracked(() => editing.set(""));
+    });
     const modified = () => (canonicalChord(str(key)) ?? str(key)) !== (canonicalChord(String(DEFAULTS[key] ?? "")) ?? String(DEFAULTS[key] ?? ""));
     const recorder = () => (
       <Recorder
@@ -486,7 +514,7 @@ export function App() {
               }
             </View>
           );
-        return <Toggle accessibilityLabel={row.label} checked={effective(key) === true} disabled={disabled()} onChange={(v) => set(key, v)} />;
+        return <Toggle accessibilityLabel={row.label} checked={effective(key) === true} disabled={disabled() || pluginMissing(snapshot(), key)} onChange={(v) => set(key, v)} />;
       case "slider":
         if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={Number(effective(key) ?? 0)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
@@ -496,7 +524,7 @@ export function App() {
       case "schedule":
         return <Segmented accessibilityLabel={row.label} value={String(effective(key) ?? "")} options={row.options ?? []} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "select":
-        return <CompactSelect accessibilityLabel={row.label} value={str(key)} options={row.options ?? []} disabled={disabled()} onChange={(v) => set(key, v)} />;
+        return <CompactSelect accessibilityLabel={row.label} value={String(effective(key) ?? "")} options={row.options ?? []} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "text":
       case "time":
         return (
@@ -545,7 +573,7 @@ export function App() {
             value={str(key)}
             themes={themeList(key)}
             current={themeList(key).find((t) => t.id === str(key)) ?? themeById(str(key), key === "dark_theme")}
-            footer={snapshot().source === "host" ? "~/.config/omarchy/themes" : "Built-in sample themes"}
+            footer={(theme) => theme.folder ?? (snapshot().source === "host" ? "~/.config/omarchy/themes" : "Built-in sample themes")}
             onChange={(id) => set(key, id)}
           />
         );
@@ -567,6 +595,7 @@ export function App() {
     if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
     if (row.type === "app") return saved().detail;
     if (row.key === "authorization_enabled") return authorizing() ? "Switching authorization dialog..." : (AUTHORIZATION_HINTS[authorization()] ?? row.hint);
+    if (row.type === "toggle" && pluginMissing(snapshot(), row.key)) return "Not installed. Run install.sh to add it to ~/.config/omarchy/plugins.";
     if (unpowered(row)) return "This computer has no battery";
     return row.hint;
   }
@@ -585,7 +614,13 @@ export function App() {
 
   function found(row: RowSpec, item: JSX.Element): JSX.Element {
     const marked = () => highlight() === `${section()}:${row.label}`;
-    return <View class={marked() ? "rounded-[12px] bg-accent-surface" : ""} accessibilityLabel={marked() ? `Found: ${row.label}` : undefined}>{item}</View>;
+    let view: ViewRef | undefined;
+    effect(() => {
+      if (target() !== `${section()}:${row.label}`) return;
+      untracked(() => target.set(""));
+      setTimeout(() => (view ? void reveal(view) : undefined), 0);
+    });
+    return <View ref={(v: ViewRef) => void (view = v)} class={marked() ? "rounded-[12px] bg-accent-surface" : ""} accessibilityLabel={marked() ? `Found: ${row.label}` : undefined}>{item}</View>;
   }
 
   function renderGroup(group: Group) {
@@ -878,7 +913,7 @@ export function App() {
   const searchBox = (
     <View class="h-[30px] rounded-full bg-secondary border border-foreground/[0.018] focus-within:border-primary pl-[9px] pr-2.5 flex-row items-center gap-1.5">
       <Image src={find} class="w-3.5 h-3.5 tint-muted-foreground" />
-      <BaseInput accessibilityLabel="Search" placeholder="Search" value={query()} onChange={(e) => query.set(e.value)} class="flex-1 h-[26px] bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground" />
+      <BaseInput ref={(v: InputRef) => void (searchInput = v)} accessibilityLabel="Search" placeholder="Search" value={query()} onFocus={() => searching.set(true)} onBlur={() => searching.set(false)} onChange={(e) => query.set(e.value)} class="flex-1 h-[26px] bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground" />
     </View>
   );
 
@@ -891,6 +926,7 @@ export function App() {
             query.set("");
             go(h.section);
             highlight.set(`${h.section}:${h.label}`);
+            target.set(`${h.section}:${h.label}`);
           }}
           class="h-10 px-2 rounded-[10px] hover:bg-foreground/6 flex-row items-center gap-[9px]"
         >
@@ -982,13 +1018,13 @@ export function App() {
         {() => (notice().key === "restore" ? <Text class="px-2.5 text-[12px] leading-[17px] text-danger">{notice().text}</Text> : null)}
         <View class="flex-row justify-end gap-2.5">
           {id === "quake" ? <ActionButton label="Preview Quake" disabled={!quakeActive()} onPress={() => void backend.then((b) => b.previewQuake())} /> : null}
-          <ActionButton label="Restore Defaults" disabled={atDefaults() || !restorable()} onPress={restoreSection} />
+          <ActionButton label="Restore Defaults" disabled={atDefaults(settings(), section(), restoring()) || !restorable()} onPress={restoreSection} />
         </View>
       </View>
     );
 
   const content = () => (
-    <View class={isPhoneViewport() ? "w-full p-4" : "w-full pl-2 pr-6 pt-0 pb-6"}>
+    <View ref={(v: ViewRef) => void (column = v)} class={isPhoneViewport() ? "w-full p-4" : "w-full pl-2 pr-6 pt-0 pb-6"}>
       <View class="w-full max-w-[720px] gap-5 pt-0.5">
         {() => {
           const id = section();
@@ -1007,7 +1043,7 @@ export function App() {
       headerStart={header}
       accessibilityLabel="Aresta Settings"
     >
-      <Scroll class="flex-1">{content()}</Scroll>
+      <Scroll ref={(v: ScrollRef) => void (scroller = v)} class="flex-1">{content()}</Scroll>
     </AppShell>
   );
 
@@ -1016,7 +1052,7 @@ export function App() {
       {sidebar()}
       <View class="flex-1 min-w-0">
         <View class="h-[54px] pl-2 pr-6 pb-0 justify-center">{header}</View>
-        <Scroll class="flex-1">{content()}</Scroll>
+        <Scroll ref={(v: ScrollRef) => void (scroller = v)} class="flex-1">{content()}</Scroll>
       </View>
     </View>
   );

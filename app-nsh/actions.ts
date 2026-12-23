@@ -26,6 +26,8 @@ export interface HostActions {
   home: string;
   configHome: string;
   stateHome: string;
+  omarchyPath: string;
+  session: string | null;
   fs: HostFiles;
   run(command: string, args: string[]): Promise<CommandResult>;
   copy(text: string): void;
@@ -39,6 +41,10 @@ const IMAGE_TYPES = ["jpg", "jpeg", "png", "gif", "bmp", "webp"];
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? "";
 
 export const xdgRoot = (value: string | undefined, fallback: string) => (value?.startsWith("/") ? value.replace(/(.)\/+$/, "$1") : fallback);
+
+export const omarchyRoot = (value: string | undefined) => value || "/usr/share/omarchy";
+
+const sessionFolder = (env: Record<string, string | undefined>) => (env.XDG_RUNTIME_DIR && env.HYPRLAND_INSTANCE_SIGNATURE ? `${env.XDG_RUNTIME_DIR}/hypr/${env.HYPRLAND_INSTANCE_SIGNATURE}` : null);
 
 export const sandboxed = (error: unknown) => codeOf(error) === "ERR_ACCESS_DENIED";
 
@@ -67,7 +73,7 @@ export interface MemoryActions extends HostActions {
   chosen: { image?: { name: string; data: Uint8Array }; settings?: string; save?: string; file?: string; folder?: string };
 }
 
-export function memoryActions(home = "/home/seba", tree: Record<string, string> = {}, env: { XDG_CONFIG_HOME?: string; XDG_STATE_HOME?: string } = {}): MemoryActions {
+export function memoryActions(home = "/home/seba", tree: Record<string, string> = {}, env: Record<string, string | undefined> = {}): MemoryActions {
   const files = new Map<string, string | Uint8Array>(Object.entries(tree));
   const links = new Map<string, string>();
   const log: string[] = [];
@@ -88,6 +94,8 @@ export function memoryActions(home = "/home/seba", tree: Record<string, string> 
     home,
     configHome: xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`),
     stateHome: xdgRoot(env.XDG_STATE_HOME, `${home}/.local/state`),
+    omarchyPath: omarchyRoot(env.OMARCHY_PATH),
+    session: sessionFolder(env),
     files,
     links,
     log,
@@ -166,6 +174,8 @@ export async function liveActions(env: Record<string, string | undefined> = proc
     home,
     configHome: xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`),
     stateHome: xdgRoot(env.XDG_STATE_HOME, `${home}/.local/state`),
+    omarchyPath: omarchyRoot(env.OMARCHY_PATH),
+    session: sessionFolder(env),
     fs: {
       text: (path) => fs.readFile(path, "utf8"),
       bytes,

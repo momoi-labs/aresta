@@ -3,6 +3,7 @@ import type { Backend, Gallery } from "./backend";
 import type { OmarchyTheme, Settings } from "./data";
 import { scanHost, type Scan } from "./doctor";
 import { refreshHostSnapshot, type HostSnapshot } from "./host";
+import { withPlugins } from "./plugins";
 
 interface Cell<T> {
   (): T;
@@ -47,7 +48,7 @@ export function createRefresh(h: RefreshHost) {
     const b = await h.backend;
     const fresh = b.watch();
     if (!fresh()) return;
-    const next = await h.load();
+    const next = await withPlugins(await h.load(), await h.actions);
     const status = await b.autoStatus();
     if (!fresh()) return void rescan();
     if (!next.problem) b.confirm(next.settings);

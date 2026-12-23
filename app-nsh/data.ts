@@ -9,6 +9,7 @@ export interface OmarchyTheme {
   accent: string;
   ansi: string[];
   light: boolean;
+  folder?: string;
   selection?: string;
   darker_background?: string;
   dark_background?: string;
@@ -424,9 +425,11 @@ export function themeName(id: string): string {
   return id.split(/[-_ ]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 
+export const safeThemeName = (name: string) => !/[/\\\0]/.test(name) && !["", ".", ".."].includes(name.trim());
+
 export function themeFromColors(id: string, text: string, light?: boolean): OmarchyTheme | null {
   const c = parseColors(text);
-  if (!c.background || !c.foreground || !c.accent) return null;
+  if (!c.background || !c.foreground) return null;
   const named = ANSI_NAMES.map((n) => c[n]).filter((v): v is string => !!v);
   const ansi = named.length ? named : [1, 2, 3, 4, 5, 6, 7].map((i) => c[`color${i}`]).filter((v): v is string => !!v);
   return {
@@ -434,7 +437,7 @@ export function themeFromColors(id: string, text: string, light?: boolean): Omar
     name: themeName(id),
     background: c.background,
     foreground: c.foreground,
-    accent: c.accent,
+    accent: c.accent ?? c.blue ?? "#0a84ff",
     ansi,
     light: parseMode(text) ?? light ?? luminance(c.background) > 0.5,
     ...Object.fromEntries(PALETTE_TOKENS.filter((k) => c[k]).map((k) => [k, c[k]])),

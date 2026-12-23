@@ -382,9 +382,10 @@ export function ThemeWindow(props: { t: OmarchyTheme; w: number; h: number }) {
   );
 }
 
-export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; current: OmarchyTheme; label: string; footer: string; onChange: (id: string) => void }) {
+export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; current: OmarchyTheme; label: string; footer: (theme: OmarchyTheme) => string; onChange: (id: string) => void }) {
   const open = signal(false);
   const hovered = signal("");
+  const pointed = () => props.themes.find((t) => t.id === hovered()) ?? props.current;
   return (
     <Popover
       open={open()}
@@ -420,7 +421,7 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
                   props.onChange(t.id);
                   open.set(false);
                 }}
-                onPointerEnter={() => hovered.set(t.id)}
+                onMouseEnter={() => hovered.set(t.id)}
                 class="group w-[112px] h-[100px] pt-2 items-center"
               >
                 <View class="absolute inset-0.5 rounded-[10px] group-hover:bg-foreground/6" />
@@ -433,8 +434,8 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
           </View>
         </Scroll>
         <View class="h-[30px] px-1.5 border-t border-border flex-row items-center gap-2">
-          <Text class="text-[11px] font-bold text-muted-foreground">{(props.themes.find((t) => t.id === hovered()) ?? props.current).name}</Text>
-          <Text class="text-[11px] text-muted-foreground">{props.footer}</Text>
+          <Text class="text-[11px] font-bold text-muted-foreground">{pointed().name}</Text>
+          <Text class="text-[11px] text-muted-foreground">{props.footer(pointed())}</Text>
         </View>
       </View>
     </Popover>
