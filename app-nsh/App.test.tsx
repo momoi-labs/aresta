@@ -2002,6 +2002,82 @@ describe("aresta-settings review regressions", () => {
     expect(counts).toEqual([1, 1, 1, 1, 1]);
   });
 
+  test("repeated imports without a theme do not pile up requests", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    a.chosen.settings = renderBackup(own, []);
+    const counts: number[] = [];
+    for (let n = 0; n < 4; n++) {
+      expect((await b.importSettings(() => own))?.light_theme).toBe("");
+      counts.push(b.requests());
+    }
+    expect(counts.every((count) => count <= 1)).toBe(true);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual([]);
+  });
+
+  test("Dark then Light goes back to the live theme that was never saved", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const { b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: "nosferatu-light\n" });
+    const live = FIXTURE_THEMES.find((t) => t.id === "nosferatu-light")!;
+    const { settings } = bootState({ ...emptySnapshot(), source: "host", settings: own, themes: FIXTURE_THEMES, current: live, currentName: "nosferatu-light" }, DEFAULTS);
+    expect([settings.appearance_mode, settings.light_theme]).toEqual(["light", "nosferatu-light"]);
+    b.confirm(own);
+    const dark = chooseMode(settings, "dark")!;
+    await b.applyMode(dark, settings);
+    await b.applyMode(chooseMode(dark, "light")!, dark);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set aresta-dark", "omarchy-theme-set nosferatu-light"]);
+    expect(readSettings(saved()).light_theme).toBe("aresta-light");
+  });
+
+  test("Dark pressed during Import applies the imported dark theme", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    a.chosen.settings = renderBackup({ ...own, dark_theme: "nosferatu" }, []);
+    const dark = { ...own, appearance_mode: "dark" };
+    let pressed: Promise<void> | undefined;
+    a.replies["hyprctl reload"] = () => {
+      pressed ??= b.applyMode(dark, own);
+      return {};
+    };
+    await b.importSettings(() => (pressed ? dark : own));
+    await pressed;
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set nosferatu"]);
+  });
+
+  test("a theme that fails to save while Dark is starting never cancels Dark", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const dark = { ...own, appearance_mode: "dark" };
+    const start = () => {
+      const host = backendOn({ [SETTINGS_FILE]: serialize(own) });
+      const write = host.a.fs.write;
+      host.a.fs.write = async (path, data) => (String(data).includes('dark_theme = "nosferatu"') ? refused() : write(path, data));
+      return { ...host, pick: () => host.b.change({ ...dark, dark_theme: "nosferatu" }, "dark_theme") };
+    };
+    const applied = async ({ a, b, commands, reverts }: ReturnType<typeof start>) => {
+      await b.idle();
+      expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set aresta-dark"]);
+      expect(a.files.get(THEME_NAME)).toBe("aresta-dark\n");
+      expect(reverts).toEqual([{ dark_theme: "aresta-dark" }]);
+    };
+    const reading = start();
+    const text = reading.a.fs.text;
+    let picked: Promise<unknown> | undefined;
+    reading.a.fs.text = async (path) => {
+      if (path === SETTINGS_FILE) picked ??= reading.pick();
+      return text(path);
+    };
+    await reading.b.applyMode(dark, own);
+    await picked;
+    await applied(reading);
+    for (let steps = 0; steps < 40; steps++) {
+      const host = start();
+      const switching = host.b.applyMode(dark, own);
+      for (let n = 0; n < steps; n++) await Promise.resolve();
+      await Promise.all([switching, host.pick()]);
+      await applied(host);
+    }
+  });
+
   test("a refresh during a wallpaper change never brings the old wallpaper back", async () => {
     const link = `${HOME}/.local/state/omarchy/current/background`;
     const { a, b } = backendOn({ [SETTINGS_FILE]: serialize(DEFAULTS), "/w/old.png": "old", "/w/new.png": "new" }, (host) => host.links.set(link, "/w/old.png"));

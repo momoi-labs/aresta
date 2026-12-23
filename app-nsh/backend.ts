@@ -161,7 +161,13 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   const known = () => saved().catch(() => confirmed);
 
   let batch: { changes: Settings; requests: number[]; edits: Settings | null } | null = null;
-  let importing: Settings | null = null;
+  let importing: { edits: Settings; since: number } | null = null;
+  let settled = 0;
+  const settledAt: Record<string, number> = {};
+  const settleKeys = (keys: string[]) => {
+    settled++;
+    for (const key of keys) settledAt[key] = settled;
+  };
   let request = 0;
   const wanted = new Set<number>();
   const claim = () => {
@@ -222,6 +228,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       const kept = await known();
       events.revert?.(Object.fromEntries(Object.keys(changes).filter((key) => !(key in (batch?.changes ?? {}))).map((key) => [key, kept[key]])));
       throw failedAt("save", settingsPath, error);
+    } finally {
+      settleKeys(Object.keys(changes));
     }
     lastSave = Date.now();
     const keys = Object.keys(changes);
@@ -240,14 +248,16 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       return saving;
     }
     if (!Object.keys(kept).length) return Promise.resolve(true);
-    const next = (batch = { changes: kept, requests: [mine], edits: importing });
+    const next = (batch = { changes: kept, requests: [mine], edits: importing?.edits ?? null });
     saving = hold(track(saving.then(() => flush(next))).then((done) => done === true));
     return saving;
   };
 
-  const savesDone = async () => {
+  const afterSaves = async <T,>(work: () => Promise<T>): Promise<T> => {
     for (let last: typeof saving | null = null; last !== saving; ) await (last = saving);
+    return work();
   };
+  const savesDone = () => afterSaves(async () => undefined);
 
   const covered = (layers: string) => {
     const monitors = `\n${layers}`.split("\nMonitor ").slice(1);
@@ -334,11 +344,12 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
   };
 
-  const applyTheme = (choose: () => string | Promise<string>, mine: number): Promise<boolean> =>
-    inTurn(async () => {
-      await savesDone();
+  const inTurnAfterSaves = <T,>(work: () => Promise<T>) => inTurn(() => afterSaves(work));
+
+  const applyTheme = (choose: () => string, mine: number): Promise<boolean> =>
+    inTurnAfterSaves(async () => {
       accept(mine);
-      const slug = await choose();
+      const slug = choose();
       if (replaced(mine) || (await currentTheme()) === slug) return true;
       await frozen(async () => {
         await prepareWallpaper(slug).catch(() => undefined);
@@ -348,11 +359,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       return true;
     });
 
-  const modeSlug = (settings: Settings) => String(settings.appearance_mode === "dark" ? settings.dark_theme : settings.light_theme);
+  const modeKey = (settings: Settings) => (settings.appearance_mode === "dark" ? "dark_theme" : "light_theme");
+  const modeSlug = (settings: Settings) => String(settings[modeKey(settings)]);
 
   const runAuto = (mine: number): Promise<boolean> =>
-    inTurn(async () => {
-      await savesDone();
+    inTurnAfterSaves(async () => {
       accept(mine);
       if (replaced(mine) || (await saved()).appearance_auto !== true) return true;
       if ((await a.run("aresta-settings", ["--auto", "--force"])).code !== 0) await run("systemctl", "--user", "start", "aresta-auto.service");
@@ -362,11 +373,13 @@ export function createBackend(a: HostActions, events: BackendEvents) {
 
   const applyMode = async (next: Settings, before: Settings) => {
     const mine = claim();
+    const since = importing?.since ?? settled;
+    const key = modeKey(next);
     const auto = next.appearance_auto === true;
     const switched = auto !== (before.appearance_auto === true);
     const kept = !switched || (await save({ appearance_auto: auto }, mine));
     if (kept && auto && !switched) return accept(mine);
-    const target = async () => modeSlug({ ...(await known()), appearance_mode: next.appearance_mode });
+    const target = () => String(((settledAt[key] ?? 0) > since ? confirmed : next)[key]);
     const done = kept && (await track(auto ? runAuto(mine) : applyTheme(target, mine)));
     if (!done && !replaced(mine)) events.revert?.({ appearance_mode: before.appearance_mode });
   };
@@ -449,7 +462,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
     const mine = claim();
     const edits: Settings = {};
-    importing = edits;
+    importing = { edits, since: settled };
     batch = null;
     const turn = saving.then(async () => {
       const current = await saved();
@@ -460,6 +473,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
         throw failedAt("save", settingsPath, error);
       });
       wrote(next);
+      settleKeys(Object.keys(next));
       return { current, copy, next };
     });
     saving = turn.then(
@@ -496,6 +510,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const restored = () => ({ ...shown(), ...next, ...edits });
     if (restored().appearance_auto === true) await attempt("Automatic theme did not change", runAuto(mine));
     else if (modeSlug(restored())) await attempt("Theme did not change", applyTheme(() => modeSlug(restored()), mine));
+    else release(mine);
     await savesDone();
     if (failures.length) fail("Settings were saved, but some changes were not applied", [...failures, ...details]);
     else say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details, short(copy));
@@ -559,7 +574,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
     if (PLUGIN_KEYS[key]) return inOrder(() => switchPlugin(PLUGIN_KEYS[key], value === true));
     const auto = /^appearance_auto_/.test(key) && settings.appearance_auto === true;
-    const theme = key === (settings.appearance_mode === "dark" ? "dark_theme" : "light_theme");
+    const theme = key === modeKey(settings);
     const mine = auto || theme ? claim() : 0;
     if (!(await save({ [key]: value }, mine))) return;
     if (FLAG_PLUGINS[key]) return inOrder(() => switchPlugin(FLAG_PLUGINS[key], value === true));
