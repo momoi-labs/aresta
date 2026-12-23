@@ -31,8 +31,7 @@ THEMES_DIR="$HOME/.config/omarchy/themes"
 HOOK_SOURCE="$REPO/hooks/aresta-wallpaper"
 HOOK_LINK="$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper"
 LAST_THEME_FILE="$HOME/.local/state/omarchy/aresta-last-theme"
-APP_BIN="$HOME/.local/bin/aresta-settings"
-APP_DESKTOP="$HOME/.local/share/applications/aresta-settings.desktop"
+source "$REPO/scripts/settings-files.sh"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
 APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
@@ -142,8 +141,17 @@ fi
 
 hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
 
+clean_settings_desktops
+if settings_desktop "$APP_DESKTOP"; then
+  rm -f "$APP_DESKTOP"
+fi
+if managed_settings; then
+  say "Removing $APP_DIR"
+  rm -rf "$APP_DIR"
+fi
+
 ICON_REMOVED=false
-for file in "$APP_BIN" "$APP_DESKTOP" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
+for file in "$APP_BIN" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
   if [[ -f $file ]]; then
     say "Removing $file"
     rm "$file"

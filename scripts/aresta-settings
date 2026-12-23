@@ -1,0 +1,10 @@
+#!/bin/bash
+
+settings="$HOME/.local/lib/aresta/settings"
+if [[ ${1:-} == --auto ]]; then
+  shift
+  exec "$settings/aresta-auto" "$@"
+fi
+unset NSH_APP_DIR
+export PATH="$HOME/.local/state/aresta/polkit/current:$HOME/.local/bin:$PATH"
+exec "$settings/ArestaSettings" "$@"

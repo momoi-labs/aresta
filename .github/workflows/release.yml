@@ -58,7 +58,7 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build Arch Linux x86_64 binary
+    name: Package Aresta Settings for Arch Linux x86_64
     needs: validate
     runs-on: ubuntu-latest
     container: archlinux:latest
@@ -66,7 +66,7 @@ jobs:
       contents: read
     steps:
       - name: Install Arch build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
+        run: pacman -Syu --noconfirm --needed git gtk4 jq mise python
 
       - name: Check out the tagged commit
         uses: actions/checkout@v4
@@ -74,38 +74,37 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
 
-      - name: Verify lockfile is committed and current
+      - name: Package the Linux app and check shared libraries
         run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          cargo metadata --manifest-path app/Cargo.toml --locked --format-version 1 >/dev/null
-          git diff --exit-code -- app/Cargo.lock
+          mise trust
+          mise install nsh@0.10.1
+          mise x nsh@0.10.1 -- bash scripts/package-settings.sh "$RUNNER_TEMP/settings"
+          git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- app-nsh/nsh.lock
 
-      - name: Build release binary
-        run: cargo build --release --locked --manifest-path app/Cargo.toml
-
-      - name: Strip, package, and verify archive
+      - name: Create and verify archive
         run: |
           set -euo pipefail
           version="${{ needs.validate.outputs.version }}"
           pkg="aresta-settings-v${version}-linux-x86_64"
           archive="${pkg}.tar.gz"
-          strip app/target/release/aresta-settings
-          rm -rf dist stage verify
-          mkdir -p dist "stage/${pkg}" verify
-          install -m 755 app/target/release/aresta-settings "stage/${pkg}/aresta-settings"
-          install -m 644 LICENSE "stage/${pkg}/LICENSE"
-          tar -C stage -czf "dist/${archive}" "${pkg}"
-          (cd dist && sha256sum "${archive}" > SHA256SUMS)
-          tar -xzf "dist/${archive}" -C verify
-          binary="verify/${pkg}/aresta-settings"
-          test -x "$binary"
-          file "$binary"
-          if ldd "$binary" | grep -q "not found"; then
-            ldd "$binary" >&2
-            exit 1
-          fi
-          (cd dist && sha256sum -c SHA256SUMS)
+          stage="$RUNNER_TEMP/settings"
+          mv "$stage/Aresta Settings" "$stage/$pkg"
+          mkdir -p dist "$stage/verify"
+          tar -C "$stage" -czf "dist/$archive" "$pkg"
+          (cd dist && sha256sum "$archive" > SHA256SUMS && sha256sum -c SHA256SUMS)
+          tar -xzf "dist/$archive" -C "$stage/verify"
+          app="$stage/verify/$pkg"
+          bash scripts/check-settings.sh "$app"
+          export HOME="$stage/home"
+          unset XDG_CONFIG_HOME
+          mkdir -p "$HOME/.local/lib/aresta" "$HOME/.local/bin"
+          mv "$app" "$HOME/.local/lib/aresta/settings"
+          install -m755 "$HOME/.local/lib/aresta/settings/aresta-settings" "$HOME/.local/bin/"
+          "$HOME/.local/bin/aresta-settings" --auto
+          test -f "$HOME/.local/state/aresta/auto-status"
+          touch "$HOME/.local/state/aresta/auto-transition"
+          "$HOME/.local/bin/aresta-settings" --auto --force
+          test ! -e "$HOME/.local/state/aresta/auto-transition"
 
       - name: Upload release dist
         uses: actions/upload-artifact@v4

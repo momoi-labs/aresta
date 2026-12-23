@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 
 const menu = readFileSync(new URL("../plugins/menu/Menu.qml", import.meta.url), "utf8")
-const settings = readFileSync(new URL("../app/qml/Main.qml", import.meta.url), "utf8")
+const settings = readFileSync(new URL("../app-nsh/previews.tsx", import.meta.url), "utf8")
 const controlCenter = readFileSync(new URL("../plugins/control-center/ControlCenterView.qml", import.meta.url), "utf8")
 
 const alphaFor = (panelsAlpha) => 0.84 + Math.max(0, Math.min(1, (panelsAlpha - 0.3) / 0.7)) * 0.15
@@ -19,8 +19,10 @@ test("search card uses the Control Center opacity floor", () => {
 })
 
 test("settings preview of the search card uses the same opacity floor", () => {
-  assert.match(settings, /: 0\.84 \+ Math\.max\(0, Math\.min\(1, \(panelAlpha - 0\.3\) \/ 0\.7\)\) \* 0\.15/)
-  assert.match(settings, /Qt\.alpha\(look\.background, spot\.effectiveAlpha\)/)
+  assert.match(settings, /clamp\(num\(s, "panels_opacity"\) \/ 100, 0\.3, 1\)/)
+  assert.match(settings, /const t = \(panelAlpha\(s\) - 0\.3\) \/ 0\.7;/)
+  assert.match(settings, /: 0\.84 \+ t \* 0\.15/)
+  assert.match(settings, /SearchPreview[\s\S]*?alpha\(p\.t\.background, effectiveAlpha\(p\.s\)\)/)
 })
 
 test("search card has an elevation shadow that meets its border", () => {

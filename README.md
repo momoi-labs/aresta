@@ -302,8 +302,8 @@ working when you switch back to the Omarchy bar.
 
 ![Doctor in Aresta Settings, with health checks and Backup & Restore](docs/media/settings.png)
 
-Aresta Settings is a small app with one section for each part. Open it from
-the app launcher.
+Open **Aresta Settings** from the app launcher or run `aresta-settings`.
+The optional Linux app uses GTK 4, nsh and kiso-nsh.
 
 | Section | What you set |
 | --- | --- |
@@ -328,15 +328,22 @@ default.
 
 Changes apply at once. The app saves them to
 `~/.config/aresta/settings.toml`, which the Hyprland config and shell plugins
-read. Without that file (or without Aresta Settings installed), every option
-keeps its default.
+read. If the file is missing, Aresta uses the defaults.
 
-Aresta Settings is optional and written in Rust with
-[cxx-qt](https://github.com/KDAB/cxx-qt) and QML. To build it by hand you need
-Rust (`cargo`), Qt 6 and the Qt 6 shader tools (`qt6-shadertools`, for `qsb`):
+The timer runs `aresta-settings --auto` every minute. This calls a Python 3
+helper without opening the app. To apply the current schedule again after a
+manual theme change, run `aresta-settings --auto --force`. Both commands leave
+your theme alone when Auto is off.
+
+To check and package the app from a checkout with mise, run these commands.
+The package includes the GTK runner, QuickJS bundle and assets. Keep the
+runner next to its `nsh/` directory.
 
 ```sh
-cargo build --release --manifest-path app/Cargo.toml
+mise trust
+npm run check:settings:nsh
+mise x nsh@0.10.1 -- bash scripts/package-settings.sh app-nsh/.nsh/out
+"app-nsh/.nsh/out/Aresta Settings/ArestaSettings"
 ```
 
 ## Install
@@ -364,23 +371,24 @@ cd aresta
 ./install.sh
 ```
 
-On x86_64, `./install.sh` downloads the prebuilt Aresta Settings binary from the
-GitHub release and verifies its `SHA256SUMS` checksum, falling back to building
-from source (with `cargo` or `mise`) if the download fails or on other
-architectures. Pass `--build-from-source` to skip the download and compile from
-source, or `--without-settings` to skip Aresta Settings (and its desktop entry,
-icon and Auto appearance timer). If neither the download nor `cargo`/`mise` is
-available, `./install.sh` skips Aresta Settings automatically. All seven plugins,
-Hyprland rules, themes and `~/.config/aresta/settings.toml` defaults work
-without it.
+On x86_64, `./install.sh` downloads the Settings package for the checkout's
+version. It verifies the archive against `SHA256SUMS` and checks the runner's
+shared libraries with `ldd`. Settings needs GTK 4.14 or newer.
 
-What `./install.sh` does:
+If the download or verification fails, or on another architecture, the
+installer packages `app-nsh/` with `nsh` or uses mise to run nsh 0.10.1.
+Pass `--build-from-source` to go straight to this step. If packaging fails
+or neither tool is available, the installer warns you and continues.
+Use `--without-settings` to skip the app, launcher, icon and Auto timer.
+All seven plugins, Hyprland rules and themes work without the app.
+
+The installer takes these steps.
 
 - Validates every target symlink before cloning or changing anything, refusing
   non-Aresta files or links, and asks with `gum confirm` before upgrading an
   existing install or migrating symlinks (including legacy plugin layouts) from
   another checkout. Pass `-y` / `--yes` to confirm automatically without
-  prompting; your `settings.toml` and `hyprland.lua` stay intact.
+  prompting. Your `settings.toml` and `hyprland.lua` stay intact.
 - Uses the precompiled transition shaders in `plugins/animations/shaders/`.
   If they are missing, `scripts/build-shaders.sh` builds them with `qsb`
   from `qt6-shadertools`.
@@ -411,17 +419,17 @@ What `./install.sh` does:
   and Aresta keeps working, with round corners under the title bar and an even
   shadow. Run `./install.sh` again after a Hyprland update, because the plugin
   only loads in the Hyprland version it was built for.
-- Unless `--without-settings` is passed, downloads the prebuilt Aresta Settings
-  binary on x86_64 (or builds it from source with `cargo` or `mise` when
-  `--build-from-source` is passed, on other architectures, or if the download
-  fails) and installs `~/.local/bin/aresta-settings`, its
-  launcher entry in `~/.local/share/applications`, its icon in
-  `~/.local/share/icons/hicolor/scalable/apps`, and the `aresta-auto` systemd
-  user timer (`aresta-settings --auto` every minute for Auto appearance). Auto
-  reads your location from `~/.local/state/omarchy/settings/weather.json`, else
-  from `https://geo.omarchy.org/`, and computes sunrise and sunset on your
-  computer. With a Custom schedule, Auto uses your local time and needs no
-  location.
+- Installs the Settings package and Python helper in
+  `~/.local/lib/aresta/settings/` and the launcher in
+  `~/.local/bin/aresta-settings`. The desktop entry in
+  `~/.local/share/applications/dev.momoi-labs.aresta.settings.desktop`
+  matches the GTK app ID and uses the Aresta icon in
+  `~/.local/share/icons/hicolor/scalable/apps/`.
+- Enables the `aresta-auto` systemd user timer with Settings. For sunrise
+  and sunset, Auto reads `~/.local/state/omarchy/settings/weather.json`
+  first. If needed, it gets coordinates from `https://geo.omarchy.org/`
+  and caches them for 24 hours. The custom schedule uses local time and
+  needs no location.
 - Restarts the Omarchy shell. Re-running the script safely updates an existing
   install while keeping your settings.
 
@@ -441,9 +449,9 @@ Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
 Control Center, the app switcher and the animations, removes the seven plugin
 links (including any legacy ones), the theme links, the hook link, the
-`require` line, the Hyprland link, the Aresta Settings binary, launcher entry
-and icon, the `aresta-windows` plugin and the `aresta-auto` timer, then
-reloads Hyprland. It keeps your settings file, and you can remove
+`require` line, the Hyprland link, the Settings package, Python helper, launcher,
+desktop entry and icon, the `aresta-windows` plugin and the `aresta-auto` timer.
+It then reloads Hyprland. It keeps your settings file, and you can remove
 `~/.local/share/aresta` afterwards if you want.
 
 ## Credits

@@ -84,16 +84,16 @@ Options:
   --without-settings   Skip installing Aresta Settings, its desktop entry,
                        icon, and Auto appearance timer.
   --build-from-source  Build Aresta Settings from source instead of downloading
-                       the prebuilt release binary.
+                       the prebuilt release package.
   -y, --yes            Auto-confirm upgrading or migrating an existing
                        installation without prompting.
   -v, --verbose        Stream full build and shell output instead of logging it.
   -h, --help           Show this help message and exit.
 
-On x86_64, install.sh downloads the prebuilt Aresta Settings binary for the
+On x86_64, install.sh downloads the prebuilt Aresta Settings package for the
 repo's version and verifies its SHA-256 checksum, falling back to building
-from source (with cargo, or mise using mise.toml) if the download fails.
-If neither cargo nor mise is available, Aresta Settings is skipped.
+from source (with nsh or mise) if the download fails.
+If neither nsh nor mise is available, Aresta Settings is skipped.
 EOF
 }
 
@@ -441,7 +441,11 @@ if [[ -z $REPO ]]; then
 fi
 
 SETTINGS_TMP=""
+SETTINGS_STAGE=""
 cleanup() {
+  if [[ -n $SETTINGS_STAGE ]]; then
+    rm -rf "$SETTINGS_STAGE"
+  fi
   if [[ -n $SETTINGS_TMP ]]; then
     rm -rf "$SETTINGS_TMP"
   fi
@@ -483,8 +487,7 @@ THEMES_DIR="$HOME/.config/omarchy/themes"
 HOOK_SOURCE="$REPO/hooks/aresta-wallpaper"
 HOOK_LINK="$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper"
 LAST_THEME_FILE="$HOME/.local/state/omarchy/aresta-last-theme"
-APP_BIN="$HOME/.local/bin/aresta-settings"
-APP_DESKTOP="$HOME/.local/share/applications/aresta-settings.desktop"
+source "$REPO/scripts/settings-files.sh"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
 APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
@@ -592,17 +595,17 @@ else
 fi
 
 INSTALL_SETTINGS=false
-SETTINGS_BIN=""
+SETTINGS_PACKAGE=""
 if [[ $WITHOUT_SETTINGS == true ]]; then
   skip "aresta-settings (--without-settings)"
   hint "all 7 plugins and ~/.config/aresta/settings.toml work without it"
 else
+  SETTINGS_TMP="$(mktemp -d)"
   if [[ $BUILD_FROM_SOURCE == false && $(uname -m) == x86_64 ]]; then
     APP_VERSION="$(jq -r '.version // empty' "$REPO/package.json" 2>/dev/null || true)"
     if [[ -z $APP_VERSION ]]; then
       warn "could not read version from package.json; falling back to source build"
     else
-      SETTINGS_TMP="$(mktemp -d)"
       APP_PKG="aresta-settings-v${APP_VERSION}-linux-x86_64"
       if run_step "Downloading" "aresta-settings v$APP_VERSION" \
         bash -c '
@@ -626,22 +629,10 @@ else
           fi
           curl -fsSL --proto "=https" --connect-timeout 15 -o "$dest/$archive" "$base/$archive"
           (cd "$dest" && sha256sum -c - <<<"$checksum_line")
-          tar -xzf "$dest/$archive" -C "$dest"
-          bin="$dest/$pkg/aresta-settings"
-          if [[ ! -f $bin || -L $bin || ! -x $bin ]]; then
-            printf "expected executable %s not found in archive\n" "$pkg/aresta-settings" >&2
-            exit 1
-          fi
-          if ! ldd_out="$(LC_ALL=C ldd "$bin" 2>&1)"; then
-            printf "%s\n" "$ldd_out" >&2
-            exit 1
-          fi
-          if grep -q "not found" <<<"$ldd_out"; then
-            printf "%s\n" "$ldd_out" >&2
-            exit 1
-          fi
-        ' _ "$APP_VERSION" "$SETTINGS_TMP"; then
-        SETTINGS_BIN="$SETTINGS_TMP/$APP_PKG/aresta-settings"
+          tar -xzf "$dest/$archive" -C "$dest" -- "$pkg"
+          bash "$3/scripts/check-settings.sh" "$dest/$pkg"
+        ' _ "$APP_VERSION" "$SETTINGS_TMP" "$REPO"; then
+        SETTINGS_PACKAGE="$SETTINGS_TMP/$APP_PKG"
         INSTALL_SETTINGS=true
       else
         warn "aresta-settings v$APP_VERSION download failed; falling back to source build"
@@ -650,41 +641,32 @@ else
   fi
 
   if [[ $INSTALL_SETTINGS == false ]]; then
-    CARGO_PATH="$(command -v cargo || true)"
-    HAS_MISE=false
-    command -v mise >/dev/null && HAS_MISE=true
-    if [[ -n $CARGO_PATH && ( $CARGO_PATH != */mise/shims/* || $HAS_MISE == false ) ]]; then
-      if run_step "Building" "aresta-settings" \
-        cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"; then
-        SETTINGS_BIN="$REPO/app/target/release/aresta-settings"
-        INSTALL_SETTINGS=true
-      else
-        warn "aresta-settings failed to build; continuing without it"
-        show_log_tail "$INSTALL_LOG" 15
-        if [[ $VERBOSE == false ]]; then
-          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
-        else
-          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work"
-        fi
-      fi
-    elif [[ $HAS_MISE == true ]]; then
-      if run_step "Building" "aresta-settings (via mise · rust stable)" \
-        bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec -- cargo build --release --locked --manifest-path "$1/app/Cargo.toml"' \
-        _ "$REPO"; then
-        SETTINGS_BIN="$REPO/app/target/release/aresta-settings"
-        INSTALL_SETTINGS=true
-      else
-        warn "aresta-settings failed to build via mise; continuing without it"
-        show_log_tail "$INSTALL_LOG" 15
-        if [[ $VERBOSE == false ]]; then
-          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work · log: $INSTALL_LOG"
-        else
-          err_hint "all 7 plugins and ~/.config/aresta/settings.toml still work"
-        fi
-      fi
+    nsh_path=$(command -v nsh || true)
+    build=()
+    if [[ -n $nsh_path && $nsh_path != */mise/shims/* ]]; then
+      build=(bash "$REPO/scripts/package-settings.sh" "$SETTINGS_TMP/source")
+    elif command -v mise >/dev/null; then
+      build=(bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec nsh@0.10.1 -- bash scripts/package-settings.sh "$2"' _ "$REPO" "$SETTINGS_TMP/source")
+    fi
+    if (( ${#build[@]} == 0 )); then
+      warn "skipping aresta-settings (nsh and mise not found on PATH)"
+      hint "all 7 plugins and ~/.config/aresta/settings.toml work without it; install nsh or mise and re-run ./install.sh"
+    elif run_step "Building" "aresta-settings" "${build[@]}"; then
+      SETTINGS_PACKAGE="$SETTINGS_TMP/source/Aresta Settings"
+      INSTALL_SETTINGS=true
     else
-      skip "aresta-settings (cargo and mise not found on PATH)"
-      hint "all 7 plugins and ~/.config/aresta/settings.toml work without it; install Rust or mise and re-run ./install.sh"
+      warn "aresta-settings failed to build; continuing without it"
+      show_log_tail "$INSTALL_LOG" 15
+      err_hint "check GTK 4 and nsh 0.10.1, then re-run ./install.sh --verbose"
+    fi
+  fi
+  if [[ $INSTALL_SETTINGS == true ]]; then
+    if [[ -e $APP_DIR || -L $APP_DIR ]] && ! managed_settings; then
+      fail "unmanaged settings directory at $APP_DIR"
+    fi
+    if [[ -e $APP_DESKTOP || -L $APP_DESKTOP ]] && ! settings_desktop "$APP_DESKTOP" &&
+      ! { [[ -f $APP_DESKTOP ]] && grep -Fxq 'X-NSH-Development=true' "$APP_DESKTOP"; }; then
+      fail "unmanaged desktop entry at $APP_DESKTOP"
     fi
   fi
 fi
@@ -720,13 +702,23 @@ if [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl
 fi
 
 if [[ $INSTALL_SETTINGS == true ]]; then
-  install -Dm755 "$SETTINGS_BIN" "$APP_BIN"
+  mkdir -p "$(dirname "$APP_DIR")"
+  SETTINGS_STAGE=$(mktemp -d "$APP_DIR.XXXXXX")
+  cp -a "$SETTINGS_PACKAGE/." "$SETTINGS_STAGE/"
+  if [[ -d $APP_DIR ]]; then
+    mv -T --exchange "$SETTINGS_STAGE" "$APP_DIR"
+  else
+    mv -T "$SETTINGS_STAGE" "$APP_DIR"
+    SETTINGS_STAGE=""
+  fi
+  install -Dm755 "$APP_DIR/aresta-settings" "$APP_BIN"
   install -Dm644 "$REPO/assets/brand/icon.svg" "$APP_ICON"
   if command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t -f "$ICON_THEME" || true
   fi
-  mkdir -p "$(dirname "$APP_DESKTOP")"
-  cat >"$APP_DESKTOP" <<EOF
+  mkdir -p "$APPLICATIONS"
+  clean_settings_desktops
+  cat >"$SETTINGS_TMP/settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Aresta Settings
@@ -734,8 +726,9 @@ Comment=Settings for Aresta
 Exec=$APP_BIN
 Icon=$PLUGIN_ID
 Categories=Settings;
-StartupWMClass=aresta-settings
+StartupWMClass=$APP_ID
 EOF
+  install -Dm644 "$SETTINGS_TMP/settings.desktop" "$APP_DESKTOP"
 
   mkdir -p "$UNIT_DIR"
   cat >"$UNIT_DIR/aresta-auto.service" <<EOF

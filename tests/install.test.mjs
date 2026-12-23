@@ -24,6 +24,10 @@ import { fileURLToPath } from "node:url"
 const sourceRepo = fileURLToPath(new URL("..", import.meta.url))
 const packageVersion = JSON.parse(readFileSync(join(sourceRepo, "package.json"), "utf8")).version
 
+const settingsId = "dev.momoi-labs.aresta.settings"
+const settingsDesktop = `.local/share/applications/${settingsId}.desktop`
+const settingsDir = ".local/lib/aresta/settings"
+
 const pluginMap = [
   ["dev.momoi-labs.aresta", "bar", ""],
   ["dev.momoi-labs.aresta.menu", "menu", "menu"],
@@ -42,6 +46,7 @@ const systemTools = [
   "cp",
   "dirname",
   "env",
+  "find",
   "git",
   "grep",
   "gzip",
@@ -74,11 +79,11 @@ function resolveTool(name) {
 }
 
 function createFixture({
-  withCargo = true,
+  withNsh = true,
   withMise = false,
   withQsb = true,
   withGum = false,
-  cargoFails = false,
+  nshFails = false,
   withRelease = false,
   arch = null,
 } = {}) {
@@ -108,7 +113,14 @@ function createFixture({
     "package.json",
     "mise.toml",
     "scripts/build-shaders.sh",
+    "LICENSE",
     "scripts/aresta-polkit",
+    "scripts/aresta-auto",
+    "scripts/aresta-settings",
+    "scripts/package-settings.sh",
+    "scripts/check-settings.sh",
+    "scripts/settings-files.sh",
+    "app-nsh/nsh.json",
     "hypr/aresta.lua",
     "hypr/windows/.gitignore",
     "hypr/windows/shaders/shadow.glsl",
@@ -166,48 +178,53 @@ printf 'so' >"$target_dir/aresta-windows.so"
 `,
   )
 
-  if (withCargo) {
-    writeExecutable(
-      join(bin, "cargo"),
-      cargoFails
-        ? `#!/bin/bash
-echo "cargo $*" >>"${log}"
-echo "cargo-build-failure-marker" >&2
-exit 1
-`
-        : `#!/bin/bash
-echo "cargo $*" >>"${log}"
-echo "cargo-verbose-marker"
-mkdir -p "${repo}/app/target/release"
-printf '#!/bin/bash\\nexit 0\\n' >"${repo}/app/target/release/aresta-settings"
-chmod +x "${repo}/app/target/release/aresta-settings"
-`,
-    )
+  function writePackage(dir, runner) {
+    mkdirSync(join(dir, "nsh/assets/assets/icons"), { recursive: true })
+    writeExecutable(join(dir, "ArestaSettings"), runner)
+    writeFileSync(join(dir, "nsh/bundle.nshc"), "bytecode")
+    writeFileSync(join(dir, "nsh/assets/assets/icons/appearance.svg"), "<svg/>")
+    writeFileSync(join(dir, "nsh/capabilities.json"), "{}")
+    writeFileSync(join(dir, "nsh/app.json"), JSON.stringify({ name: "Aresta Settings", id: settingsId, version: packageVersion }))
+    writeFileSync(join(dir, `${settingsId}.desktop`), `Name=Aresta Settings\nStartupWMClass=${settingsId}\n`)
+    writeFileSync(join(dir, `${settingsId}.metainfo.xml`), "<component/>")
+    writeFileSync(join(dir, `${settingsId}.png`), "icon")
   }
 
-  if (withMise) {
-    writeExecutable(
-      join(bin, "mise"),
-      `#!/bin/bash
-echo "mise $*" >>"${log}"
-if [[ \${1:-} == trust ]]; then
-  exit 0
+  if (withNsh || withMise) {
+    const tools = withNsh ? bin : join(root, "mise-tools")
+    mkdirSync(tools, { recursive: true })
+    writePackage(join(root, "source"), '#!/bin/bash\necho "source $*"\n')
+    writeExecutable(join(tools, "nsh"), `#!/bin/bash
+echo "nsh $*" >>"${log}"
+if [[ ${nshFails} == true ]]; then
+  echo "nsh-failure-marker" >&2
+  exit 1
 fi
-if [[ \${1:-} == exec ]]; then
-  if [[ ${cargoFails ? "true" : "false"} == true ]]; then
-    echo "mise-cargo-failure-marker" >&2
-    exit 1
-  fi
-  echo "mise-verbose-marker"
-  mkdir -p "${repo}/app/target/release"
-  printf '#!/bin/bash\\nexit 0\\n' >"${repo}/app/target/release/aresta-settings"
-  chmod +x "${repo}/app/target/release/aresta-settings"
-  exit 0
-fi
-exit 1
-`,
-    )
+[[ "$*" == "package --target linux app-nsh --icon assets/brand/icon.svg --out "* ]] || exit 1
+echo nsh-verbose-marker
+mkdir -p "$8"
+cp -r "${root}/source" "$8/Aresta Settings"
+`)
   }
+  if (withMise) {
+    writeExecutable(join(bin, "mise"), `#!/bin/bash
+echo "mise $*" >>"${log}"
+[[ $1 == trust ]] && exit 0
+[[ $1 == exec && $2 == nsh@0.10.1 && $3 == -- ]] || exit 1
+shift 3
+export PATH="${root}/mise-tools:$PATH"
+exec "$@"
+`)
+  }
+
+  writeExecutable(join(bin, "ldd"), `#!/bin/bash
+echo "ldd $*" >>"${log}"
+if [[ ${!!withRelease.lddMissing} == true && $1 != */source/* ]]; then
+  echo "libgtk-4.so.1 => not found"
+else
+  echo "libgtk-4.so.1 => /usr/lib/libgtk-4.so.1"
+fi
+`)
 
   if (withGum) {
     writeExecutable(
@@ -342,7 +359,18 @@ exec "${resolveTool("uname")}" "$@"
     mkdirSync(releaseDir, { recursive: true })
     mkdirSync(pkgDir, { recursive: true })
     releaseBinary = releaseOpts.binaryContent ?? "#!/bin/bash\necho prebuilt-aresta-settings\n"
-    writeExecutable(join(pkgDir, "aresta-settings"), releaseBinary)
+    if (releaseOpts.legacy) {
+      writeExecutable(join(pkgDir, "aresta-settings"), releaseBinary)
+    } else {
+      writePackage(pkgDir, releaseBinary)
+      for (const file of ["aresta-settings", "aresta-auto"]) cpSync(join(repo, "scripts", file), join(pkgDir, file))
+      if (releaseOpts.noBundle) rmSync(join(pkgDir, "nsh/bundle.nshc"))
+      if (releaseOpts.symlink) {
+        rmSync(join(pkgDir, "aresta-auto"))
+        symlinkSync(join(repo, "scripts/aresta-auto"), join(pkgDir, "aresta-auto"))
+      }
+      if (releaseOpts.nonExecutable) chmodSync(join(pkgDir, "ArestaSettings"), 0o644)
+    }
     writeFileSync(join(pkgDir, "LICENSE"), "MIT\n")
     const tarRun = spawnSync("tar", ["-C", stageDir, "-czf", join(releaseDir, archive), pkg], { encoding: "utf8" })
     if (tarRun.status !== 0) throw new Error(`tar failed: ${tarRun.stderr}`)
@@ -391,17 +419,6 @@ cp "$src" "$out"
 `,
     )
 
-    writeExecutable(
-      join(bin, "ldd"),
-      `#!/bin/bash
-echo "ldd $*" >>"${log}"
-if [[ ${releaseOpts.lddMissing ? "true" : "false"} == true ]]; then
-  echo "	libQt6Core.so.6 => not found"
-  exit 0
-fi
-echo "	libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x00007f0000000000)"
-`,
-    )
   }
 
   const env = {
@@ -479,7 +496,7 @@ test("install can restart an idle shell before it needs plugin IPC", () => {
 })
 
 test("fresh install links six plugins, activates Aresta authorization and installs Settings", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withNsh: true })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -500,14 +517,14 @@ test("fresh install links six plugins, activates Aresta authorization and instal
     assert.ok(shell.plugins.some(p => p.id === "dev.momoi-labs.aresta.polkit"))
     assert.ok(shell.disabledPlugins.includes("omarchy.polkit"))
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), true)
-    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), true)
+    assert.equal(existsSync(join(fx.home, settingsDesktop)), true)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), true)
     assert.equal(existsSync(join(fx.home, ".local/lib/aresta/aresta-windows.so")), true)
 
     const log = fx.calls()
-    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
     assert.ok(log.includes("omarchy-shell shell rescanPlugins"))
     assert.ok(log.includes("omarchy-plugin-enable dev.momoi-labs.aresta.menu"))
     assert.ok(log.includes("omarchy-plugin-enable dev.momoi-labs.aresta.switcher"))
@@ -521,8 +538,8 @@ test("fresh install links six plugins, activates Aresta authorization and instal
   }
 })
 
-test("fresh install with --without-settings skips aresta-settings even when cargo is present", () => {
-  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
+test("fresh install with --without-settings skips aresta-settings even when nsh is present", () => {
+  const fx = createFixture({ withNsh: true, withRelease: true, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -533,14 +550,15 @@ test("fresh install with --without-settings skips aresta-settings even when carg
     }
 
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
-    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), false)
+    assert.equal(existsSync(join(fx.home, settingsDesktop)), false)
+    assert.equal(existsSync(join(fx.home, settingsDir)), false)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), false)
 
     const log = fx.calls()
     assert.equal(log.some(line => line.startsWith("curl ")), false)
-    assert.equal(log.some(line => line.startsWith("cargo ")), false)
+    assert.equal(log.some(line => line.startsWith("nsh ")), false)
     assert.equal(log.some(line => line.startsWith("systemctl ")), false)
     assert.ok(log.includes("omarchy-restart-shell"))
     assert.match(run.stdout, /--without-settings/)
@@ -550,8 +568,8 @@ test("fresh install with --without-settings skips aresta-settings even when carg
   }
 })
 
-test("fresh install without cargo or mise on PATH falls back gracefully and skips aresta-settings", () => {
-  const fx = createFixture({ withCargo: false, withMise: false })
+test("fresh install without nsh or mise on PATH falls back gracefully and skips aresta-settings", () => {
+  const fx = createFixture({ withNsh: false, withMise: false })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -562,7 +580,8 @@ test("fresh install without cargo or mise on PATH falls back gracefully and skip
     }
 
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
-    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), false)
+    assert.equal(existsSync(join(fx.home, settingsDesktop)), false)
+    assert.equal(existsSync(join(fx.home, settingsDir)), false)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), false)
@@ -570,7 +589,7 @@ test("fresh install without cargo or mise on PATH falls back gracefully and skip
     const log = fx.calls()
     assert.equal(log.some(line => line.startsWith("systemctl ")), false)
     assert.ok(log.includes("omarchy-restart-shell"))
-    assert.match(run.stdout, /cargo and mise not found on PATH/)
+    assert.match(run.stderr, /nsh and mise not found on PATH/)
     assert.match(run.stdout, /settings\.toml/)
   } finally {
     fx.cleanup()
@@ -578,7 +597,7 @@ test("fresh install without cargo or mise on PATH falls back gracefully and skip
 })
 
 test("upgrade from old-layout symlinks re-links all 6 plugins into plugins/ and rescans", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const pluginsRoot = join(fx.home, ".config/omarchy/plugins")
     mkdirSync(pluginsRoot, { recursive: true })
@@ -603,7 +622,7 @@ test("upgrade from old-layout symlinks re-links all 6 plugins into plugins/ and 
 })
 
 test("foreign symlink outside repo is refused before mutating anything", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withNsh: true })
   try {
     const foreign = join(fx.root, "foreign-plugin")
     mkdirSync(foreign, { recursive: true })
@@ -635,7 +654,7 @@ test("foreign symlink outside repo is refused before mutating anything", () => {
 })
 
 test("uninstall.sh cleans up cleanly after a full with-settings install", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withNsh: true })
   try {
     const installRun = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(installRun.status, 0, installRun.stderr)
@@ -654,7 +673,8 @@ test("uninstall.sh cleans up cleanly after a full with-settings install", () => 
     assert.equal(existsSync(join(fx.home, ".config/omarchy/themes/aresta-dark")), false)
     assert.equal(existsSync(join(fx.home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")), false)
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
-    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), false)
+    assert.equal(existsSync(join(fx.home, settingsDesktop)), false)
+    assert.equal(existsSync(join(fx.home, settingsDir)), false)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), false)
@@ -676,7 +696,7 @@ test("uninstall.sh cleans up cleanly after a full with-settings install", () => 
 })
 
 test("uninstall.sh cleans up cleanly after a without-settings install", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const installRun = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], { env: fx.env, encoding: "utf8" })
     assert.equal(installRun.status, 0, installRun.stderr)
@@ -702,7 +722,7 @@ test("uninstall.sh cleans up cleanly after a without-settings install", () => {
 })
 
 test("uninstall.sh removes old-layout symlinks and disables switcher", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const pluginsRoot = join(fx.home, ".config/omarchy/plugins")
     mkdirSync(pluginsRoot, { recursive: true })
@@ -727,8 +747,8 @@ test("uninstall.sh removes old-layout symlinks and disables switcher", () => {
   }
 })
 
-test("fresh install uses mise when cargo is missing on PATH", () => {
-  const fx = createFixture({ withCargo: false, withMise: true })
+test("fresh install uses mise when nsh is missing on PATH", () => {
+  const fx = createFixture({ withNsh: false, withMise: true })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -738,15 +758,15 @@ test("fresh install uses mise when cargo is missing on PATH", () => {
 
     const log = fx.calls()
     assert.ok(log.some(line => line === `mise trust ${join(fx.repo, "mise.toml")}`))
-    assert.ok(log.some(line => line.startsWith("mise exec -- cargo build --release --locked --manifest-path ")))
-    assert.match(run.stdout, /Building  aresta-settings \(via mise · rust stable\)/)
+    assert.ok(log.some(line => line.startsWith("mise exec nsh@0.10.1 -- bash scripts/package-settings.sh ")))
+    assert.match(run.stdout, /Building  aresta-settings/)
   } finally {
     fx.cleanup()
   }
 })
 
 test("failed aresta-settings build via mise warns and still installs all plugins", () => {
-  const fx = createFixture({ withCargo: false, withMise: true, cargoFails: true })
+  const fx = createFixture({ withNsh: false, withMise: true, nshFails: true })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
@@ -755,8 +775,8 @@ test("failed aresta-settings build via mise warns and still installs all plugins
     for (const [id, folder] of pluginMap) {
       assert.equal(realpathSync(join(fx.home, ".config/omarchy/plugins", id)), join(fx.repo, "plugins", folder), id)
     }
-    assert.match(run.stderr, /Warning  aresta-settings failed to build via mise/)
-    assert.match(run.stderr, /mise-cargo-failure-marker/)
+    assert.match(run.stderr, /Warning  aresta-settings failed to build/)
+    assert.match(run.stderr, /nsh-failure-marker/)
     assert.match(run.stderr, /hint:/)
     assert.match(run.stdout, /Finished  in /)
   } finally {
@@ -765,7 +785,7 @@ test("failed aresta-settings build via mise warns and still installs all plugins
 })
 
 test("install.sh uses precompiled shaders without overwriting tracked qsb files and compiles when missing", () => {
-  const fx = createFixture({ withCargo: false, withMise: false, withQsb: true })
+  const fx = createFixture({ withNsh: false, withMise: false, withQsb: true })
   try {
     const precompiled = join(fx.repo, "plugins/animations/shaders/katana.frag.qsb")
     const before = readFileSync(precompiled)
@@ -794,15 +814,15 @@ test("install.sh uses precompiled shaders without overwriting tracked qsb files 
 })
 
 test("install.sh logs quietly by default and streams build output with --verbose", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withNsh: true })
   try {
     const quiet = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(quiet.status, 0, quiet.stderr)
     assert.doesNotMatch(quiet.stdout, /make-verbose-marker/)
-    assert.doesNotMatch(quiet.stdout, /cargo-verbose-marker/)
+    assert.doesNotMatch(quiet.stdout, /nsh-verbose-marker/)
     const installLog = readFileSync(join(fx.backup, "install.log"), "utf8")
     assert.match(installLog, /make-verbose-marker/)
-    assert.match(installLog, /cargo-verbose-marker/)
+    assert.match(installLog, /nsh-verbose-marker/)
     assert.match(quiet.stdout, /◆ Aresta — A crafted desktop, with rounded edges\./)
     assert.match(quiet.stdout, /Finished  in \d+\.\ds/)
     assert.match(quiet.stdout, /hint  Super\+Space \(Search\) · Super\+Tab \(Switcher\) · Backups: /)
@@ -810,14 +830,14 @@ test("install.sh logs quietly by default and streams build output with --verbose
     const verbose = spawnSync("bash", [join(fx.repo, "install.sh"), "--verbose"], { env: fx.env, encoding: "utf8" })
     assert.equal(verbose.status, 0, verbose.stderr)
     assert.match(verbose.stdout, /make-verbose-marker/)
-    assert.match(verbose.stdout, /cargo-verbose-marker/)
+    assert.match(verbose.stdout, /nsh-verbose-marker/)
   } finally {
     fx.cleanup()
   }
 })
 
 test("install.sh produces ANSI-free output and skips gum when NO_COLOR is set or piped", () => {
-  const fx = createFixture({ withCargo: true, withGum: true })
+  const fx = createFixture({ withNsh: true, withGum: true })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], {
       env: { ...fx.env, TERM: "xterm-256color", NO_COLOR: "1" },
@@ -832,17 +852,17 @@ test("install.sh produces ANSI-free output and skips gum when NO_COLOR is set or
   }
 })
 
-test("fresh install downloads and verifies prebuilt aresta-settings on x86_64 without running cargo", () => {
-  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
+test("fresh install downloads and verifies prebuilt aresta-settings on x86_64 without running nsh", () => {
+  const fx = createFixture({ withNsh: true, withRelease: true, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
     assert.equal(run.stderr, "")
 
-    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    const installedBin = join(fx.home, settingsDir, "ArestaSettings")
     assert.equal(existsSync(installedBin), true)
     assert.equal(readFileSync(installedBin, "utf8"), fx.releaseBinary)
-    assert.equal(existsSync(join(fx.home, ".local/share/applications/aresta-settings.desktop")), true)
+    assert.equal(existsSync(join(fx.home, settingsDesktop)), true)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), true)
@@ -851,7 +871,7 @@ test("fresh install downloads and verifies prebuilt aresta-settings on x86_64 wi
     assert.ok(log.some(line => line.startsWith("curl ") && line.includes("SHA256SUMS")))
     assert.ok(log.some(line => line.startsWith("curl ") && line.includes(`aresta-settings-v${packageVersion}-linux-x86_64.tar.gz`)))
     assert.ok(log.some(line => line.startsWith("ldd ")))
-    assert.equal(log.some(line => line.startsWith("cargo ")), false)
+    assert.equal(log.some(line => line.startsWith("nsh ")), false)
     assert.equal(log.some(line => line.startsWith("mise ")), false)
     assert.match(run.stdout, new RegExp(`Downloading  aresta-settings v${packageVersion.replace(/\./g, "\\.")}`))
     assert.deepEqual(readdirSync(fx.tmp), [])
@@ -860,19 +880,19 @@ test("fresh install downloads and verifies prebuilt aresta-settings on x86_64 wi
   }
 })
 
-test("checksum mismatch warns and falls back to cargo source build", () => {
-  const fx = createFixture({ withCargo: true, withRelease: { badChecksum: true }, arch: "x86_64" })
+test("checksum mismatch warns and falls back to nsh source build", () => {
+  const fx = createFixture({ withNsh: true, withRelease: { badChecksum: true }, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
 
-    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    const installedBin = join(fx.home, settingsDir, "ArestaSettings")
     assert.equal(existsSync(installedBin), true)
     assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
 
     const log = fx.calls()
     assert.ok(log.some(line => line.startsWith("curl ")))
-    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
     assert.match(run.stderr, new RegExp(`Warning  aresta-settings v${packageVersion.replace(/\./g, "\\.")} download failed; falling back to source build`))
     assert.deepEqual(readdirSync(fx.tmp), [])
   } finally {
@@ -880,19 +900,19 @@ test("checksum mismatch warns and falls back to cargo source build", () => {
   }
 })
 
-test("missing shared library from ldd warns and falls back to cargo source build", () => {
-  const fx = createFixture({ withCargo: true, withRelease: { lddMissing: true }, arch: "x86_64" })
+test("missing shared library from ldd warns and falls back to nsh source build", () => {
+  const fx = createFixture({ withNsh: true, withRelease: { lddMissing: true }, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
 
-    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    const installedBin = join(fx.home, settingsDir, "ArestaSettings")
     assert.equal(existsSync(installedBin), true)
     assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
 
     const log = fx.calls()
     assert.ok(log.some(line => line.startsWith("ldd ")))
-    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
     assert.match(run.stderr, new RegExp(`Warning  aresta-settings v${packageVersion.replace(/\./g, "\\.")} download failed; falling back to source build`))
     assert.deepEqual(readdirSync(fx.tmp), [])
   } finally {
@@ -900,44 +920,122 @@ test("missing shared library from ldd warns and falls back to cargo source build
   }
 })
 
-test("--build-from-source skips download and compiles with cargo", () => {
-  const fx = createFixture({ withCargo: true, withRelease: true, arch: "x86_64" })
+test("--build-from-source skips download and packages with nsh", () => {
+  const fx = createFixture({ withNsh: true, withRelease: true, arch: "x86_64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--build-from-source"], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
     assert.equal(run.stderr, "")
 
-    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    const installedBin = join(fx.home, settingsDir, "ArestaSettings")
     assert.equal(existsSync(installedBin), true)
     assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
 
     const log = fx.calls()
     assert.equal(log.some(line => line.startsWith("curl ")), false)
-    assert.equal(log.some(line => line.startsWith("ldd ")), false)
-    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.ok(log.some(line => line.startsWith("ldd ")))
+    assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
   } finally {
     fx.cleanup()
   }
 })
 
 test("non-x86_64 architecture skips download and builds from source", () => {
-  const fx = createFixture({ withCargo: true, withRelease: true, arch: "aarch64" })
+  const fx = createFixture({ withNsh: true, withRelease: true, arch: "aarch64" })
   try {
     const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
     assert.equal(run.status, 0, run.stderr)
     assert.equal(run.stderr, "")
 
-    const installedBin = join(fx.home, ".local/bin/aresta-settings")
+    const installedBin = join(fx.home, settingsDir, "ArestaSettings")
     assert.equal(existsSync(installedBin), true)
     assert.notEqual(readFileSync(installedBin, "utf8"), fx.releaseBinary)
 
     const log = fx.calls()
     assert.equal(log.some(line => line.startsWith("curl ")), false)
-    assert.equal(log.some(line => line.startsWith("ldd ")), false)
-    assert.ok(log.some(line => line.startsWith("cargo build --release --locked")))
+    assert.ok(log.some(line => line.startsWith("ldd ")))
+    assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
   } finally {
     fx.cleanup()
   }
+})
+
+test("upgrading Qt and development installs replaces the runner, launcher and Auto command", t => {
+  const fx = createFixture({ withRelease: true, arch: "x86_64" })
+  t.after(fx.cleanup)
+  const bin = join(fx.home, ".local/bin/aresta-settings")
+  const legacy = join(fx.home, ".local/share/applications/aresta-settings.desktop")
+  const dev = join(fx.home, ".local/share/applications/dev.momoilabs.aresta.settings.desktop")
+  const desktop = join(fx.home, settingsDesktop)
+  const state = join(fx.home, ".local/state/aresta")
+  mkdirSync(join(fx.home, ".local/bin"), { recursive: true })
+  mkdirSync(join(fx.home, ".local/share/applications"), { recursive: true })
+  writeExecutable(bin, "#!/bin/bash\nexit 42\n")
+  writeFileSync(legacy, `[Desktop Entry]\nName=Aresta Settings\nExec=${bin}\nStartupWMClass=aresta-settings\n`)
+  for (const file of [dev, desktop]) writeFileSync(file, "X-NSH-Development=true\n")
+  const execute = (command, ...args) => {
+    const result = spawnSync(command, args, { env: fx.env, encoding: "utf8" })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  execute("bash", join(fx.repo, "install.sh"), "--yes")
+  assert.equal(existsSync(legacy), false)
+  assert.equal(existsSync(dev), false)
+  const entry = readFileSync(desktop, "utf8").split("\n")
+  for (const field of ["Name=Aresta Settings", "Icon=dev.momoi-labs.aresta", `StartupWMClass=${settingsId}`, `Exec=${bin}`]) assert.ok(entry.includes(field))
+  assert.ok(!entry.includes("X-NSH-Development=true"))
+  assert.equal(execute(bin), "prebuilt-aresta-settings\n")
+  assert.equal(readFileSync(join(fx.home, settingsDir, "nsh/bundle.nshc"), "utf8"), "bytecode")
+  assert.ok(existsSync(join(fx.home, settingsDir, "nsh/assets/assets/icons/appearance.svg")))
+  assert.ok(readFileSync(join(fx.home, ".config/systemd/user/aresta-auto.service"), "utf8").includes(`ExecStart=${bin} --auto`))
+  writeFileSync(join(state, "auto-transition"), "123\n")
+  execute(bin, "--auto")
+  assert.equal(readFileSync(join(state, "auto-status"), "utf8"), "")
+  assert.equal(readFileSync(join(state, "auto-transition"), "utf8"), "123\n")
+  execute(bin, "--auto", "--force")
+  assert.equal(existsSync(join(state, "auto-transition")), false)
+  writeFileSync(join(fx.home, settingsDir, "stale"), "")
+  writeFileSync(legacy, "Name=Unrelated\nExec=other\n")
+  writeFileSync(dev, "Name=Unrelated\n")
+  execute("bash", join(fx.repo, "install.sh"), "--build-from-source", "--yes")
+  assert.equal(execute(bin, "--example"), "source --example\n")
+  assert.equal(existsSync(join(fx.home, settingsDir, "stale")), false)
+  execute("bash", join(fx.repo, "uninstall.sh"))
+  for (const file of [legacy, dev]) assert.match(readFileSync(file, "utf8"), /Unrelated/)
+  for (const file of [bin, desktop, join(fx.home, settingsDir)]) assert.equal(existsSync(file), false)
+})
+
+for (const problem of ["legacy", "noBundle", "nonExecutable", "symlink"]) {
+  test(`rejects a verified but unusable Settings archive (${problem}) before installing`, t => {
+    const fx = createFixture({ withRelease: { [problem]: true }, arch: "x86_64" })
+    t.after(fx.cleanup)
+    const run = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stderr, /falling back to source build/)
+    assert.ok(fx.calls().some(line => line.startsWith("nsh package --target linux")))
+    assert.match(readFileSync(join(fx.home, settingsDir, "ArestaSettings"), "utf8"), /source/)
+  })
+}
+
+test("failed packaging preserves the existing Settings installation", t => {
+  const fx = createFixture({ withRelease: { badChecksum: true }, nshFails: true, arch: "x86_64" })
+  t.after(fx.cleanup)
+  const bin = join(fx.home, ".local/bin/aresta-settings")
+  const legacy = join(fx.home, ".local/share/applications/aresta-settings.desktop")
+  mkdirSync(join(fx.home, ".local/bin"), { recursive: true })
+  mkdirSync(join(fx.home, ".local/share/applications"), { recursive: true })
+  writeExecutable(bin, "#!/bin/bash\nexit 42\n")
+  writeFileSync(legacy, `Name=Aresta Settings\nExec=${bin}\n`)
+  const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--yes"], { env: fx.env, encoding: "utf8" })
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stderr, /failed to build/)
+  assert.match(readFileSync(bin, "utf8"), /exit 42/)
+  assert.ok(existsSync(legacy))
+  assert.equal(existsSync(join(fx.home, settingsDir)), false)
+  const removed = spawnSync("bash", [join(fx.repo, "uninstall.sh")], { env: fx.env, encoding: "utf8" })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(existsSync(legacy), false)
+  assert.equal(existsSync(bin), false)
 })
 
 function createBareRemote(fx) {
@@ -976,7 +1074,7 @@ function createBareRemote(fx) {
 }
 
 test("piped install clones into XDG_DATA_HOME/aresta, links into it, and forwards flags", () => {
-  const fx = createFixture({ withCargo: true })
+  const fx = createFixture({ withNsh: true })
   try {
     const { remoteDir } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1008,14 +1106,14 @@ test("piped install clones into XDG_DATA_HOME/aresta, links into it, and forward
     assert.equal(realpathSync(join(fx.home, ".config/omarchy/themes/aresta-dark")), join(resolvedDir, "themes/aresta-dark"))
     assert.equal(realpathSync(join(fx.home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")), join(resolvedDir, "hooks/aresta-wallpaper"))
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
-    assert.equal(fx.calls().some(line => line.startsWith("cargo ")), false)
+    assert.equal(fx.calls().some(line => line.startsWith("nsh ")), false)
   } finally {
     fx.cleanup()
   }
 })
 
 test("re-running piped install fast-forwards existing checkout and succeeds idempotently", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit, pushCommit } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1060,7 +1158,7 @@ test("re-running piped install fast-forwards existing checkout and succeeds idem
 })
 
 test("piped install with --help prints usage and exits 0 without cloning", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1086,7 +1184,7 @@ test("piped install with --help prints usage and exits 0 without cloning", () =>
 })
 
 test("piped install refuses cleanly when ARESTA_DIR has uncommitted changes", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1122,7 +1220,7 @@ test("piped install refuses cleanly when ARESTA_DIR has uncommitted changes", ()
 })
 
 test("piped install refuses cleanly when ARESTA_DIR is a non-git directory", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1150,7 +1248,7 @@ test("piped install refuses cleanly when ARESTA_DIR is a non-git directory", () 
 })
 
 test("direct ./install.sh inside a checkout installs from that repo without cloning to XDG_DATA_HOME/aresta", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const xdgDataHome = join(fx.root, "xdg-data")
     const expectedDir = join(xdgDataHome, "aresta")
@@ -1249,7 +1347,7 @@ function runInPty(cmd, args, { env, input = null } = {}) {
 }
 
 test("piped install with --yes migrates all 10 symlinks from another checkout and preserves config", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit } = createBareRemote(fx)
     const oldCheckout = join(fx.root, "old-checkout")
@@ -1296,7 +1394,7 @@ test("piped install with --yes migrates all 10 symlinks from another checkout an
 })
 
 test("piped migration in a PTY prompts once with gum confirm and migrates on Yes", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit } = createBareRemote(fx)
     const oldCheckout = join(fx.root, "old-checkout")
@@ -1337,7 +1435,7 @@ test("piped migration in a PTY prompts once with gum confirm and migrates on Yes
 })
 
 test("piped migration in a PTY exits 0 without cloning or mutating when gum confirm returns No", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit } = createBareRemote(fx)
     const oldCheckout = join(fx.root, "old-checkout")
@@ -1380,7 +1478,7 @@ test("piped migration in a PTY exits 0 without cloning or mutating when gum conf
 })
 
 test("already-installed same checkout in a PTY asks once with gum confirm on Yes and skips pull on No", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit, pushCommit } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")
@@ -1438,7 +1536,7 @@ test("already-installed same checkout in a PTY asks once with gum confirm on Yes
 })
 
 test("direct ./install.sh on already-installed same checkout in a PTY prompts with gum confirm", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const first = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
       env: fx.env,
@@ -1474,7 +1572,7 @@ test("direct ./install.sh on already-installed same checkout in a PTY prompts wi
 })
 
 test("non-interactive piped migration without --yes refuses with --yes hint and does not clone", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit } = createBareRemote(fx)
     const oldCheckout = join(fx.root, "old-checkout")
@@ -1512,7 +1610,7 @@ test("non-interactive piped migration without --yes refuses with --yes hint and 
 })
 
 test("broken dangling Aresta symlinks from a deleted checkout migrate cleanly with -y", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit } = createBareRemote(fx)
     const oldCheckout = join(fx.root, "deleted-checkout")
@@ -1548,7 +1646,7 @@ test("broken dangling Aresta symlinks from a deleted checkout migrate cleanly wi
 })
 
 test("piped install refuses foreign symlink or regular file before cloning ARESTA_DIR even with --yes", () => {
-  const fx = createFixture({ withCargo: false })
+  const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir } = createBareRemote(fx)
     const xdgDataHome = join(fx.root, "xdg-data")

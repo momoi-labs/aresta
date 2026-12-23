@@ -6,7 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 const script = resolve("scripts/release-version.mjs");
-const pluginManifests = [
+const manifests = [
+  "app-nsh/nsh.json",
   "plugins/animations/manifest.json",
   "plugins/bar/manifest.json",
   "plugins/control-center/manifest.json",
@@ -26,17 +27,7 @@ function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "aresta-version-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFixtureFile(cwd, "package.json", JSON.stringify({ name: "aresta", version: "0.2.0", private: true }));
-  writeFixtureFile(
-    cwd,
-    "app/Cargo.toml",
-    '[package]\nname = "aresta-settings"\nversion = "0.1.0"\n\n[dependencies]\nother = "0.1.0"\n',
-  );
-  writeFixtureFile(
-    cwd,
-    "app/Cargo.lock",
-    'version = 4\n\n[[package]]\nname = "other"\nversion = "0.1.0"\n\n[[package]]\nname = "aresta-settings"\nversion = "0.1.0"\n',
-  );
-  for (const relPath of pluginManifests) {
+  for (const relPath of manifests) {
     writeFixtureFile(
       cwd,
       relPath,
@@ -50,18 +41,21 @@ function run(cwd, ...args) {
   return spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
 }
 
-test("sync updates Cargo manifests and all 7 plugin manifests and check detects mismatches", (t) => {
+test("sync updates nsh.json and all 7 plugin manifests and check detects mismatches", (t) => {
   const cwd = fixture(t);
   assert.notEqual(run(cwd, "check").status, 0);
   assert.equal(run(cwd, "sync").status, 0);
   assert.equal(run(cwd, "check").status, 0);
   assert.equal(run(cwd, "check", "0.2.0").status, 0);
   assert.notEqual(run(cwd, "check", "0.3.0").status, 0);
-  assert.match(readFileSync(join(cwd, "app/Cargo.toml"), "utf8"), /other = "0.1.0"/);
-  assert.match(readFileSync(join(cwd, "app/Cargo.lock"), "utf8"), /name = "other"\nversion = "0.1.0"/);
-  for (const relPath of pluginManifests) {
+  for (const relPath of manifests) {
     assert.equal(JSON.parse(readFileSync(join(cwd, relPath), "utf8")).version, "0.2.0", relPath);
   }
+
+  const settings = join(cwd, "app-nsh/nsh.json");
+  writeFileSync(settings, JSON.stringify({ version: "0.1.9" }));
+  assert.notEqual(run(cwd, "check").status, 0);
+  assert.equal(run(cwd, "sync").status, 0);
 
   const dockPath = join(cwd, "plugins/dock/manifest.json");
   const dock = JSON.parse(readFileSync(dockPath, "utf8"));
@@ -74,7 +68,7 @@ test("sync fails without partially writing when a manifest is malformed", (t) =>
   const cwd = fixture(t);
   writeFixtureFile(cwd, "plugins/switcher/manifest.json", JSON.stringify({ schemaVersion: 1, id: "switcher" }));
   assert.notEqual(run(cwd, "sync").status, 0);
-  assert.match(readFileSync(join(cwd, "app/Cargo.toml"), "utf8"), /version = "0.1.0"/);
+  assert.equal(JSON.parse(readFileSync(join(cwd, "app-nsh/nsh.json"), "utf8")).version, "0.1.0");
   assert.equal(JSON.parse(readFileSync(join(cwd, "plugins/bar/manifest.json"), "utf8")).version, "0.1.0");
 });
 

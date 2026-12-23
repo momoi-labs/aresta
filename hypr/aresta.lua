@@ -201,7 +201,7 @@ local function target(window)
 end
 
 hl.on("window.open", function(window)
-  if window.class == "aresta-settings" and window.floating then
+  if window.class == "dev.momoi-labs.aresta.settings" and window.floating then
     hl.dispatch(hl.dsp.window.resize({ x = 1040, y = 690, relative = false, window = target(window) }))
     hl.dispatch(hl.dsp.window.center({ window = target(window) }))
   end
