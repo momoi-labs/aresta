@@ -139,12 +139,12 @@ export function Wallpaper(p: { src: unknown; class: string; style?: Record<strin
   return <View class={p.class} style={p.style}>{() => (p.src ? <Image src={p.src as string} class="w-full h-full" style={{ objectFit: "cover" }} /> : null)}</View>;
 }
 
-export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; children?: JSX.Element }) {
+export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; onMouseEnter?: () => void; onMouseLeave?: () => void; children?: JSX.Element }) {
   const look = palette(p.t);
   const lettered = signal(0);
   return (
     <View class="px-3 pb-3" style={{ paddingTop: p.top ?? 12, opacity: p.disabled ? 0.4 : 1 }} accessibilityLabel={p.label}>
-      <View class="relative overflow-hidden" style={{ height: p.height, borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)}>
+      <View class="relative overflow-hidden" style={{ height: p.height, borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)} onMouseEnter={p.onMouseEnter} onMouseLeave={p.onMouseLeave}>
         {() => (p.image ? <Image src={p.image as string} class="absolute" style={{ left: 1, top: 1, right: 1, bottom: 1, borderRadius: 9, objectFit: "cover" }} /> : null)}
         {() => (p.under && p.width() > 0 ? p.under() : null)}
         <Text accessible={false} class="absolute text-[11px] opacity-0" onLayout={(e) => (e.bounds.size.width !== lettered() ? lettered.set(e.bounds.size.width) : undefined)}>Lettering</Text>

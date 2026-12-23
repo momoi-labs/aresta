@@ -1,4 +1,4 @@
-import { Canvas, computed, effect, Image, keymap, mount, cleanup, Scroll, setColorScheme, signal, Text, untracked, View, type InputRef, type JSX, type ScrollRef, type ViewRef } from "nsh";
+import { Canvas, computed, effect, Image, keymap, mount, cleanup, Scroll, setColorScheme, setFontScale, signal, Text, untracked, View, type InputRef, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { Button as BaseButton, Input as BaseInput } from "nsh/base";
 import { Application, currentWindow, windowState } from "nsh/desktop";
 import {
@@ -218,7 +218,7 @@ export function App() {
   const settle = () => backend.then((b) => b.settle());
   const leave = () => void settle().finally(() => Application.quit());
   if (isLinuxRuntime()) {
-    win.set({ closeOnPress: false });
+    win.set({ title: "Aresta Settings", closeOnPress: false });
     cleanup(win.on("closePress", leave));
     cleanup(Application.on("quitRequest", () => (editing() === "" ? leave() : undefined)));
     cleanup(Application.on("quit", settle));
@@ -1093,4 +1093,5 @@ export function App() {
   );
 }
 
+setFontScale(1);
 mount(App);

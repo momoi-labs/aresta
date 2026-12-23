@@ -1,4 +1,4 @@
-import { Canvas, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { Canvas, cleanup, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { isPhoneViewport } from "@momoi-labs/kiso-nsh";
 import { imageTitle, type Gallery, type WallpaperSource } from "./backend";
@@ -240,43 +240,44 @@ export function BarPreview(p: PreviewProps) {
   );
 }
 
+export function drawDock(cx: Draw, p: PreviewProps, w: number, h: number) {
+  const dark = lightness(p.t.background) < 0.5;
+  const tile = num(p.s, "dock_size") * 0.5;
+  const grow = on(p.s, "dock_magnification") ? [1, 1.15, 1.4, 1.15] : [];
+  const tiles = ["#8e8e93", "#0a7aff", "#30a8c8", "#34c759", "#ff9f0a", ...(on(p.s, "dock_recents") ? ["", "#af52de", "#ff375f"] : []), "", "#d1d1d6", "#aeaeb2"];
+  const gap = Math.round(tile * 0.14);
+  const widths = tiles.map((color, i) => (color ? tile * (grow[i] ?? 1) : 1));
+  const panelW = widths.reduce((sum, v) => sum + v, 0) + gap * (tiles.length - 1) + 10;
+  const panelH = tile + 12;
+  const x = (w - panelW) / 2;
+  const y = h - panelH - 4 + (panelH + tile * 0.4 + 8) * p.motion.dockHidden();
+  const r = Math.min(13, Math.round(panelH * 0.32));
+  cx.save();
+  cx.beginPath();
+  cx.roundRect(1, 1, w - 2, h - 2, 9);
+  cx.clip();
+  cx.globalAlpha = on(p.s, "plugin_dock") ? 1 : 0.35;
+  rounded(cx, x, y, panelW, panelH, r, dark ? "rgba(52,52,56,0.5)" : "rgba(246,246,246,0.5)", white(dark ? 0.16 : 0.6));
+  let at = x + 5;
+  tiles.forEach((color, i) => {
+    const size = widths[i];
+    if (color) {
+      rounded(cx, at, y + 3 + tile - size, size, size, size * 0.22, color);
+      if (on(p.s, "dock_indicators") && (i === 1 || i === 3)) rounded(cx, at + (size - 3) / 2, y + 3 + tile + 2, 3, 3, 1.5, dark ? white(0.85) : black(0.74));
+    } else rounded(cx, at, y + 3 + tile * 0.08, 1, tile * 0.84, 0, dark ? white(0.24) : black(0.2));
+    at += size + gap;
+  });
+  cx.restore();
+}
+
+export function dockHover(p: PreviewProps) {
+  const move = (hidden: boolean) => () => (on(p.s, "dock_autohide") ? p.motion.moveDock(hidden, true) : undefined);
+  return { onMouseEnter: move(false), onMouseLeave: move(true) };
+}
+
 export function DockPreview(p: PreviewProps) {
-  return (
-    <Stage
-      {...stageProps(p)}
-      label="Dock preview"
-      height={150}
-      draw={(cx, w, h) => {
-        const dark = lightness(p.t.background) < 0.5;
-        const tile = num(p.s, "dock_size") * 0.5;
-        const grow = on(p.s, "dock_magnification") ? [1, 1.15, 1.4, 1.15] : [];
-        const tiles = ["#8e8e93", "#0a7aff", "#30a8c8", "#34c759", "#ff9f0a", ...(on(p.s, "dock_recents") ? ["", "#af52de", "#ff375f"] : []), "", "#d1d1d6", "#aeaeb2"];
-        const gap = Math.round(tile * 0.14);
-        const widths = tiles.map((color, i) => (color ? tile * (grow[i] ?? 1) : 1));
-        const panelW = widths.reduce((sum, v) => sum + v, 0) + gap * (tiles.length - 1) + 10;
-        const panelH = tile + 12;
-        const x = (w - panelW) / 2;
-        const y = h - panelH - 4 + (panelH - 5) * p.motion.dockHidden();
-        const r = Math.min(13, Math.round(panelH * 0.32));
-        cx.save();
-        cx.beginPath();
-        cx.roundRect(1, 1, w - 2, h - 2, 9);
-        cx.clip();
-        cx.globalAlpha = on(p.s, "plugin_dock") ? 1 : 0.35;
-        rounded(cx, x, y, panelW, panelH, r, dark ? "rgba(52,52,56,0.5)" : "rgba(246,246,246,0.5)", white(dark ? 0.16 : 0.6));
-        let at = x + 5;
-        tiles.forEach((color, i) => {
-          const size = widths[i];
-          if (color) {
-            rounded(cx, at, y + 3 + tile - size, size, size, size * 0.22, color);
-            if (on(p.s, "dock_indicators") && (i === 1 || i === 3)) rounded(cx, at + (size - 3) / 2, y + 3 + tile + 2, 3, 3, 1.5, dark ? white(0.85) : black(0.74));
-          } else rounded(cx, at, y + 3 + tile * 0.08, 1, tile * 0.84, 0, dark ? white(0.24) : black(0.2));
-          at += size + gap;
-        });
-        cx.restore();
-      }}
-    />
-  );
+  cleanup(() => p.motion.moveDock(on(p.s, "dock_autohide"), false));
+  return <Stage {...stageProps(p)} {...dockHover(p)} label="Dock preview" height={150} draw={(cx, w, h) => drawDock(cx, p, w, h)} />;
 }
 
 const MENU: { icon: Glyph; label: string; menu: boolean }[] = [
@@ -1003,7 +1004,7 @@ export function drawAuthorization(cx: Draw, p: PreviewProps, w: number) {
   svg(cx, "M0 0 H4.4 L2.2 3.2 Z", x + inner - 14.5, y + 12.5, { fill: palette(p.t).textSecondary });
   y += 35;
   rounded(cx, x, y, inner, 28, 6, alpha(ink, 0.065), alpha(ink, 0.16));
-  rounded(cx, x - 2.5, y - 2.5, inner + 5, 33, 8.5, undefined, alpha(p.t.accent, 0.55), 2.5);
+  rounded(cx, x - 1.25, y - 1.25, inner + 2.5, 30.5, 7.25, undefined, alpha(p.t.accent, 0.55), 1.25);
   rounded(cx, x + 9, y + 7, 1.5, 14, 0, alpha(ink, 0.72));
   textMiddle(cx, "Password", x + 13, y + 13, { size: 12, color: ink, opacity: 0.55 });
   y += 41;

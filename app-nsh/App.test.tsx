@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
 import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage } from "./previews";
+import { dockHover, drawAuthorization, drawDock, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
@@ -789,6 +789,70 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     motion.moveDock(false, true);
     expect(motion.dockHidden()).toBe(1);
     await until(() => motion.dockHidden() === 0);
+  });
+
+  test("a hidden dock leaves nothing on the stage and a shown one keeps its place", () => {
+    const [w, h] = [680, 150];
+    for (const [dock_size, dock_magnification] of [[32, false], [50, true], [80, true]] as const) {
+      const s = { ...DEFAULTS, dock_size, dock_magnification };
+      const motion = createPreviewMotion(() => s);
+      const drawn = () => {
+        const tops: number[] = [];
+        const cx = new Proxy({} as Record<string, unknown>, { get: (target, key: string) => (key === "roundRect" ? (_: number, y: number) => tops.push(y) : key in target ? target[key] : () => undefined) });
+        drawDock(cx as never, previewProps({ s, motion }), w, h);
+        return tops.slice(1);
+      };
+      const panel = dock_size * 0.5 + 12;
+      expect(drawn()[0]).toBe(h - panel - 4 + 1);
+      motion.moveDock(true, false);
+      expect(Math.min(...drawn()) > h).toBe(true);
+    }
+  });
+
+  test("the pointer reveals an auto-hidden dock and hides it again", async () => {
+    const settled = async (motion: ReturnType<typeof createPreviewMotion>, value: number) => {
+      for (let i = 0; i < 400 && motion.dockHidden() !== value; i++) await wait(5);
+      expect(motion.dockHidden()).toBe(value);
+    };
+    const s = { ...DEFAULTS, dock_autohide: true };
+    const motion = createPreviewMotion(() => s);
+    motion.moveDock(true, false);
+    const hover = dockHover(previewProps({ s, motion }));
+    hover.onMouseEnter();
+    expect(motion.dockHidden()).toBe(1);
+    await settled(motion, 0);
+    hover.onMouseLeave();
+    expect(motion.dockHidden()).toBe(0);
+    await settled(motion, 1);
+    const shown = createPreviewMotion(() => DEFAULTS);
+    dockHover(previewProps({ motion: shown })).onMouseLeave();
+    await wait(250);
+    expect(shown.dockHidden()).toBe(0);
+  });
+
+  test("the Dock page redraws its preview for the pointer only with auto-hide on", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Dock");
+    await app.waitFor("label:Dock preview");
+    const redraws = async (selector: string) => {
+      const before = app.workCounts().ops;
+      await app.hover(selector);
+      await wait(250);
+      return app.workCounts().ops - before;
+    };
+    await app.hover("text:Size");
+    expect(await redraws("text:Lettering")).toBe(0);
+    await app.press("label:Automatically hide and show the Dock");
+    await app.hover("text:Size");
+    await wait(250);
+    expect((await redraws("text:Lettering")) > 0).toBe(true);
+    expect((await redraws("text:Size")) > 0).toBe(true);
+  });
+
+  test("the system text size does not scale the window", async () => {
+    const app = await open("./App.tsx", { ...DESKTOP, fontScale: 1.1818 });
+    await app.waitFor("text:Translucent panels");
+    expect(app.layout("text:Translucent panels")!.height).toBe(18);
   });
 
   test("clock formats follow the Qt.formatDateTime tokens", () => {
