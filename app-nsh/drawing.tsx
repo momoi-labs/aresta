@@ -135,13 +135,17 @@ export function glyph(cx: Draw, name: Glyph, x: number, middle: number, o: { siz
   cx.restore();
 }
 
+export function Wallpaper(p: { src: unknown; class: string; style?: Record<string, string | number> }) {
+  return <View class={p.class} style={p.style}>{() => (p.src ? <Image src={p.src as string} class="w-full h-full" style={{ objectFit: "cover" }} /> : null)}</View>;
+}
+
 export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; children?: JSX.Element }) {
   const look = palette(p.t);
   const lettered = signal(0);
   return (
     <View class="px-3 pb-3" style={{ paddingTop: p.top ?? 12, opacity: p.disabled ? 0.4 : 1 }} accessibilityLabel={p.label}>
       <View class="relative overflow-hidden" style={{ height: p.height, borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)}>
-        <Image src={p.image as string} class="absolute" style={{ left: 1, top: 1, right: 1, bottom: 1, borderRadius: 9, objectFit: "cover" }} />
+        {() => (p.image ? <Image src={p.image as string} class="absolute" style={{ left: 1, top: 1, right: 1, bottom: 1, borderRadius: 9, objectFit: "cover" }} /> : null)}
         {() => (p.under && p.width() > 0 ? p.under() : null)}
         <Text accessible={false} class="absolute text-[11px] opacity-0" onLayout={(e) => (e.bounds.size.width !== lettered() ? lettered.set(e.bounds.size.width) : undefined)}>Lettering</Text>
         <Canvas
@@ -161,11 +165,15 @@ export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; heigh
 export function Frost(p: { x: number; y: number; w: number; h: number; r: number; image: unknown; stage: { width: number; height: number } }) {
   return (
     <View class="absolute overflow-hidden" style={{ left: p.x, top: p.y, width: Math.max(0, p.w), height: Math.max(0, p.h), borderRadius: p.r }}>
-      <Image
-        src={p.image as string}
-        class="absolute"
-        style={{ left: 1 - p.x, top: 1 - p.y, width: p.stage.width - 2, height: p.stage.height - 2, objectFit: "cover", filter: "blur(12px) saturate(1.25)" }}
-      />
+      {() =>
+        p.image ? (
+          <Image
+            src={p.image as string}
+            class="absolute"
+            style={{ left: 1 - p.x, top: 1 - p.y, width: p.stage.width - 2, height: p.stage.height - 2, objectFit: "cover", filter: "blur(12px) saturate(1.25)" }}
+          />
+        ) : null
+      }
     </View>
   );
 }

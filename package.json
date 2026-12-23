@@ -8,7 +8,7 @@
     "release:tag": "node scripts/release-version.mjs check && changeset git-tag",
     "test": "node --test tests/",
     "settings:nsh": "mise x nsh@0.10.1 -- nsh run app-nsh --target linux",
-    "check:settings:nsh": "mise x nsh@0.10.1 -- nsh check --format json app-nsh && mise x nsh@0.10.1 -- nsh test app-nsh"
+    "check:settings:nsh": "mise x nsh@0.10.1 -- nsh check --format json app-nsh && mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir \"$home/Documents\" && HOME=$home nsh test app-nsh; code=$?; rm -rf \"$home\"; exit $code'"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3"

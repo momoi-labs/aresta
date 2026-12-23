@@ -12,13 +12,13 @@ import {
   setKisoAppearance,
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
-import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
-import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
+import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
+import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost, TOGGLES, type Scan } from "./doctor";
-import { alpha, mix, palette, svg, type Draw } from "./drawing";
+import { alpha, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
 import find from "./assets/find.svg";
 import markErr from "./assets/mark-err.svg";
 import markOk from "./assets/mark-ok.svg";
@@ -41,7 +41,7 @@ const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.g
 
 export function App() {
   const snapshot = signal<HostSnapshot>(isLinuxRuntime() ? emptySnapshot() : FIXTURE_SNAPSHOT);
-  const settings = signal<Settings>({ ...DEFAULTS });
+  const settings = signal<Settings>(bootState(snapshot(), DEFAULTS).settings);
   const section = signal("appearance");
   const back = signal<string[]>([]);
   const forward = signal<string[]>([]);
@@ -73,7 +73,8 @@ export function App() {
     const boot = bootState(snap, DEFAULTS);
     snapshot.set({ ...snap, themes: boot.themes });
     settings.set(boot.settings);
-    if (snap.problem) failure.set(snap.problem);
+    if (snap.problem || snap.warning) failure.set(snap.problem ?? snap.warning ?? "");
+    if (snap.source === "host" && !snap.problem) void backend.then((b) => b.confirm(snap.settings));
     styleArmed = true;
     if (snap.source === "host") void rescan();
   });
@@ -155,6 +156,7 @@ export function App() {
     const next = await loadHostSnapshot();
     const status = await b.autoStatus();
     if (b.busy()) return;
+    if (!next.problem) b.confirm(next.settings);
     const r = refreshHostSnapshot(snapshot(), settings(), next);
     if (!sameValue(snapshot(), r.snapshot)) snapshot.set(r.snapshot);
     if (!sameValue(settings(), r.settings)) settings.set(r.settings);
@@ -275,9 +277,9 @@ export function App() {
   });
 
   const themes = () => snapshot().themes;
-  const themeById = (id: string): OmarchyTheme => themes().find((t) => t.id === id) ?? FIXTURE_THEMES.find((t) => t.id === id) ?? FIXTURE_THEMES[0];
+  const themeById = (id: string, dark: boolean): OmarchyTheme => themeFor(snapshot(), id, dark);
   const mode = () => (flag("appearance_auto") ? "auto" : str("appearance_mode") === "dark" ? "dark" : "light");
-  const activeTheme = computed(() => themeById(str("appearance_mode") === "dark" ? str("dark_theme") : str("light_theme")));
+  const activeTheme = computed(() => (str("appearance_mode") === "dark" ? themeById(str("dark_theme"), true) : themeById(str("light_theme"), false)));
 
   effect(() => {
     const t = activeTheme();
@@ -370,7 +372,7 @@ export function App() {
     const dark = key === "dark_theme";
     const list = themes().filter((t) => t.light !== dark);
     const value = str(key);
-    if (value && !list.some((t) => t.id === value)) list.push({ ...themeById(value), id: value, name: `${themeName(value)} (not readable)` });
+    if (value && !list.some((t) => t.id === value)) list.push({ ...themeById(value, dark), id: value, name: `${themeName(value)} (not readable)` });
     return list;
   };
 
@@ -391,7 +393,7 @@ export function App() {
 
   function restoreSection() {
     const r = restoreDefaults(settings(), section());
-    update(section() === "wallpaper" ? { ...r.settings, wallpaper_current: firstWallpaper() } : r.settings);
+    update(section() === "wallpaper" ? { ...r.settings, wallpaper_current: firstWallpaper() || settings().wallpaper_current } : r.settings);
     notice.set(r.held.length ? { key: "restore", text: `${r.held.map((b) => formatShortcutKeys(b).join("+")).join(", ")} ${r.held.length > 1 ? "are" : "is"} already in use, so ${r.held.length > 1 ? "those shortcuts were" : "that shortcut was"} not restored` } : { key: "", text: "" });
   }
 
@@ -563,7 +565,7 @@ export function App() {
             label={row.label}
             value={str(key)}
             themes={themeList(key)}
-            current={themeList(key).find((t) => t.id === str(key)) ?? themeById(str(key))}
+            current={themeList(key).find((t) => t.id === str(key)) ?? themeById(str(key), key === "dark_theme")}
             footer={snapshot().source === "host" ? "~/.config/omarchy/themes" : "Built-in sample themes"}
             onChange={(id) => set(key, id)}
           />
@@ -659,7 +661,7 @@ export function App() {
           const phone = isPhoneViewport();
           const ui = uiSwatches(t);
           const ansiNames = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Magenta"];
-          const [red, orange, yellow, green, cyan, blue, magenta] = [...t.ansi, ...FIXTURE_THEMES[0].ansi].slice(0, 7);
+          const [red, orange, yellow, green, cyan, blue, magenta] = fullAnsi(t);
           const muted = t.dark_foreground ?? `${t.foreground}99`;
           const mono = "font-mono text-[11px] whitespace-nowrap";
           const span = (text: string, color: string, bold = false) => <Text class={`${mono} ${bold ? "font-bold" : ""}`} style={{ color }}>{text.replace(/ /g, "\u00a0")}</Text>;
@@ -728,7 +730,7 @@ export function App() {
               {phone ? (
                 <View class="px-3 pt-3 pb-3">
                   <View class="rounded-[10px] border border-border overflow-hidden p-3 gap-3" accessibilityLabel="Theme preview">
-                    <Image src={wallpaperImage(t.light, str("wallpaper_current"))} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
+                    <Wallpaper src={wallpaperImage(t.light, str("wallpaper_current"))} class="absolute inset-0 w-full h-full" />
                     {terminal()}
                     {themeWindow()}
                     <View class={`self-start h-[22px] px-2 rounded-full flex-row items-center gap-1.5 ${t.light ? "bg-white/75" : "bg-black/55"}`}>

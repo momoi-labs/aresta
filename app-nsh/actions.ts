@@ -40,6 +40,16 @@ const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? 
 
 export const xdgRoot = (value: string | undefined, fallback: string) => (value?.startsWith("/") ? value.replace(/(.)\/+$/, "$1") : fallback);
 
+export const sandboxed = (error: unknown) => codeOf(error) === "ERR_ACCESS_DENIED";
+
+export function deniedRoot({ home, configHome, stateHome }: Pick<HostActions, "home" | "configHome" | "stateHome">, path: string): string | null {
+  const custom = [
+    ["XDG_CONFIG_HOME", configHome, `${home}/.config`],
+    ["XDG_STATE_HOME", stateHome, `${home}/.local/state`],
+  ].find(([, root, usual]) => root !== usual && path.startsWith(`${root}/`));
+  return custom ? `${custom[0]} points to ${custom[1]}, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it.` : null;
+}
+
 export function failedRun(command: string, error: unknown): CommandResult {
   const code = codeOf(error);
   if (code === "ENOENT") return { code: 127, stdout: "", stderr: `${command} is not installed`, missing: true };
@@ -134,7 +144,7 @@ export function memoryActions(home = "/home/seba", tree: Record<string, string> 
   };
 }
 
-async function liveActions(): Promise<HostActions> {
+export async function liveActions(env: Record<string, string | undefined> = process.env): Promise<HostActions> {
   const fs = await import("fs/promises");
   const home = (await import("os")).homedir();
   const run = async (command: string, args: string[]): Promise<CommandResult> => {
@@ -154,8 +164,8 @@ async function liveActions(): Promise<HostActions> {
   return {
     live: true,
     home,
-    configHome: xdgRoot(process.env.XDG_CONFIG_HOME, `${home}/.config`),
-    stateHome: xdgRoot(process.env.XDG_STATE_HOME, `${home}/.local/state`),
+    configHome: xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`),
+    stateHome: xdgRoot(env.XDG_STATE_HOME, `${home}/.local/state`),
     fs: {
       text: (path) => fs.readFile(path, "utf8"),
       bytes,

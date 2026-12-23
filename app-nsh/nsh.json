@@ -76,7 +76,7 @@
         "omarchy-hyprland-toggle",
         "zenity",
         "aresta-settings",
-        "env"
+        "aresta-polkit"
       ]
     },
     "clipboard": true,

@@ -71,6 +71,12 @@ export interface DoctorCheck {
   affects?: { option: string; label: string; value: string }[];
 }
 
+const NEUTRAL_ANSI = Array.from({ length: 7 }, () => "#8e8e93");
+
+export const fullAnsi = (t: OmarchyTheme) => [...t.ansi, ...NEUTRAL_ANSI].slice(0, 7);
+
+export const unavailableTheme = (id: string, dark: boolean): OmarchyTheme => ({ id, name: "Theme unavailable", ...(dark ? { background: "#242424", foreground: "#d6d6d6" } : { background: "#fafafa", foreground: "#333333" }), accent: "#76767b", light: !dark, ansi: NEUTRAL_ANSI });
+
 export const FIXTURE_THEMES: OmarchyTheme[] = [
   { id: "aresta-light", name: "Aresta Light", background: "#ffffff", foreground: "#272727", accent: "#007aff", light: true, ansi: ["#ff383c", "#ff8d28", "#ffcc00", "#34c759", "#00c3d0", "#0088ff", "#cb30e0"], selection: "#b3d7ff", muted: "#bdbdbd", dark_background: "#f4f5f5", darker_background: "#e5e5e5", lighter_background: "#ececec", dark_foreground: "#808080", bright_foreground: "#000000" },
   { id: "nosferatu-light", name: "Nosferatu Light", background: "#f4f1ea", foreground: "#2a2d31", accent: "#9a8058", light: true, ansi: ["#c4473a", "#c8661a", "#a67a10", "#5f7a45", "#4f7f88", "#4f6b82", "#9a5a73"], selection: "#dcd6ca", muted: "#b8b1a3", dark_background: "#ebe7de", darker_background: "#e3ded3", lighter_background: "#fbf9f4", dark_foreground: "#6b7077", bright_foreground: "#1f2326" },

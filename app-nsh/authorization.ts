@@ -77,7 +77,7 @@ export async function authorizationStatus(a: HostActions, providers: Provider[])
   if (active.length !== 1 || typeof id !== "string") return { state: "unknown", helper: null };
   if (managed) return id === POLKIT_PLUGIN ? { state: "on", helper: managed } : id === STOCK ? { state: "off", helper: managed } : { state: "conflict", helper: null };
   if (id === POLKIT_PLUGIN) return { state: "external", helper: null };
-  if ((await a.fs.link(link)) || (await a.fs.link(current)) || (await a.fs.kind(link)) !== "missing") return { state: "conflict", helper: null };
+  if ((await a.fs.link(link)) || (await a.fs.link(current)) || (await a.fs.kind(link)) !== "missing" || (await a.fs.kind(current)) !== "missing") return { state: "conflict", helper: null };
   const helper = await installer(a);
   return helper ? { state: "off", helper } : { state: "missing", helper: null };
 }
@@ -97,6 +97,7 @@ export async function readAuthorization(a: HostActions): Promise<Authorization> 
 export async function switchAuthorization(a: HostActions, on: boolean): Promise<void> {
   const { state, helper } = await readAuthorization(a);
   if (!helper || !(on ? state === "off" : state === "on" || state === "retry")) throw new Error("The authorization provider changed. Check its status and try again.");
-  const { code, stderr } = await a.run("env", [helper, state === "retry" ? "retry" : on ? "enable" : "disable"]);
+  const { code, stderr, missing } = await a.run("aresta-polkit", [state === "retry" ? "retry" : on ? "enable" : "disable"]);
+  if (missing) throw new Error("aresta-polkit was not found in PATH. Re-run ./install.sh to expose it.");
   if (code !== 0) throw new Error(stderr.trim() || `aresta-polkit: exit status ${code}`);
 }

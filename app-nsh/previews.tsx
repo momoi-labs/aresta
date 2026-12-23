@@ -2,8 +2,8 @@ import { Canvas, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal
 import { Button as BaseButton } from "nsh/base";
 import { isPhoneViewport } from "@momoi-labs/kiso-nsh";
 import { imageTitle, type Gallery, type WallpaperSource } from "./backend";
-import { FIXTURE_THEMES, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
-import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, white, type Draw, type Glyph } from "./drawing";
+import { fullAnsi, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
+import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, Wallpaper, white, type Draw, type Glyph } from "./drawing";
 import type { PreviewMotion } from "./preview-motion";
 import { clamp, quakeMotion, quakeOutline, quakePanel, quakeRadius, quakeRamp } from "./quake";
 import { KATANA, katanaPieces, katanaSlash, WIPE, wipePieces, type Point } from "./shaders";
@@ -47,8 +47,7 @@ const DARK_IMAGES = [dark1, dark2, dark3, dark4, dark5];
 
 export function wallpaperImage(light: boolean, name: string) {
   if (name.startsWith("/")) return `file://${encodeURI(name)}`;
-  const i = Math.max(0, WALLPAPERS.indexOf(name));
-  return (light ? LIGHT_IMAGES : DARK_IMAGES)[i];
+  return (light ? LIGHT_IMAGES : DARK_IMAGES)[WALLPAPERS.indexOf(name)] ?? null;
 }
 
 export const FIXTURE_GALLERY: Gallery = { current: WALLPAPERS[0], sources: [{ title: "", detail: "from the theme", items: WALLPAPERS.map((id) => ({ id, title: imageTitle(id) })) }] };
@@ -56,14 +55,18 @@ export const FIXTURE_GALLERY: Gallery = { current: WALLPAPERS[0], sources: [{ ti
 export function WallpaperPreview(p: PreviewProps) {
   const id = () => String(p.s.wallpaper_current);
   const phone = isPhoneViewport();
+  const broken = signal("");
+  const available = () => id() !== "" && broken() !== id();
+  const where = () => (id().startsWith("/") ? (p.gallery.current === id() && p.gallery.place ? p.gallery.place : id()) : `~/.config/omarchy/current/theme/backgrounds/${id()}.webp`);
+  const lost = () => (id() || p.gallery.place ? `${id() ? where() : p.gallery.place} cannot be read.` : "Omarchy reports no current wallpaper.");
   return (
     <View class={`p-[14px] gap-4 ${phone ? "flex-col" : "flex-row items-center"}`} accessibilityLabel="Current wallpaper">
       <View class={`rounded-[8px] overflow-hidden bg-muted ${phone ? "w-full h-[170px]" : "w-[208px] h-[130px]"}`}>
-        <Image src={wallpaperImage(p.t.light, id())} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id())}`} />
+        {() => (available() ? <Image src={wallpaperImage(p.t.light, id()) as string} class="w-full h-full" style={{ objectFit: "cover" }} accessibilityLabel={`Current wallpaper ${imageTitle(id())}`} onError={() => broken.set(id())} /> : null)}
       </View>
       <View class="flex-1 min-w-0 gap-1">
-        <Text class="text-[15px] font-medium text-foreground truncate">{imageTitle(id())}</Text>
-        <Text class="text-[12px] text-muted-foreground truncate">{id().startsWith("/") ? p.gallery.current === id() && p.gallery.place ? p.gallery.place : id() : `~/.config/omarchy/current/theme/backgrounds/${id()}.webp`}</Text>
+        <Text class="text-[15px] font-medium text-foreground truncate">{available() ? imageTitle(id()) : "Wallpaper unavailable"}</Text>
+        <Text class="text-[12px] text-muted-foreground truncate">{available() ? where() : lost()}</Text>
         <Text class="pt-1.5 text-[12px] text-muted-foreground">{on(p.s, "wallpaper_keep") ? "Stays when you change the theme." : "Light and dark show the matching wallpaper."}</Text>
       </View>
     </View>
@@ -103,7 +106,7 @@ export function WallpaperGallery(p: PreviewProps) {
               onPress={() => p.set("wallpaper_current", w.id)}
             >
               <View class="relative w-full rounded-[7px] border border-border bg-secondary" style={{ aspectRatio: 1.6 }}>
-                <Image src={wallpaperImage(p.t.light, w.id)} class="w-full h-full rounded-[6px]" style={{ objectFit: "cover" }} />
+                <Image src={wallpaperImage(p.t.light, w.id) as string} class="w-full h-full rounded-[6px]" style={{ objectFit: "cover" }} />
                 {() => (chosen(w.id) ? <View class="absolute rounded-[10px] border-[3px] border-primary" style={{ left: -4, top: -4, right: -4, bottom: -4 }} /> : null)}
               </View>
               <Text class={`text-[11px] h-4 truncate ${chosen(w.id) ? "text-center font-bold text-foreground" : "text-muted-foreground"}`}>{w.title}</Text>
@@ -750,7 +753,7 @@ export function QuakePreview(p: PreviewProps) {
     <View class="px-3 pb-3 pt-1.5 items-center" accessibilityLabel="Quake preview">
       <View class="w-full" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
         <View class="relative overflow-hidden" style={{ width: layout().w || 1, height: layout().h || 1, borderRadius: 9, marginLeft: Math.max(0, Math.floor((p.width() - layout().w - 1) / 2)) }}>
-          <Image src={wallpaperOf(p)} class="absolute inset-0 w-full h-full" style={{ objectFit: "cover" }} />
+          <Wallpaper src={wallpaperOf(p)} class="absolute inset-0 w-full h-full" />
           <Canvas class="absolute inset-0" draw={draw} />
           {active() && free() && base().w < 96 ? (
             <View
@@ -1081,7 +1084,7 @@ const themeWindows = (t: OmarchyTheme, w: number): PreviewWindow[] => {
 export function drawTheme(cx: Draw, p: PreviewProps, w: number, h: number, hovered: string[]) {
   const { t } = p;
   const look = palette(t);
-  const [red, orange, yellow, green, cyan, blue, magenta] = [...t.ansi, ...FIXTURE_THEMES[0].ansi].slice(0, 7);
+  const [red, orange, yellow, green, cyan, blue, magenta] = fullAnsi(t);
   const ink = t.foreground;
   const muted = t.dark_foreground ?? t.muted ?? look.textSecondary;
   const selection = t.selection ?? alpha(t.accent, 0.25);

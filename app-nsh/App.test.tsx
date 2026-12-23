@@ -1,17 +1,17 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop, type Settings } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns } from "./previews";
+import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
-import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot } from "./host";
+import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor } from "./host";
 import manifest from "./nsh.json";
 import { parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, validateText } from "./toml";
 import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions";
 import { authorizationStatus } from "./authorization";
-import { chooseMode, createBackend, writeAtomic, type Message } from "./backend";
+import { chooseMode, createBackend, writeAtomic, type Backend, type Message } from "./backend";
 import { chordFromKey } from "./ui";
 import { doctorReport, effectiveValue, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
 
@@ -861,7 +861,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
   test("Appearance draws without any host theme", () => {
     const { cx, colors } = recorder();
     drawTheme(cx, previewProps({ themes: [], t: { ...FIXTURE_THEMES[0], ansi: [] } }), 680, 236, []);
-    expect(colors.includes(FIXTURE_THEMES[0].ansi[0])).toBe(true);
+    expect(colors.includes(FIXTURE_THEMES[0].ansi[0])).toBe(false);
+    expect(colors.includes(unavailableTheme("", false).ansi[0])).toBe(true);
   });
 
   test("Authorization shows the current account", () => {
@@ -1514,7 +1515,7 @@ describe("aresta-settings host backend", () => {
 
 const POLKIT = `${HOME}/.local/state/aresta/polkit`;
 const POLKIT_LINK = `${PLUGINS}/dev.momoi-labs.aresta.polkit`;
-const POLKIT_HELPER = `env ${POLKIT}/backup-1/aresta-polkit`;
+const POLKIT_HELPER = "aresta-polkit";
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const providersOf = (id: string) => [{ id: "omarchy.polkit", enabled: id === "omarchy.polkit" }, { id: "dev.momoi-labs.aresta.polkit", clonedFrom: "omarchy.polkit", enabled: id === "dev.momoi-labs.aresta.polkit" }];
 
@@ -1539,7 +1540,9 @@ describe("aresta-settings review regressions", () => {
     expect(await b.switchAuthorization(false)).toBe(true);
     expect(await b.authorization()).toBe("off");
     expect(commands().filter((line) => !line.startsWith("omarchy-plugin-list"))).toEqual([`${POLKIT_HELPER} enable`, `${POLKIT_HELPER} disable`]);
-    expect(["env", "omarchy-plugin-list"].every((name) => manifest.capabilities.process.execute.includes(name))).toBe(true);
+    expect(["aresta-polkit", "omarchy-plugin-list"].every((name) => manifest.capabilities.process.execute.includes(name))).toBe(true);
+    expect(manifest.capabilities.process.execute.includes("env")).toBe(false);
+    expect(commands().some((line) => /^env\b/.test(line))).toBe(false);
     expect(manifest.capabilities.process.execute.every((name) => /^[a-z-]+$/.test(name))).toBe(true);
   });
 
@@ -1700,7 +1703,11 @@ describe("aresta-settings review regressions", () => {
     const empty = await readHostSnapshot(files("ENOENT"), HOME, {});
     expect([empty.source, empty.themes.length, empty.checks.length, empty.current, empty.problem]).toEqual(["host", 0, 0, null, undefined]);
     const denied = await readHostSnapshot(files("ERR_ACCESS_DENIED"), HOME, { XDG_CONFIG_HOME: "/srv/config" });
-    expect([denied.source, denied.themes.length, denied.problem]).toEqual(["host", 0, "Could not read /srv/config/aresta/settings.toml: ERR_ACCESS_DENIED"]);
+    expect([denied.source, denied.themes.length, denied.problem]).toEqual(["host", 0, "XDG_CONFIG_HOME points to /srv/config, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it."]);
+    const usual = await readHostSnapshot(files("ERR_ACCESS_DENIED"), HOME, {});
+    expect([usual.problem, usual.warning]).toEqual(["Could not read ~/.config/aresta/settings.toml: ERR_ACCESS_DENIED", undefined]);
+    const state = await readHostSnapshot(files("ERR_ACCESS_DENIED"), HOME, { XDG_STATE_HOME: "/srv/state" });
+    expect(state.warning).toBe("XDG_STATE_HOME points to /srv/state, which Aresta Settings cannot access. Set it to a folder in Documents or Downloads, or unset it.");
   });
 
   test("Import rejects shortcuts that Hyprland cannot bind", async () => {
@@ -1752,5 +1759,244 @@ describe("aresta-settings review regressions", () => {
     await readHostSnapshot({ readdir: missing, readFile: missing, readlink: missing, stat: missing } as never, HOME, env);
     expect(read.includes("/srv/config/aresta/settings.toml")).toBe(true);
     expect(manifest.capabilities.fs.read.some((path) => path === "/" || path === "${homeDir}")).toBe(false);
+  });
+
+  const gate = () => {
+    let open = () => undefined as void;
+    const passed = new Promise<void>((done) => (open = done));
+    return { open: () => open(), passed };
+  };
+
+  const pausedRename = (a: MemoryActions, stop: (to: string) => boolean) => {
+    const { open, passed } = gate();
+    const reached = gate();
+    const rename = a.fs.rename;
+    let used = false;
+    a.fs.rename = async (from, to) => {
+      if (!used && stop(to)) {
+        used = true;
+        reached.open();
+        await passed;
+      }
+      return rename(from, to);
+    };
+    return { open, reached: reached.passed };
+  };
+
+  const refused = async () => {
+    throw Object.assign(new Error("access denied"), { code: "EACCES" });
+  };
+
+  test("a missing aresta-polkit says how to expose it", async () => {
+    const { a, b, said } = managedPolkit("omarchy.polkit");
+    a.replies["aresta-polkit enable"] = { code: 127, stderr: "not found", missing: true };
+    expect(await b.switchAuthorization(true)).toBe(undefined);
+    expect(said).toEqual([{ text: "aresta-polkit was not found in PATH. Re-run ./install.sh to expose it.", details: undefined, failed: true }]);
+    expect(await b.authorization()).toBe("off");
+  });
+
+  test("a file or a folder at polkit/current is a conflict", async () => {
+    for (const path of [`${POLKIT}/current`, `${POLKIT}/current/manifest.json`]) {
+      const { a, b, commands } = backendOn({ [path]: "mine" });
+      a.replies["omarchy-plugin-list"] = { stdout: JSON.stringify(providersOf("omarchy.polkit")) };
+      expect(await b.authorization()).toBe("conflict");
+      expect(await b.switchAuthorization(true)).toBe(undefined);
+      expect(commands().every((line) => line.startsWith("omarchy-plugin-list"))).toBe(true);
+    }
+  });
+
+  test("a change made while Import writes keeps both values", async () => {
+    const own = { ...DEFAULTS, dock_size: 50, title_align: "center" };
+    const { a, b, said } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    a.chosen.settings = renderBackup({ ...own, title_align: "left", dock_size: 55 }, []);
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const importing = b.importSettings(() => own);
+    await pause.reached;
+    const changing = b.change({ ...own, search_blur: 33, dock_size: 61 }, "dock_size");
+    await wait(20);
+    expect(a.log.filter((line) => line === `write ${SETTINGS_FILE}.tmp`).length).toBe(1);
+    pause.open();
+    const [next] = await Promise.all([importing, changing]);
+    const kept = readSettings(String(a.files.get(SETTINGS_FILE)));
+    expect([kept.title_align, kept.dock_size]).toEqual(["left", 61]);
+    expect([next?.title_align, next?.dock_size]).toEqual(["left", 61]);
+    expect(said.some((m) => m.failed)).toBe(false);
+  });
+
+  test("a failed save with a failed reread goes back to the last confirmed value", async () => {
+    const { a, b, reverts } = backendOn();
+    b.confirm({ dock_size: 50 });
+    a.files.set(SETTINGS_FILE, serialize({ ...DEFAULTS, dock_size: 50 }));
+    const { text, write } = a.fs;
+    a.fs.text = refused;
+    a.fs.write = refused;
+    await b.change({ ...DEFAULTS, dock_size: 60 }, "dock_size");
+    expect(reverts).toEqual([{ dock_size: 50 }]);
+    a.fs.text = text;
+    a.fs.write = write;
+    await b.change({ ...DEFAULTS, dock_size: 44 }, "dock_size");
+    a.fs.text = refused;
+    a.fs.write = refused;
+    await b.change({ ...DEFAULTS, dock_size: 70 }, "dock_size");
+    expect(reverts).toEqual([{ dock_size: 50 }, { dock_size: 44 }]);
+  });
+
+  test("Dark chosen right after a light theme wins over a slow save", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const picked = { ...own, light_theme: "nosferatu-light" };
+    const light = b.change(picked, "light_theme");
+    await pause.reached;
+    const dark = b.applyMode({ ...picked, appearance_mode: "dark" }, picked);
+    await wait(10);
+    pause.open();
+    await Promise.all([light, dark]);
+    await b.idle();
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set aresta-dark"]);
+    expect(a.files.get(THEME_NAME)).toBe("aresta-dark\n");
+    expect(readSettings(String(a.files.get(SETTINGS_FILE))).light_theme).toBe("nosferatu-light");
+  });
+
+  test("a theme that could not be saved leaves the earlier choice running", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const pause = pausedRename(a, (to) => to === SETTINGS_FILE);
+    const first = b.change({ ...own, light_theme: "nosferatu-light" }, "light_theme");
+    await pause.reached;
+    const second = b.change({ ...own, light_theme: "custom" }, "light_theme");
+    const write = a.fs.write;
+    a.fs.write = async (path, data) => (String(data).includes('light_theme = "custom"') ? refused() : write(path, data));
+    pause.open();
+    await Promise.all([first, second]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set nosferatu-light"]);
+  });
+
+  test("a slow read never replaces a newer confirmed value", async () => {
+    const { a, b, reverts } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, dock_size: 50 }) });
+    const { open, passed } = gate();
+    const text = a.fs.text;
+    const old = String(a.files.get(SETTINGS_FILE));
+    a.fs.text = async (path) => (path === SETTINGS_FILE ? passed.then(() => old) : text(path));
+    const slow = b.gallery("Aresta Light");
+    await wait(5);
+    a.fs.text = text;
+    await b.change({ ...DEFAULTS, dock_size: 61 }, "dock_size");
+    open();
+    await slow;
+    a.fs.text = refused;
+    a.fs.write = refused;
+    await b.change({ ...DEFAULTS, dock_size: 70 }, "dock_size");
+    expect(reverts).toEqual([{ dock_size: 61 }]);
+  });
+
+  test("closing waits for an Import that is still writing its backup", async () => {
+    const { a, b } = backendOn({ [SETTINGS_FILE]: serialize(DEFAULTS) });
+    a.chosen.settings = renderBackup({ ...DEFAULTS, dock_size: 55 }, []);
+    const pause = pausedRename(a, (to) => to.includes("/backups/"));
+    const importing = b.importSettings(() => DEFAULTS);
+    await pause.reached;
+    let settled = false;
+    const closing = b.settle().then(() => (settled = true));
+    await wait(40);
+    expect([settled, b.busy()]).toEqual([false, true]);
+    pause.open();
+    await closing;
+    expect(b.busy()).toBe(false);
+    expect(readSettings(String(a.files.get(SETTINGS_FILE))).dock_size).toBe(55);
+    await importing;
+  });
+
+  test("closing waits for an authorization switch, a plugin and a preview", async () => {
+    const cases: [(a: MemoryActions, stop: () => Promise<Record<string, never>>) => void, (b: Backend) => Promise<unknown>][] = [
+      [(a, stop) => (a.replies["aresta-polkit"] = stop), (b) => b.switchAuthorization(true)],
+      [(a, stop) => (a.replies["omarchy-plugin-disable"] = stop), (b) => b.change({ ...DEFAULTS, plugin_dock: false }, "plugin_dock")],
+      [(a, stop) => (a.replies["omarchy-shell"] = stop), (b) => b.previewQuake()],
+    ];
+    for (const [prepare, act] of cases) {
+      const { a, b } = managedPolkit("omarchy.polkit");
+      const { open, passed } = gate();
+      const started = gate();
+      delete a.replies["aresta-polkit enable"];
+      prepare(a, async () => (started.open(), await passed, {}));
+      const acting = act(b);
+      await started.passed;
+      let settled = false;
+      const closing = b.settle().then(() => (settled = true));
+      await wait(10);
+      expect([settled, b.busy()]).toEqual([false, true]);
+      open();
+      await closing;
+      expect(b.busy()).toBe(false);
+      await acting;
+    }
+  });
+
+  test("a theme choice changed on disk shows up while the live theme stays", () => {
+    const live = FIXTURE_THEMES.find((t) => t.id === "aresta-light")!;
+    const snap = (settings: Settings) => ({ ...emptySnapshot(), themes: FIXTURE_THEMES, current: live, currentName: "aresta-light", settings });
+    const before = snap({ light_theme: "aresta-light", dark_theme: "aresta-dark" });
+    const shown = { ...DEFAULTS, light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const merged = refreshHostSnapshot(before, shown, snap({ light_theme: "custom", dark_theme: "night" })).settings;
+    expect([merged.light_theme, merged.dark_theme]).toEqual(["custom", "night"]);
+  });
+
+  test("a Linux host without themes or wallpapers shows no fixture", async () => {
+    const snap = emptySnapshot();
+    const boot = bootState(snap, DEFAULTS);
+    expect([boot.themes.length, boot.settings.wallpaper_current]).toEqual([0, ""]);
+    for (const dark of [false, true]) {
+      const t = themeFor(snap, dark ? "aresta-dark" : "aresta-light", dark);
+      expect([t.name, t.light]).toEqual(["Theme unavailable", !dark]);
+      expect(FIXTURE_THEMES.some((each) => each.accent === t.accent || each.ansi[0] === t.ansi[0])).toBe(false);
+    }
+    expect(themeFor(FIXTURE_SNAPSHOT, "aresta-dark", true).name).toBe(FIXTURE_THEMES.find((t) => t.id === "aresta-dark")!.name);
+    expect([wallpaperImage(true, ""), wallpaperImage(false, "gone")]).toEqual([null, null]);
+    const gone = Object.assign(new Error("gone"), { code: "ENOENT" });
+    const none = () => {
+      throw gone;
+    };
+    const app = await open("./App.tsx", { width: 1280, height: 860, platform: "linux", modules: { "fs/promises": { readFile: none, readdir: none, readlink: none, stat: none, writeFile: none, rename: none, mkdir: none, unlink: none } } });
+    await app.press("text:Wallpaper");
+    const wallpaper = app.texts().join("\n");
+    expect(wallpaper).toContain("Wallpaper unavailable");
+    await app.press("text:Appearance");
+    const all = `${wallpaper}\n${app.texts().join("\n")}`;
+    expect(all).toContain("Theme unavailable");
+    const saved = [DEFAULTS.light_theme, DEFAULTS.dark_theme];
+    for (const name of ["Aurora", ...FIXTURE_THEMES.filter((t) => !saved.includes(t.id)).map((t) => t.name)]) expect(all.includes(name)).toBe(false);
+    expect(all).toContain("Aresta Light (not readable)");
+  });
+
+  test("a bad value is refused even when a later line repeats the key", () => {
+    const good = renderBackup(DEFAULTS, []);
+    const problems = (key: string, first: string, second: string) => {
+      const old = good.split("\n").find((line) => line.startsWith(`${key} = `))!;
+      const parsed = parseBackup(good.replace(old, `${key} = ${first}\n${key} = ${second}`));
+      return "errors" in parsed ? parsed.errors.map(({ line }) => good.split("\n").indexOf(old) + 1 - line) : [];
+    };
+    expect(problems("dock_size", "500", "40")).toEqual([0]);
+    expect(problems("shortcut_quit", '"SUPER + nonsense"', `"${DEFAULTS.shortcut_quit}"`)).toEqual([0]);
+    expect(problems("dock_size", "41", "40")).toEqual([]);
+  });
+
+  test("Import says which host changes failed after the settings were saved", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light" };
+    const wanted = { ...own, light_theme: "nosferatu-light", dock_size: 55 };
+    const cases: [string, string][] = [
+      ["omarchy-theme-set", "Theme did not change: omarchy-theme-set nosferatu-light: broken"],
+      ["hyprctl reload", "Hyprland did not reload: hyprctl reload: broken"],
+    ];
+    for (const [command, detail] of cases) {
+      const { a, b, said } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+      a.chosen.settings = renderBackup(wanted, []);
+      a.replies[command] = { code: 1, stderr: "broken" };
+      const next = await b.importSettings(() => own);
+      expect(next?.dock_size).toBe(55);
+      expect(readSettings(String(a.files.get(SETTINGS_FILE))).dock_size).toBe(55);
+      expect(said.length).toBe(1);
+      expect([said[0].text, said[0].failed, said[0].details?.[0]]).toEqual(["Settings were saved, but some changes were not applied", true, detail]);
+      expect(said[0].details?.some((line) => line.startsWith("Previous settings saved to "))).toBe(true);
+    }
   });
 });

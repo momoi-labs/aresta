@@ -1,6 +1,6 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { xdgRoot } from "./actions";
-import { DEFAULTS, FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, validTime, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { deniedRoot, sandboxed, xdgRoot } from "./actions";
+import { DEFAULTS, FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, unavailableTheme, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, validTime, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
 import { readSettings, SAVED_KEYS } from "./toml";
 
 export interface HostSnapshot {
@@ -13,6 +13,7 @@ export interface HostSnapshot {
   user: string;
   battery: boolean;
   problem?: string;
+  warning?: string;
 }
 
 export const FIXTURE_SNAPSHOT: HostSnapshot = {
@@ -316,17 +317,26 @@ export async function readHostSnapshot(fs: Files, home: string, env: Record<stri
     (await readText(fs, `${home}/.config/omarchy/current/theme/colors.toml`));
   const currentName = (await readText(fs, `${home}/.local/state/omarchy/current/theme.name`))?.trim() || null;
   const current = currentText ? themeFromColors(currentName ? themeSlug(currentName) : "current", currentText) : null;
-  const settingsPath = `${xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`)}/aresta/settings.toml`;
+  const roots = { home, configHome: xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`), stateHome: xdgRoot(env.XDG_STATE_HOME, `${home}/.local/state`) };
+  const settingsPath = `${roots.configHome}/aresta/settings.toml`;
+  const togglesPath = `${roots.stateHome}/omarchy/toggles/hypr`;
   let problem: string | undefined;
   const settingsText = await followed(fs, settingsPath, (at) => fs.readFile(at, "utf8")).catch((error) => {
-    if (errorCode(error) !== "ENOENT") problem = `Could not read ${shortPath(settingsPath, home)}: ${(error as Error).message}`;
+    if (errorCode(error) !== "ENOENT") problem = (sandboxed(error) && deniedRoot(roots, settingsPath)) || `Could not read ${shortPath(settingsPath, home)}: ${(error as Error).message}`;
     return null;
   });
+  const warning = await fs.readdir(togglesPath).then(() => null, (error) => (sandboxed(error) ? deniedRoot(roots, togglesPath) : null));
   const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
   const user = accountName(env.USER, home);
   const battery = await hasBattery(fs);
   const plugins = pluginState(shellJson);
-  return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user, battery, ...(problem ? { problem } : {}) };
+  return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user, battery, ...(problem ? { problem } : {}), ...(warning ? { warning } : {}) };
+}
+
+export function themeFor(snap: HostSnapshot, id: string, dark: boolean): OmarchyTheme {
+  const found = snap.themes.find((t) => t.id === id);
+  if (found) return found;
+  return snap.source === "host" ? unavailableTheme(id, dark) : (FIXTURE_THEMES.find((t) => t.id === id) ?? FIXTURE_THEMES[0]);
 }
 
 export function themeSlug(name: string): string {
@@ -344,7 +354,7 @@ export function liveThemes(snap: HostSnapshot): { themes: OmarchyTheme[]; id: st
 }
 
 export function bootState(snap: HostSnapshot, defaults: Settings): { themes: OmarchyTheme[]; settings: Settings } {
-  const settings: Settings = { ...defaults, ...snap.settings };
+  const settings: Settings = { ...defaults, ...(snap.source === "host" ? { wallpaper_current: "" } : {}), ...snap.settings };
   const live = liveThemes(snap);
   if (live.id) {
     settings.appearance_mode = live.light ? "light" : "dark";
@@ -357,16 +367,18 @@ export function refreshHostSnapshot(prevSnap: HostSnapshot, prevSettings: Settin
   const live = liveThemes(nextSnap);
   const settings: Settings = { ...prevSettings };
   const prevLive = liveThemes(prevSnap);
-  if (live.id && (live.id !== prevLive.id || live.light !== prevLive.light)) {
+  const active = live.light ? "light_theme" : "dark_theme";
+  const switched = live.id !== null && (live.id !== prevLive.id || live.light !== prevLive.light);
+  if (switched) {
     settings.appearance_mode = live.light ? "light" : "dark";
-    settings[live.light ? "light_theme" : "dark_theme"] = live.id;
+    settings[active] = String(live.id);
   }
   for (const key of ["plugin_bar", "plugin_search", "plugin_dock"]) if (key in nextSnap.settings) settings[key] = nextSnap.settings[key];
   if (!nextSnap.problem) {
     for (const key of SAVED_KEYS) {
       const [before, after] = [prevSnap.settings[key], nextSnap.settings[key]].map((value) => JSON.stringify(value));
       const drafting = /^appearance_auto_(light|dark)$/.test(key) && !validTime(String(settings[key]));
-      if (before !== after ? key !== (live.light ? "light_theme" : "dark_theme") || !live.id : after !== undefined && !/_theme$/.test(key) && !drafting) settings[key] = nextSnap.settings[key] ?? DEFAULTS[key];
+      if (before !== after ? !switched || key !== active : after !== undefined && !/_theme$/.test(key) && !drafting) settings[key] = nextSnap.settings[key] ?? DEFAULTS[key];
     }
   }
   return { snapshot: { ...nextSnap, themes: live.themes }, settings };

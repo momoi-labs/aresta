@@ -116,16 +116,16 @@ function parseLine(line: string): [string, Value] | null {
   return [key, parseValue(key, raw)];
 }
 
-function readLines(lines: [number, string][]): { settings: Settings; seen: [number, string][]; errors: LineError[] } {
+function readLines(lines: [number, string][]): { settings: Settings; seen: [number, string, Value][]; errors: LineError[] } {
   const settings: Settings = {};
-  const seen: [number, string][] = [];
+  const seen: [number, string, Value][] = [];
   const errors: LineError[] = [];
   for (const [line, text] of lines) {
     try {
       const entry = parseLine(text);
       if (!entry) continue;
       settings[entry[0]] = entry[1];
-      seen.push([line, entry[0]]);
+      seen.push([line, ...entry]);
     } catch (error) {
       errors.push({ line, message: (error as Error).message });
     }
@@ -194,10 +194,12 @@ export function parseBackup(text: string): Backup | { errors: LineError[] } {
   errors.push(...read.errors);
   const settings: Settings = { ...Object.fromEntries(SAVED_KEYS.map((key) => [key, DEFAULTS[key]])), ...read.settings };
   if (!errors.length) {
-    for (const [line, key] of read.seen) {
-      const problem = rejected(key, settings[key]);
+    for (const [line, key, value] of read.seen) {
+      const problem = rejected(key, value);
       if (problem) errors.push({ line, message: problem });
-      else if (key.startsWith("shortcut_") && settings[key] && shortcutConflict(settings, key, String(settings[key]))) errors.push({ line, message: `${key} uses a shortcut that another setting already uses` });
+    }
+    for (const [line, key] of read.seen) {
+      if (key.startsWith("shortcut_") && settings[key] && shortcutConflict(settings, key, String(settings[key]))) errors.push({ line, message: `${key} uses a shortcut that another setting already uses` });
     }
   }
   return errors.length ? { errors: errors.sort((a, b) => a.line - b.line) } : { settings, plugins: [...plugins] };
