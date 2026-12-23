@@ -601,12 +601,12 @@ export function App() {
   }
 
   function renderRow(row: RowSpec, groupDisabled: () => boolean): JSX.Element {
-    if (row.type === "appearance_preview") return <AppearancePreview />;
+    if (row.type === "appearance_preview") return found(row, <AppearancePreview />);
     const disabled = () => groupDisabled() || !available(row);
     const preview = PREVIEWS[row.type];
     if (preview) {
       const props = previewProps(disabled);
-      return <View>{() => preview(props) as JSX.Element}</View>;
+      return found(row, <View>{() => preview(props) as JSX.Element}</View>);
     }
     const item = control(row, disabled);
     return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle" || row.type === "slider"} control={item} />);

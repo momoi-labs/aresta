@@ -355,7 +355,8 @@ export function liveThemes(snap: HostSnapshot): { themes: OmarchyTheme[]; id: st
 }
 
 export function activeTheme(snap: HostSnapshot, settings: Settings): OmarchyTheme {
-  const { themes, id } = liveThemes(snap);
+  const { themes, id: staged } = liveThemes(snap);
+  const id = staged ?? (snap.currentName ? themeSlug(snap.currentName) : null);
   const live = snap.source === "host" && id !== null ? themes.find((theme) => theme.id === id) : undefined;
   const dark = settings.appearance_mode === "dark";
   return live ?? themeFor(snap, String(settings[dark ? "dark_theme" : "light_theme"] ?? ""), dark);

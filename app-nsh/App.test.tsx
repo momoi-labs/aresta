@@ -2136,6 +2136,31 @@ describe("aresta-settings review regressions", () => {
     expect(counts.every((count) => count <= 1)).toBe(true);
   });
 
+  test("Auto never runs with an empty theme", async () => {
+    const empty = { ...DEFAULTS, appearance_mode: "light", light_theme: "", dark_theme: "" };
+    const slugs = (settings: Settings | null | undefined) => [settings?.light_theme, settings?.dark_theme];
+    const imported = async (appearance_auto: boolean) => {
+      const host = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, appearance_auto: false }) });
+      const seen: unknown[] = [];
+      host.a.replies["aresta-settings"] = () => (seen.push(slugs(readSettings(host.saved()))), {});
+      host.a.chosen.settings = renderBackup({ ...empty, appearance_auto }, []);
+      const next = (await host.b.importSettings(() => DEFAULTS))!;
+      await host.b.idle();
+      return { ...host, seen, next };
+    };
+    const defaults = slugs(DEFAULTS);
+    const auto = await imported(true);
+    expect(slugs(auto.next)).toEqual(defaults);
+    expect(auto.seen).toEqual([defaults]);
+    const manual = await imported(false);
+    expect(slugs(manual.next)).toEqual(["", ""]);
+    expect(slugs(readSettings(manual.saved()))).toEqual(["", ""]);
+    expect(manual.seen).toEqual([]);
+    await manual.b.applyMode(chooseMode(manual.next, "auto")!, manual.next);
+    await manual.b.idle();
+    expect(manual.seen).toEqual([defaults]);
+  });
+
   test("Dark then Light goes back to the live theme that was never saved", async () => {
     const own = { ...DEFAULTS, appearance_auto: false, light_theme: "aresta-light", dark_theme: "aresta-dark" };
     const { b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: "nosferatu-light\n" });
@@ -2668,6 +2693,33 @@ describe("aresta-settings council round 1", () => {
     expect(liveTheme({ ...snap, current: null, currentName: null }, { ...DEFAULTS, appearance_mode: "dark", dark_theme: "aresta-dark" }).id).toBe("aresta-dark");
   });
 
+  test("a refresh without readable staged colors keeps the named theme", async () => {
+    const { a, b } = backendOn({ [SETTINGS_FILE]: serialize(DEFAULTS) });
+    const cell = <T,>(value: T) => Object.assign(() => value, { set: (next: T) => void (value = next) });
+    const [light, dark] = ["aresta-light", "aresta-dark"].map((id) => FIXTURE_THEMES.find((theme) => theme.id === id)!);
+    const saved: Settings = { ...DEFAULTS, appearance_mode: "light", light_theme: "aresta-light" };
+    const named = { ...HOST, themes: [light, dark], current: dark, currentName: "Aresta Dark", settings: saved };
+    const snapshot = cell<HostSnapshot>(named);
+    const settings = cell<Settings>(saved);
+    const { recheck } = createRefresh({
+      actions: Promise.resolve(a),
+      backend: Promise.resolve(b),
+      load: async () => ({ ...named, current: null }),
+      theme: () => liveTheme(snapshot(), settings()),
+      snapshot,
+      settings,
+      gallery: cell<Gallery>({ sources: [], current: "" }),
+      scan: cell(NO_SCAN),
+      autoStatus: cell(""),
+      loaded: () => undefined,
+      scanned: () => undefined,
+    });
+    await recheck();
+    expect(snapshot().current).toBe(null);
+    expect(settings().appearance_mode).toBe("light");
+    expect(liveTheme(snapshot(), settings()).id).toBe("aresta-dark");
+  });
+
   test("themes follow OMARCHY_PATH, Qt's order, folders and accent fallback", async () => {
     const base = 'background = "#101010"\nforeground = "#f0f0f0"\n';
     const tree = {
@@ -2836,6 +2888,19 @@ describe("aresta-settings council round 1", () => {
     await app.press("text:Windows");
     await app.waitUntil(() => app.layout(`text:${content}`)!.y > 0);
     expect(app.layout(`text:${label}`)!.y > 600).toBe(true);
+  });
+
+  test("a preview found in the open section scrolls into view", async () => {
+    const app = await open("./App.tsx", { ...DESKTOP, height: 420 });
+    const title = "text:~/.config/omarchy/current/theme/backgrounds/1-aurora.webp";
+    await app.press("text:Wallpaper");
+    await app.waitFor(title);
+    await app.wheel("text:Keep this wallpaper when the theme changes", { x: 0, y: 600 });
+    await app.waitUntil(() => app.layout(title)!.clipped);
+    await app.type("label:Search", "Current wallpaper");
+    await app.press("label:Current wallpaper in Wallpaper");
+    await app.waitUntil(() => !app.layout(title)!.clipped);
+    expect(app.accessibility("label:Found: Current wallpaper") !== null).toBe(true);
   });
 
   test("the theme picker describes the theme under the pointer", async () => {

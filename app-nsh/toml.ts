@@ -68,6 +68,11 @@ export function serialize(settings: Settings): string {
   return SAVED_KEYS.map((key) => `${key} = ${written(settings[key] ?? DEFAULTS[key])}\n`).join("");
 }
 
+export function withAutoThemes(settings: Settings): Settings {
+  if (settings.appearance_auto !== true) return settings;
+  return { ...settings, light_theme: settings.light_theme || DEFAULTS.light_theme, dark_theme: settings.dark_theme || DEFAULTS.dark_theme };
+}
+
 function parseList(key: string, raw: string): string[] {
   if (!raw.startsWith("[")) throw new Error(`expected a list for ${key}, found ${raw}`);
   if (!raw.endsWith("]") || raw.length < 2) throw new Error(`unclosed list for ${key}`);
@@ -203,5 +208,5 @@ export function parseBackup(text: string): Backup | { errors: LineError[] } {
       if (key.startsWith("shortcut_") && settings[key] && shortcutConflict(settings, key, String(settings[key]))) errors.push({ line, message: `${key} uses a shortcut that another setting already uses` });
     }
   }
-  return errors.length ? { errors: errors.sort((a, b) => a.line - b.line) } : { settings, plugins: [...plugins] };
+  return errors.length ? { errors: errors.sort((a, b) => a.line - b.line) } : { settings: withAutoThemes(settings), plugins: [...plugins] };
 }

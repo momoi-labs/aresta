@@ -4,7 +4,7 @@ import { DEFAULTS, safeThemeName, validTime, type Settings } from "./data";
 import { TOGGLES } from "./doctor";
 import { BAR_PLUGIN, pluginEnabled, themeSlug } from "./host";
 import { installedPlugins, PLUGIN_KEYS } from "./plugins";
-import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, TRANSFER_PLUGINS, type Backup } from "./toml";
+import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, TRANSFER_PLUGINS, withAutoThemes, type Backup } from "./toml";
 
 export interface Message {
   text: string;
@@ -223,7 +223,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     if (wait > 0) await gap(wait);
     if (batch === mine) batch = null;
     try {
-      const next = { ...(await saved()), ...changes };
+      const next = withAutoThemes({ ...(await saved()), ...changes });
       await writeAtomic(a, settingsPath, serialize(next));
       wrote(next);
       if (mine.edits) Object.assign(mine.edits, changes);
