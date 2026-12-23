@@ -36,8 +36,8 @@ export function createRefresh(h: RefreshHost) {
     if (h.snapshot().source !== "host") return;
     const b = await h.backend;
     const fresh = b.watch();
-    const next = await b.gallery(h.theme().name);
-    if (!fresh()) return void rescan();
+    const next = fresh() ? await b.gallery(h.theme().name) : null;
+    if (!next || !fresh()) return void rescan();
     if (sameValue(h.gallery(), next)) return;
     h.gallery.set(next);
     h.settings.set({ ...h.settings(), wallpaper_current: next.current });

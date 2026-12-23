@@ -1944,34 +1944,115 @@ describe("aresta-settings review regressions", () => {
     expect(said.map((message) => [message.text.split(":")[0], message.failed === true])).toEqual([["Could not save ~/.config/aresta/settings.toml", true], ["Settings restored", false]]);
   });
 
-  test("a second Import waits for the first one to finish", async () => {
+  test("a second Import is refused while one runs and later edits stay", async () => {
     const own = { ...DEFAULTS, dock_size: 50 };
-    const { a, b, said, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const { a, b, said, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
     const { open: release, passed } = gate();
     const reached = gate();
-    let reloads = 0;
     a.replies["hyprctl reload"] = async () => {
-      if (++reloads === 1) {
-        reached.open();
-        await passed;
-      }
+      reached.open();
+      await passed;
       return {};
     };
-    const done: number[] = [];
     const start = (dock_size: number) => {
       a.chosen.settings = renderBackup({ ...own, dock_size }, []);
-      return b.importSettings(() => own).then((next) => done.push(Number(next?.dock_size)));
+      return b.importSettings(() => own);
     };
     const first = start(55);
     await reached.passed;
     const second = start(61);
-    await wait(20);
-    expect([done, reloads, readSettings(saved()).dock_size]).toEqual([[], 1, 55]);
+    await wait(10);
+    const edit = b.change({ ...own, dock_size: 66 }, "dock_size");
+    await wait(10);
     release();
-    await Promise.all([first, second]);
-    expect(done).toEqual([55, 61]);
+    const [next, refusedImport] = await Promise.all([first, second, edit]);
+    await b.idle();
+    expect([next?.dock_size, refusedImport]).toEqual([66, undefined]);
+    expect(readSettings(saved()).dock_size).toBe(66);
+    expect(said.map((message) => [message.text, message.failed === true])).toEqual([
+      ["settings.toml was not imported. Wait for the current import or export to finish, then try again.", true],
+      ["Settings restored", false],
+    ]);
+    expect(commands().includes("hyprctl reload")).toBe(true);
+    expect((await start(61))?.dock_size).toBe(61);
     expect(readSettings(saved()).dock_size).toBe(61);
-    expect(said.map((message) => message.text)).toEqual(["Settings restored", "Settings restored"]);
+  });
+
+  test("Dark after a dark theme that failed to save applies the confirmed one", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const { a, b, reverts, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const write = a.fs.write;
+    a.fs.write = async (path, data) => (String(data).includes('dark_theme = "nosferatu"') ? refused() : write(path, data));
+    const picked = { ...own, dark_theme: "nosferatu" };
+    await Promise.all([b.change(picked, "dark_theme"), b.applyMode({ ...picked, appearance_mode: "dark" }, picked)]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set aresta-dark"]);
+    expect(reverts).toEqual([{ dark_theme: "aresta-dark" }]);
+    expect(readSettings(saved()).dark_theme).toBe("aresta-dark");
+  });
+
+  test("finished theme requests do not pile up", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light", dark_theme: "aresta-dark" };
+    const { b } = backendOn({ [SETTINGS_FILE]: serialize(own) });
+    const counts: number[] = [];
+    for (const [mode, before] of [["dark", "light"], ["light", "dark"], ["auto", "light"], ["dark", "auto"], ["light", "dark"]]) {
+      const at = (name: string) => ({ ...own, appearance_auto: name === "auto", appearance_mode: name === "auto" ? "light" : name });
+      await b.applyMode(at(mode), at(before));
+      counts.push(b.requests());
+    }
+    expect(counts).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  test("a refresh during a wallpaper change never brings the old wallpaper back", async () => {
+    const link = `${HOME}/.local/state/omarchy/current/background`;
+    const { a, b } = backendOn({ [SETTINGS_FILE]: serialize(DEFAULTS), "/w/old.png": "old", "/w/new.png": "new" }, (host) => host.links.set(link, "/w/old.png"));
+    const applying = gate();
+    const reading = gate();
+    a.replies["omarchy-theme-bg-set"] = async () => {
+      await applying.passed;
+      a.links.set(link, "/w/new.png");
+      return {};
+    };
+    const follow = a.fs.link;
+    let reads = 0;
+    a.fs.link = async (path) => {
+      const target = await follow(path);
+      if (path === link && ++reads === 1) await reading.passed;
+      return target;
+    };
+    const cell = <T,>(value: T) => Object.assign(() => value, { set: (next: T) => void (value = next) });
+    const settings = cell<Settings>({ ...DEFAULTS, wallpaper_current: "/w/new.png" });
+    const shown: unknown[] = [];
+    const gallery = cell<Gallery>({ sources: [], current: "/w/old.png" });
+    const scanned = gate();
+    const { loadGallery } = createRefresh({
+      actions: Promise.resolve(a),
+      backend: Promise.resolve(b),
+      load: async () => ({ ...emptySnapshot(), settings: DEFAULTS }),
+      theme: () => FIXTURE_THEMES[0],
+      snapshot: cell<HostSnapshot>({ ...emptySnapshot(), settings: DEFAULTS }),
+      settings: Object.assign(() => settings(), {
+        set: (next: Settings) => {
+          shown.push(next.wallpaper_current);
+          settings.set(next);
+        },
+      }),
+      gallery,
+      scan: cell(NO_SCAN),
+      autoStatus: cell(""),
+      loaded: () => undefined,
+      scanned: () => scanned.open(),
+    });
+    const change = b.change(settings(), "wallpaper_current");
+    while (!a.log.some((line) => line.startsWith("omarchy-theme-bg-set"))) await wait(1);
+    const refreshing = loadGallery();
+    await wait(10);
+    applying.open();
+    await change;
+    reading.open();
+    await refreshing;
+    await Promise.race([scanned.passed, wait(1000)]);
+    expect(shown.filter((path) => path !== "/w/new.png")).toEqual([]);
+    expect([settings().wallpaper_current, gallery().current]).toEqual(["/w/new.png", "/w/new.png"]);
   });
 
   test("a refresh that a whole save overlapped never brings the old value back", async () => {

@@ -169,6 +169,9 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     return request;
   };
   const release = (mine: number) => void wanted.delete(mine);
+  const accept = (mine: number) => {
+    for (const other of [...wanted]) if (other < mine) wanted.delete(other);
+  };
   const replaced = (mine: number) => [...wanted].some((other) => other > mine);
   let lastSave = 0;
   let saving: Promise<boolean> = Promise.resolve(true);
@@ -331,9 +334,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
   };
 
-  const applyTheme = (slug: string, mine = claim()): Promise<boolean> =>
+  const applyTheme = (choose: () => string | Promise<string>, mine: number): Promise<boolean> =>
     inTurn(async () => {
       await savesDone();
+      accept(mine);
+      const slug = await choose();
       if (replaced(mine) || (await currentTheme()) === slug) return true;
       await frozen(async () => {
         await prepareWallpaper(slug).catch(() => undefined);
@@ -345,9 +350,10 @@ export function createBackend(a: HostActions, events: BackendEvents) {
 
   const modeSlug = (settings: Settings) => String(settings.appearance_mode === "dark" ? settings.dark_theme : settings.light_theme);
 
-  const runAuto = (mine = claim()): Promise<boolean> =>
+  const runAuto = (mine: number): Promise<boolean> =>
     inTurn(async () => {
       await savesDone();
+      accept(mine);
       if (replaced(mine) || (await saved()).appearance_auto !== true) return true;
       if ((await a.run("aresta-settings", ["--auto", "--force"])).code !== 0) await run("systemctl", "--user", "start", "aresta-auto.service");
       events.rescan();
@@ -359,8 +365,9 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const auto = next.appearance_auto === true;
     const switched = auto !== (before.appearance_auto === true);
     const kept = !switched || (await save({ appearance_auto: auto }, mine));
-    if (kept && auto && !switched) return;
-    const done = kept && (await track(auto ? runAuto(mine) : applyTheme(modeSlug(next), mine)));
+    if (kept && auto && !switched) return accept(mine);
+    const target = async () => modeSlug({ ...(await known()), appearance_mode: next.appearance_mode });
+    const done = kept && (await track(auto ? runAuto(mine) : applyTheme(target, mine)));
     if (!done && !replaced(mine)) events.revert?.({ appearance_mode: before.appearance_mode });
   };
 
@@ -488,7 +495,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     await savesDone();
     const restored = () => ({ ...shown(), ...next, ...edits });
     if (restored().appearance_auto === true) await attempt("Automatic theme did not change", runAuto(mine));
-    else if (modeSlug(restored())) await attempt("Theme did not change", applyTheme(modeSlug(restored()), mine));
+    else if (modeSlug(restored())) await attempt("Theme did not change", applyTheme(() => modeSlug(restored()), mine));
     await savesDone();
     if (failures.length) fail("Settings were saved, but some changes were not applied", [...failures, ...details]);
     else say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details, short(copy));
@@ -496,8 +503,10 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   };
 
   let transfers: Promise<unknown> = Promise.resolve();
+  let transferring = 0;
   const transfer = <T,>(work: () => Promise<T>): Promise<T> => {
-    const turn = transfers.then(work);
+    transferring++;
+    const turn = transfers.then(work).finally(() => transferring--);
     transfers = turn.catch(() => undefined);
     return turn;
   };
@@ -554,7 +563,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const mine = auto || theme ? claim() : 0;
     if (!(await save({ [key]: value }, mine))) return;
     if (FLAG_PLUGINS[key]) return inOrder(() => switchPlugin(FLAG_PLUGINS[key], value === true));
-    if (auto || theme) await track(auto ? runAuto(mine) : applyTheme(String(value), mine));
+    if (auto || theme) await track(auto ? runAuto(mine) : applyTheme(() => String(value), mine));
   };
 
   const settle = async () => {
@@ -569,6 +578,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     authorization: () => readAuthorization(a).then(({ state }) => state),
     switchAuthorization: (on: boolean) => track(switchAuthorization(a, on).then(() => true)).finally(events.rescan),
     busy,
+    requests: () => wanted.size,
     watch,
     confirm: (settings: Settings) => void (confirmed = { ...DEFAULTS, ...settings }),
     idle: async () => {
@@ -607,7 +617,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           say(`Exported to ${short(path)}`);
         }),
       ),
-    importSettings: (shown: () => Settings) => ask(a.openFile("settings"), (file) => transfer(() => importText(file.name, new TextDecoder().decode(file.data), shown))),
+    importSettings: (shown: () => Settings) =>
+      ask(a.openFile("settings"), async (file) => {
+        if (transferring) throw new Error(`${file.name} was not imported. Wait for the current import or export to finish, then try again.`);
+        return transfer(() => importText(file.name, new TextDecoder().decode(file.data), shown));
+      }),
     turnOff: (toggle: string) => track(turnOff(toggle)).finally(events.rescan),
     undoTurnOff: (entry: RevertedToggle) => track(undoTurnOff(entry)).finally(events.rescan),
     previewQuake: () => track(run("omarchy-shell", "aresta.quake", "preview")),
