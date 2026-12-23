@@ -1,2 +1,2 @@
 [tools]
-rust = "stable"
+nsh = "0.10.1"

@@ -29,25 +29,18 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
-      - name: Check shell syntax
-        run: bash -n install.sh uninstall.sh scripts/*.sh plugins/control-center/*.sh hooks/aresta-wallpaper
+      - name: Check shell and Python syntax
+        run: |
+          for file in install.sh uninstall.sh scripts/*.sh scripts/aresta-settings plugins/control-center/*.sh hooks/aresta-wallpaper; do
+            bash -n "$file"
+          done
+          python3 -m py_compile scripts/aresta-auto scripts/aresta-polkit
 
       - name: Check synced versions
         run: node scripts/release-version.mjs check
 
-      - name: Run Node tests
-        run: node --test tests/
-
-  arch:
-    name: Arch Linux (Rust and Qt 6)
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    steps:
-      - name: Install Arch build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel diffutils git jq nodejs qt6-base qt6-declarative qt6-shadertools rust
-
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Run Node and Python tests
+        run: npm test
 
       - name: Verify compiled transition shaders
         run: |
@@ -70,17 +63,29 @@ jobs:
             }
           done
 
-      - name: Validate plugin manifests
-        run: node --test tests/plugins.test.mjs
+  nsh:
+    name: Aresta Settings (GTK 4)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install Arch packaging dependencies
+        run: pacman -Syu --noconfirm --needed git gtk4 jq mise nodejs npm
 
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path app/Cargo.toml --check
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      - name: Run Clippy
-        run: cargo clippy --manifest-path app/Cargo.toml --locked -- -D warnings
+      - name: Install nsh from mise.toml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mise trust
+          mise install nsh@0.10.1
 
-      - name: Run Rust tests
-        run: cargo test --manifest-path app/Cargo.toml --locked
+      - name: Check and test Settings
+        run: npm run check:settings:nsh
+
+      - name: Package Linux app and check shared libraries
+        run: mise x nsh@0.10.1 -- bash scripts/package-settings.sh "$RUNNER_TEMP/settings"
 
   web:
     name: Website build

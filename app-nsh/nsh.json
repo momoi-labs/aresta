@@ -1,7 +1,7 @@
 {
   "name": "Aresta Settings",
   "id": "dev.momoi-labs.aresta.settings",
-  "version": "0.1.0",
+  "version": "0.7.1",
   "theme": "theme.json",
   "capabilities": {
     "application": true,

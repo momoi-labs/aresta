@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+
+from contextlib import contextmanager, suppress
+from datetime import datetime, timedelta
+import fcntl
+import json
+from math import acos, asin, cos, radians, sin, tau
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+HOME = Path.home()
+STATE = HOME / ".local/state/aresta"
+OMARCHY = HOME / ".local/state/omarchy"
+CURRENT = OMARCHY / "current"
+DEFAULTS = {
+    "appearance_auto": False,
+    "appearance_auto_schedule": "solar",
+    "appearance_auto_light": "07:00",
+    "appearance_auto_dark": "19:00",
+    "light_theme": "aresta-light",
+    "dark_theme": "aresta-dark",
+    "wallpaper_keep": True,
+    "transitions_enabled": True,
+}
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def settings():
+    config = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not config.is_absolute():
+        config = HOME / ".config"
+    values = DEFAULTS.copy()
+    for line in read(config / "aresta/settings.toml").splitlines():
+        key, _, raw = line.partition("=")
+        key, raw = key.strip(), raw.strip()
+        if isinstance(values.get(key), bool) and raw in ("true", "false"):
+            values[key] = raw == "true"
+        elif isinstance(values.get(key), str) and len(raw) >= 2 and raw[0] == raw[-1] == '"':
+            values[key] = raw[1:-1]
+    return values
+
+
+def optional_command(*args):
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError, UnicodeError):
+        return None
+
+
+def coordinates(text):
+    try:
+        data = json.loads(text)
+        lat, lon = data["latitude"], data["longitude"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if type(lat) in (float, int) and type(lon) in (float, int) and -90 <= lat <= 90 and -180 <= lon <= 180:
+        return lat, lon
+
+
+def location():
+    if place := coordinates(read(OMARCHY / "settings/weather.json")):
+        return place
+    cache = STATE / "location.json"
+    with suppress(OSError):
+        if 0 <= time.time() - cache.stat().st_mtime < 86400:
+            if place := coordinates(read(cache)):
+                return place
+    text = optional_command("curl", "-fsS", "--max-time", "4", "https://geo.omarchy.org/")
+    if place := coordinates(text):
+        with suppress(OSError):
+            cache.write_text(text)
+        return place
+
+
+def around(switches, now):
+    current = None
+    for switch in sorted(switches):
+        if switch[0] > now:
+            if current:
+                return current, switch
+            return None
+        current = switch
+
+
+def solar_plan(place, now):
+    if not place:
+        return None
+    lat, lon = place
+    latitude = radians(lat)
+    switches = []
+    for day in range(now // 86400 - 1, now // 86400 + 2):
+        noon = 2440588 + day - lon / 360
+        since_j2000 = noon - 2451545
+        anomaly = radians(357.5291 + 0.98560028 * since_j2000) % tau
+        center = 1.9148 * sin(anomaly) + 0.02 * sin(2 * anomaly) + 0.0003 * sin(3 * anomaly)
+        perihelion = 102.93005 + 0.3179526 * since_j2000 / 36525
+        longitude = anomaly + radians(center + perihelion + 180)
+        transit = noon + 0.0053 * sin(anomaly) - 0.0069 * sin(2 * longitude)
+        declination = asin(sin(longitude) * 0.39779)
+        horizon = -sin(radians(5 / 6)) - sin(latitude) * sin(declination)
+        angle = horizon / (cos(latitude) * cos(declination))
+        if -1 <= angle <= 1:
+            half_day = acos(angle) / tau
+            for dark, event in [(False, transit - half_day), (True, transit + half_day)]:
+                switches.append((int((event - 2440587.5) * 86400), dark))
+    return around(switches, now)
+
+
+def custom_plan(light, dark, now):
+    clock = r"([01][0-9]|2[0-3]):[0-5][0-9]"
+    if light == dark or not all(re.fullmatch(clock, value) for value in (light, dark)):
+        light, dark = "07:00", "19:00"
+    today = datetime.fromtimestamp(now).date()
+    switches = {}
+    floor = 0
+    for offset in (-1, 0, 1):
+        day = today + timedelta(days=offset)
+        for value, is_dark in sorted([(light, False), (dark, True)]):
+            local = datetime.fromisoformat(f"{day}T{value}")
+            if datetime.fromtimestamp(local.timestamp()) != local:
+                local += timedelta(hours=1)
+                if datetime.fromtimestamp(local.timestamp()) != local:
+                    continue
+            floor = max(floor, int(local.timestamp()))
+            switches[floor] = is_dark
+    return around(switches.items(), now)
+
+
+def covered(layers):
+    monitors = ("\n" + layers).split("\nMonitor ")[1:]
+    return bool(monitors) and all(", a: 1, namespace: aresta-transition," in block for block in monitors)
+
+
+def hold_theme():
+    try:
+        plugins = json.loads(optional_command("omarchy-plugin-list", "--json"))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(plugins, list) or not any(
+        isinstance(p, dict) and p.get("enabled") is True and str(p.get("id")).endswith(".animations")
+        for p in plugins
+    ):
+        return None
+    if optional_command("hyprctl", "dispatch", 'hl.dsp.global("aresta:freeze-theme")') is None:
+        return None
+    limit = time.monotonic() + 0.2
+    while time.monotonic() < limit:
+        if covered(optional_command("hyprctl", "layers") or ""):
+            time.sleep(0.034)
+            break
+        time.sleep(0.004)
+    hold = f"{os.getpid()}-0"
+    optional_command("omarchy-shell", "aresta.animations", "own", hold)
+    return hold
+
+
+def safe_name(name):
+    return name.strip() not in ("", ".", "..") and not re.search(r"[/\\\x00]", name)
+
+
+def pin(current, slug):
+    path = (CURRENT / "background").resolve(strict=True)
+    staged = CURRENT / "theme/backgrounds"
+    if path.is_relative_to(staged) and not (current.startswith("aresta-") and slug.startswith("aresta-")):
+        system = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy"))
+        for root in (HOME / ".config/omarchy/themes", system / "themes"):
+            theme = root / current.lower().replace(" ", "-")
+            if safe_name(current) and theme.is_dir():
+                path = theme / "backgrounds" / path.relative_to(staged)
+                break
+    if path.is_file():
+        pins = OMARCHY / "theme-backgrounds"
+        pins.mkdir(parents=True, exist_ok=True)
+        (pins / slug).write_bytes(os.fsencode(path) + b"\n")
+
+
+@contextmanager
+def lock(name):
+    with (STATE / name).open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def switch(slug, values):
+    if not safe_name(slug):
+        raise ValueError("Invalid theme name")
+    with lock("theme-lock"):
+        current = read(CURRENT / "theme.name")
+        if current == slug:
+            return True
+        if not settings()["appearance_auto"]:
+            return False
+        hold = hold_theme() if values["transitions_enabled"] else None
+        try:
+            if values["wallpaper_keep"]:
+                with suppress(OSError):
+                    pin(current, slug)
+            else:
+                hook = HOME / ".config/omarchy/hooks/theme-set.d/aresta-wallpaper"
+                optional_command("bash", hook, slug, "prepare")
+            subprocess.run(["omarchy-theme-set", slug], stdin=subprocess.DEVNULL, check=True)
+            return True
+        finally:
+            if hold:
+                optional_command("omarchy-shell", "aresta.animations", "thaw", hold)
+
+
+def run(force):
+    STATE.mkdir(parents=True, exist_ok=True)
+    status = STATE / "auto-status"
+    transition = STATE / "auto-transition"
+    with lock("auto-lock"):
+        if force:
+            transition.unlink(missing_ok=True)
+        values = settings()
+        if not values["appearance_auto"]:
+            status.write_text("")
+            return
+        if values["appearance_auto_schedule"] == "custom":
+            schedule = "custom"
+            plan = custom_plan(values["appearance_auto_light"], values["appearance_auto_dark"], int(time.time()))
+        else:
+            schedule = "solar"
+            plan = solar_plan(location(), int(time.time()))
+        if not plan:
+            status.write_text("error=no-location\n")
+            return
+        (at, dark), (following, next_dark) = plan
+        status.write_text(f"next={following}\nnext_dark={str(next_dark).lower()}\nschedule={schedule}\n")
+        if read(transition) == str(at):
+            return
+        if switch(values["dark_theme" if dark else "light_theme"], values):
+            transition.write_text(f"{at}\n")
+
+
+if __name__ == "__main__":
+    try:
+        run(sys.argv[1:2] == ["--force"])
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"aresta-settings: {error}")

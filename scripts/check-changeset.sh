@@ -4,7 +4,7 @@ set -euo pipefail
 base=${1:?usage: check-changeset.sh BASE [HEAD]}
 head=${2:-HEAD}
 
-shipped='^(app/|plugins/|hypr/|hooks/|themes/|assets/|install\.sh$|uninstall\.sh$|mise\.toml$|scripts/build-shaders\.sh$)'
+shipped='^(app-nsh/|plugins/|hypr/|hooks/|themes/|assets/|install\.sh$|uninstall\.sh$|mise\.toml$|scripts/aresta-(auto|settings)$|scripts/(package-settings|check-settings|settings-files|build-shaders)\.sh$)'
 changeset='^\.changeset/.+\.md$'
 
 files=$(git diff --name-only "$base...$head")

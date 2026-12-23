@@ -1,3 +1,5 @@
 *.qsb
 !plugins/animations/shaders/*.frag.qsb
 node_modules/
+/app/target/
+/app/.qmlls.ini

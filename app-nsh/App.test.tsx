@@ -23,7 +23,7 @@ import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
 
-const RUST_DEFAULTS: Record<string, string | number | boolean> = {
+const SAVED_DEFAULTS: Record<string, string | number | boolean> = {
   windows_enabled: true,
   corners_enabled: true,
   border_enabled: true,
@@ -364,8 +364,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("role:button[First Aid]")).toBe(false);
   });
 
-  test("defaults match app/src/settings.rs and every page restores only its keys", () => {
-    for (const [key, value] of Object.entries(RUST_DEFAULTS)) expect(`${key}=${DEFAULTS[key]}`).toBe(`${key}=${value}`);
+  test("defaults match saved settings and every page restores only its keys", () => {
+    for (const [key, value] of Object.entries(SAVED_DEFAULTS)) expect(`${key}=${DEFAULTS[key]}`).toBe(`${key}=${value}`);
     expect(Object.keys(PAGES).length).toBe(13);
     for (const s of SECTIONS.filter((x) => x.id !== "doctor")) expect(PAGES[s.id] !== undefined).toBe(true);
     const dirty = { ...DEFAULTS, appearance_auto: true, appearance_auto_schedule: "custom", appearance_auto_light: "06:00", window_rounding: 3 };
@@ -1040,7 +1040,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(pickerItems(FIXTURE_APPS, "foot.desktop", "").find((item) => item.selected)?.name).toBe("Foot");
   });
 
-  test("desktop entries follow the rules of app/src/apps.rs", async () => {
+  test("desktop entries honor visibility, availability and launch rules", async () => {
     const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n${extra}\n[Desktop Action new]\nName=New`;
     expect(parseDesktopEntry(entry()).name).toBe("Foot");
     expect(parseDesktopEntry(entry("TryExec=my\\sfoot")).tryExec).toBe("my foot");
@@ -1076,7 +1076,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect((await readDesktopApps({ ...host, desktops: ["GNOME"] })).some((app) => app.name === "Gnome")).toBe(true);
   });
 
-  test("application folders keep the precedence of app/src/apps.rs", () => {
+  test("application folders keep their search order", () => {
     const flatpak = ["/home/alex/.local/share/flatpak/exports/share/applications", "/var/lib/flatpak/exports/share/applications"];
     const dirs = (dataHome?: string, dataDirs?: string) => applicationDirs("/home/alex", dataHome, dataDirs).join();
     const defaults = ["/home/alex/.local/share/applications", "/usr/local/share/applications", "/usr/share/applications", ...flatpak].join();
@@ -1123,7 +1123,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(await executableExists("foot", undefined, fs)).toBe(false);
   });
 
-  test("saved apps are described like describe_with in app/src/apps.rs", async () => {
+  test("saved apps show the selected launcher or executable", async () => {
     const dir = "/usr/share/applications";
     const entry = (extra = "") => `[Desktop Entry]\nType=Application\nName=Foot\nExec=foot\n${extra}`;
     const fs = fakeFiles({

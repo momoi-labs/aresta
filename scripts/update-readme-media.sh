@@ -15,7 +15,7 @@ GIF_LIMIT=$((4 * 1024 * 1024))
 HOST_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
 DEMO_APPS=(omawrite omacalc com.mitchellh.ghostty org.gnome.Papers)
 WRITER=omawrite
-SETTINGS=aresta-settings
+SETTINGS=dev.momoi-labs.aresta.settings
 CALCULATOR=omacalc
 TERMINAL=com.mitchellh.ghostty
 
@@ -102,11 +102,12 @@ write_home() {
   for app in "${DEMO_APPS[@]}"; do
     [[ -f /usr/share/applications/$app.desktop ]] && cp "/usr/share/applications/$app.desktop" "$WORK/apps/"
   done
+  ln -s "$repo/app-nsh/.nsh/out/Aresta Settings/ArestaSettings" "$WORK/aresta-settings"
   cat >"$WORK/apps/$SETTINGS.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Aresta Settings
-Exec=$repo/app/target/release/aresta-settings
+Exec=$WORK/aresta-settings
 Icon=$PLUGIN
 Categories=Settings;
 StartupWMClass=$SETTINGS
@@ -456,7 +457,7 @@ open_terminal() {
 }
 
 open_settings() {
-  open_app "$SETTINGS" "$WORK/repo/app/target/release/aresta-settings"
+  open_app "$SETTINGS" "$WORK/aresta-settings"
 }
 
 open_calculator() {
@@ -773,7 +774,7 @@ target_animations() {
 
 target_authorization() {
   start_session floating shown "$PLUGIN" off 1 authorization
-  open_app "$SETTINGS" "env QT_SCALE_FACTOR=0.8 $WORK/repo/app/target/release/aresta-settings"
+  open_settings
   place "$SETTINGS" 190 62 900 639
   focus "$SETTINGS"
   click 250 464
@@ -885,7 +886,7 @@ main() {
   done
   (( ${#targets[@]} )) || targets=("${GIFS[@]}" "${PNGS[@]}")
 
-  for target in bwrap Hyprland hyprctl quickshell dbus-daemon gsettings grim wtype ffmpeg magick jq cargo make g++ ghostty omawrite omacalc; do
+  for target in bwrap Hyprland hyprctl quickshell dbus-daemon gsettings grim wtype ffmpeg magick jq mise make g++ ghostty omawrite omacalc; do
     command -v "$target" >/dev/null || fail "$target not found"
   done
   [[ -x $OMARCHY_PATH/bin/omarchy-shell ]] || command -v omarchy-shell >/dev/null || fail "omarchy-shell not found"
@@ -893,7 +894,7 @@ main() {
   [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || fail "no Hyprland instance to host the nested session"
   [[ -d $OMARCHY_PATH/shell ]] || fail "$OMARCHY_PATH/shell not found"
 
-  cargo build --release --locked --manifest-path "$REPO/app/Cargo.toml"
+  mise x nsh@0.10.1 -- bash "$REPO/scripts/package-settings.sh" "$REPO/app-nsh/.nsh/out"
   make -C "$REPO/hypr/windows" -B
   mkdir -p "$MEDIA"
 
