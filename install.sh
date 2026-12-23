@@ -829,6 +829,23 @@ if [[ $(jq -r '.bar.id // ""' "$SHELL_CONFIG" 2>/dev/null) != "$PLUGIN_ID" ]]; t
   omarchy-bar use "$PLUGIN_ID" >/dev/null
 fi
 
+if [[ $INSTALL_SETTINGS == true && -f $SHELL_CONFIG ]]; then
+  updated=$(jq --arg id "$APP_ID" '
+    (.dock.pinned | arrays | index("aresta-settings")) as $pos |
+    select($pos != null) |
+    .dock.pinned |= ((.[:$pos] - [$id]) + [$id] + (.[$pos:] - ["aresta-settings", $id]))
+  ' "$SHELL_CONFIG")
+  if [[ -n $updated ]]; then
+    [[ ! -L $SHELL_CONFIG ]] || fail "refusing to replace symlinked $SHELL_CONFIG"
+    (
+      tmp=$(mktemp "$SHELL_CONFIG.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      printf '%s\n' "$updated" >"$tmp"
+      mv -T "$tmp" "$SHELL_CONFIG"
+    )
+  fi
+fi
+
 status "Enabling" "bar, dock, menu, switcher, control-center, animations"
 
 for theme in "$REPO"/themes/*/; do

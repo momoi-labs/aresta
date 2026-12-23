@@ -960,6 +960,24 @@ test("non-x86_64 architecture skips download and builds from source", () => {
   }
 })
 
+test("upgrading Settings keeps the legacy dock position and removes duplicate Settings pins", t => {
+  const fx = createFixture({ withRelease: true, arch: "x86_64" })
+  t.after(fx.cleanup)
+  const config = join(fx.home, ".config/omarchy/shell.json")
+  const dock = { autohide: true, pinned: [settingsId, "files", "aresta-settings", "terminal", settingsId, "files"] }
+  const shell = { ...JSON.parse(fx.initialShell), dock, theme: "dark" }
+  writeFileSync(config, JSON.stringify(shell))
+  const install = (...args) => {
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--yes", ...args], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, 0, run.stderr)
+    return JSON.parse(readFileSync(config, "utf8"))
+  }
+  const before = install("--without-settings")
+  assert.deepEqual(before.dock, dock)
+  const after = install()
+  assert.deepEqual(after, { ...before, dock: { ...dock, pinned: ["files", settingsId, "terminal", "files"] } })
+})
+
 test("upgrading Qt and development installs replaces the runner, launcher and Auto command", t => {
   const fx = createFixture({ withRelease: true, arch: "x86_64" })
   t.after(fx.cleanup)
@@ -1112,7 +1130,7 @@ test("piped install clones into XDG_DATA_HOME/aresta, links into it, and forward
   }
 })
 
-test("re-running piped install fast-forwards existing checkout and succeeds idempotently", () => {
+test("re-running piped install fast-forwards a checkout with leftover Qt build files", () => {
   const fx = createFixture({ withNsh: false })
   try {
     const { remoteDir, runGit, pushCommit } = createBareRemote(fx)
@@ -1133,6 +1151,10 @@ test("re-running piped install fast-forwards existing checkout and succeeds idem
     assert.equal(first.status, 0, first.stderr)
     assert.match(first.stdout, /Cloning/)
 
+    mkdirSync(join(expectedDir, "app/target/release"), { recursive: true })
+    writeFileSync(join(expectedDir, "app/target/release/aresta-settings"), "old build")
+    writeFileSync(join(expectedDir, "app/.qmlls.ini"), "old config")
+    assert.equal(runGit(["status", "--porcelain"], expectedDir), "")
     const newHead = pushCommit("BOOTSTRAP_UPDATE_MARKER", "updated\n", "update marker")
 
     const second = spawnSync("bash", ["-s", "--", "--without-settings"], {

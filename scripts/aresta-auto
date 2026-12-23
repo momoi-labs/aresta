@@ -182,7 +182,7 @@ def pin(current, slug):
     if path.is_file():
         pins = OMARCHY / "theme-backgrounds"
         pins.mkdir(parents=True, exist_ok=True)
-        (pins / slug).write_text(f"{path}\n")
+        (pins / slug).write_bytes(os.fsencode(path) + b"\n")
 
 
 @contextmanager

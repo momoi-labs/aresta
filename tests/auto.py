@@ -175,6 +175,14 @@ class Auto(unittest.TestCase):
             self.launch("--force")
             self.assertEqual((self.omarchy / "theme-backgrounds" / target).read_text(), f"{expected}\n")
 
+    def test_pin_non_utf8_wallpaper(self):
+        wallpaper = self.home / os.fsdecode(b"sky-\xff.png")
+        wallpaper.touch()
+        (self.current / "background").symlink_to(wallpaper)
+        self.launch()
+        self.assertEqual((self.omarchy / "theme-backgrounds/night").read_bytes(), os.fsencode(wallpaper) + b"\n")
+        self.assertIn("omarchy-theme-set night\n", self.log.read_text())
+
     def test_solar_location_precedence_cache_and_bad_responses(self):
         self.configure(schedule="solar", extra="transitions_enabled = false")
         weather = self.omarchy / "settings/weather.json"
