@@ -8,7 +8,7 @@
     "release:tag": "node scripts/release-version.mjs check && changeset git-tag",
     "test": "node --test tests/",
     "settings:nsh": "mise x nsh@0.10.1 -- nsh run app-nsh --target linux",
-    "check:settings:nsh": "mise x nsh@0.10.1 -- nsh check --format json app-nsh && mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf \"\\211PNG\" > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && HOME=$home nsh test app-nsh; code=$?; rm -rf \"$home\"; exit $code'"
+    "check:settings:nsh": "mise x nsh@0.10.1 -- nsh check --format json app-nsh && mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf \"\\211PNG\" > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && NSH_HOME=\"${NSH_HOME:-$HOME/.nsh}\" HOME=$home nsh test app-nsh; code=$?; rm -rf \"$home\"; exit $code'"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3"

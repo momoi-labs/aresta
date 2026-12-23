@@ -3,14 +3,10 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "dependencies": {
-    "@momoi-labs/kiso": "*",
-    "@momoi-labs/kiso-nsh": "*"
-  },
   "scripts": {
     "check": "nsh check --format json",
     "test": "nsh test",
-    "test:links": "mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf \"\\211PNG\" > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && HOME=$home nsh test native.test.ts; code=$?; rm -rf \"$home\"; exit $code'",
+    "test:links": "mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf \"\\211PNG\" > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && NSH_HOME=\"${NSH_HOME:-$HOME/.nsh}\" HOME=$home nsh test native.test.ts; code=$?; rm -rf \"$home\"; exit $code'",
     "dev:linux": "nsh run --target linux"
   }
 }

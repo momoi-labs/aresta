@@ -1,4 +1,4 @@
-import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
+import { isLinuxRuntime } from "kiso-nsh";
 import { deniedRoot, omarchyRoot, sandboxed, xdgRoot } from "./actions";
 import { DEFAULTS, FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, unavailableTheme, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, validTime, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
 import { readSettings, SAVED_KEYS } from "./toml";

@@ -1,6 +1,6 @@
 import { Clipboard, Picker } from "nsh";
 import { pickSavePath } from "nsh/desktop";
-import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
+import { isLinuxRuntime } from "kiso-nsh";
 
 export interface CommandResult {
   code: number;

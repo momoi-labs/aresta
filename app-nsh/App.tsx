@@ -11,7 +11,7 @@ import {
   KISO_APPEARANCE_PRESETS,
   setKisoAppearance,
   type NavItem,
-} from "@momoi-labs/kiso-nsh";
+} from "kiso-nsh";
 import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
 import { activeTheme as liveTheme, bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";

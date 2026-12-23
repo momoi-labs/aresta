@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
+import { createOmarchyThemeOverrides, KISO_NSH_THEMES } from "kiso-nsh";
 import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
 import { dockHover, drawAuthorization, drawDock, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage } from "./previews";
@@ -8,6 +8,7 @@ import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
 import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import manifest from "./nsh.json";
+import startTheme from "./theme.json";
 import { parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, validateText } from "./toml";
 import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions";
 import { authorizationStatus, createAuthorizationStatus, type AuthorizationState } from "./authorization";
@@ -2495,6 +2496,17 @@ describe("aresta-settings council round 1", () => {
     expect(check).toContain("dotfiles-test/wallpapers/sample.png");
     expect(check).toContain(".config/omarchy/backgrounds/nosferatu/sample.png");
     expect(settingsPackage.scripts["test:links"].startsWith("mise x nsh@0.10.1 -- sh -c '")).toBe(true);
+  });
+
+  test("checks under a fresh home read the installed packages from the real one", () => {
+    for (const script of [rootPackage.scripts["check:settings:nsh"], settingsPackage.scripts["test:links"]]) {
+      expect(script).toContain('NSH_HOME="${NSH_HOME:-$HOME/.nsh}" HOME=$home nsh test');
+    }
+  });
+
+  test("the start theme is the base theme of the pinned kiso-nsh", () => {
+    expect(manifest.theme).toBe("theme.json");
+    expect(startTheme).toEqual(KISO_NSH_THEMES.base);
   });
 
   test("switching the menu bar plugin reloads Hyprland and the others do not", async () => {

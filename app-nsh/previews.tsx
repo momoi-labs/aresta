@@ -1,6 +1,6 @@
 import { Canvas, cleanup, computed, Image, Path2D, ShaderEffect, shadersAvailable, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { isPhoneViewport } from "@momoi-labs/kiso-nsh";
+import { isPhoneViewport } from "kiso-nsh";
 import { imageTitle, type Gallery, type WallpaperSource } from "./backend";
 import { fullAnsi, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
 import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, Wallpaper, white, type Draw, type Glyph } from "./drawing";

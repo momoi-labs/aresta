@@ -2,7 +2,7 @@
   "name": "Aresta Settings",
   "id": "dev.momoi-labs.aresta.settings",
   "version": "0.1.0",
-  "theme": "node_modules/@momoi-labs/kiso-nsh/tokens/theme.json",
+  "theme": "theme.json",
   "capabilities": {
     "application": true,
     "homeDir": true,
@@ -68,5 +68,8 @@
     },
     "clipboard": true,
     "picker": true
+  },
+  "dependencies": {
+    "kiso-nsh": "0.2.0"
   }
 }

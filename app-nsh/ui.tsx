@@ -1,6 +1,6 @@
 import { computed, Image, Scroll, signal, Text, untracked, View, type JSX, type KeyEvent, type ViewRef } from "nsh";
 import { Button as BaseButton, Command, type CommandRef, Radio as BaseRadio, RadioGroup as BaseRadioGroup, Slider as BaseSlider, type SliderRef, Switch as BaseSwitch } from "nsh/base";
-import { clampRangeValue, isPhoneViewport, Popover, rangeKeyValue, stepRangeValue } from "@momoi-labs/kiso-nsh";
+import { clampRangeValue, isPhoneViewport, Popover, rangeKeyValue, stepRangeValue } from "kiso-nsh";
 import select from "./assets/select.svg";
 import stepDown from "./assets/step-down.svg";
 import stepUp from "./assets/step-up.svg";
