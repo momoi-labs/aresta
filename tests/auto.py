@@ -234,6 +234,11 @@ class Auto(unittest.TestCase):
                     fcntl.flock(lock, fcntl.LOCK_UN)
                 self.assertEqual(child.wait(timeout=3), 0)
         self.assertEqual(self.log.read_text(), "")
+        self.assertFalse(self.done.exists())
+        self.configure(extra="transitions_enabled = false")
+        self.launch()
+        self.assertEqual(self.log.read_text(), "omarchy-theme-set night\n")
+        self.assertTrue(self.done.exists())
 
     def test_last_forced_choice_wins_during_switch(self):
         self.command("omarchy-theme-set", 'while [[ ! -f $HOME/go ]]; do sleep 0.01; done\necho "$1" > "$HOME/.local/state/omarchy/current/theme.name"')

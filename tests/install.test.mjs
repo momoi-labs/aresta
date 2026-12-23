@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const sourceRepo = fileURLToPath(new URL("..", import.meta.url))
@@ -1056,6 +1056,108 @@ test("upgrading Qt and development installs replaces the runner, launcher and Au
   for (const file of [legacy, dev]) assert.match(readFileSync(file, "utf8"), /Unrelated/)
   for (const file of [bin, desktop, join(fx.home, settingsDir)]) assert.equal(existsSync(file), false)
 })
+
+for (const component of ["nsh", "nsh/app.json"]) {
+  test(`install and uninstall preserve an unrelated Settings directory with a symlinked ${component}`, t => {
+    const fx = createFixture()
+    t.after(fx.cleanup)
+    const dir = join(fx.home, settingsDir)
+    const link = join(dir, component)
+    const target = join(fx.root, "source", component)
+    mkdirSync(dirname(link), { recursive: true })
+    symlinkSync(target, link)
+    writeFileSync(join(dir, "unrelated"), "keep")
+    const manifest = readFileSync(join(dir, "nsh/app.json"), "utf8")
+    for (const script of ["install.sh", "uninstall.sh"]) {
+      const run = spawnSync("bash", [join(fx.repo, script)], { env: fx.env, encoding: "utf8" })
+      if (script === "install.sh") {
+        assert.notEqual(run.status, 0)
+        assert.match(run.stderr, /unmanaged settings directory/)
+      } else assert.equal(run.status, 0, run.stderr)
+      assert.equal(readlinkSync(link), target)
+      assert.equal(readFileSync(join(dir, "unrelated"), "utf8"), "keep")
+      assert.equal(readFileSync(join(dir, "nsh/app.json"), "utf8"), manifest)
+    }
+  })
+}
+
+test("install and uninstall leave symlinked Settings desktop entries alone", t => {
+  const fx = createFixture()
+  t.after(fx.cleanup)
+  const applications = join(fx.home, ".local/share/applications")
+  const target = join(fx.home, "user.desktop")
+  const names = ["aresta-settings.desktop", "dev.momoilabs.aresta.settings.desktop", `${settingsId}.desktop`]
+  mkdirSync(applications, { recursive: true })
+  writeFileSync(target, "Name=Aresta Settings\nExec=aresta-settings\nX-NSH-Development=true\n")
+  for (const name of names) symlinkSync(target, join(applications, name))
+  const install = spawnSync("bash", [join(fx.repo, "install.sh")], { env: fx.env, encoding: "utf8" })
+  assert.notEqual(install.status, 0)
+  assert.match(install.stderr, /unmanaged desktop entry/)
+  const uninstall = spawnSync("bash", [join(fx.repo, "uninstall.sh")], { env: fx.env, encoding: "utf8" })
+  assert.equal(uninstall.status, 0, uninstall.stderr)
+  for (const name of names) assert.equal(readlinkSync(join(applications, name)), target)
+})
+
+for (const failure of ["launcher", "desktop"]) {
+  test(`a failed Settings ${failure} install restores the old package and desktop entries`, t => {
+    const fx = createFixture()
+    t.after(fx.cleanup)
+    const dir = join(fx.home, settingsDir)
+    const bin = join(fx.home, ".local/bin/aresta-settings")
+    const desktop = join(fx.home, settingsDesktop)
+    const legacy = join(fx.home, ".local/share/applications/aresta-settings.desktop")
+    const dev = join(fx.home, ".local/share/applications/dev.momoilabs.aresta.settings.desktop")
+    cpSync(join(fx.root, "source"), dir, { recursive: true })
+    writeFileSync(join(dir, "nsh/bundle.nshc"), "old bundle")
+    mkdirSync(join(fx.home, ".local/bin"), { recursive: true })
+    mkdirSync(join(fx.home, ".local/share/applications"), { recursive: true })
+    writeExecutable(bin, "#!/bin/bash\nexit 42\n")
+    writeFileSync(legacy, "Name=Aresta Settings\nExec=aresta-settings\n")
+    for (const file of [desktop, dev]) writeFileSync(file, "X-NSH-Development=true\n")
+    writeExecutable(join(fx.bin, "install"), `#!/bin/bash
+"${resolveTool("install")}" "$@" || exit 1
+if [[ \${!#} == "${failure === "launcher" ? bin : desktop}" ]]; then
+  echo "injected install failure" >&2
+  exit 1
+fi
+`)
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--yes"], { env: fx.env, encoding: "utf8" })
+    assert.notEqual(run.status, 0)
+    assert.match(run.stderr, /injected install failure/)
+    assert.equal(readFileSync(join(dir, "nsh/bundle.nshc"), "utf8"), "old bundle")
+    assert.match(readFileSync(bin, "utf8"), /exit 42/)
+    assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), false)
+    assert.match(readFileSync(legacy, "utf8"), /Exec=aresta-settings/)
+    for (const file of [desktop, dev]) assert.equal(readFileSync(file, "utf8"), "X-NSH-Development=true\n")
+  })
+}
+
+for (const failMove of [false, true]) {
+  test(`Settings upgrade without mv --exchange ${failMove ? "rolls back a failed move" : "replaces the package"}`, t => {
+    const fx = createFixture()
+    t.after(fx.cleanup)
+    const dir = join(fx.home, settingsDir)
+    cpSync(join(fx.root, "source"), dir, { recursive: true })
+    writeFileSync(join(dir, "nsh/bundle.nshc"), "old bundle")
+    writeExecutable(join(fx.bin, "mv"), `#!/bin/bash
+if [[ $2 == --exchange ]]; then
+  echo "$3" >"${fx.root}/stage"
+  exit 1
+fi
+if [[ ${failMove} == true && $3 == "${dir}" && $2 == "$(cat "${fx.root}/stage")" ]]; then
+  echo "injected move failure" >&2
+  exit 1
+fi
+exec "${resolveTool("mv")}" "$@"
+`)
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--yes"], { env: fx.env, encoding: "utf8" })
+    assert.equal(run.status, failMove ? 1 : 0, run.stderr)
+    assert.ok(existsSync(join(fx.root, "stage")))
+    if (failMove) assert.match(run.stderr, /injected move failure/)
+    assert.equal(readFileSync(join(dir, "nsh/bundle.nshc"), "utf8"), failMove ? "old bundle" : "bytecode")
+    assert.deepEqual(readdirSync(join(dir, "..")).filter(name => name.startsWith("settings.")), [])
+  })
+}
 
 for (const problem of ["legacy", "noBundle", "nonExecutable", "symlink"]) {
   test(`rejects a verified but unusable Settings archive (${problem}) before installing`, t => {

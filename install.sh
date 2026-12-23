@@ -441,10 +441,42 @@ if [[ -z $REPO ]]; then
 fi
 
 SETTINGS_TMP=""
-SETTINGS_STAGE=""
+SETTINGS_WORK=""
+SETTINGS_PREV=""
+SETTINGS_PENDING=false
+SETTINGS_FILES=()
+
+install_settings_file() {
+  local mode=$1 source=$2 dest=$3
+  if [[ -f $dest || -L $dest ]]; then
+    cp -a "$dest" "$SETTINGS_WORK/${dest##*/}"
+  elif [[ -e $dest ]]; then
+    fail "expected a file at $dest"
+  fi
+  SETTINGS_FILES+=("$dest")
+  install -DTm"$mode" "$source" "$dest"
+}
+
 cleanup() {
-  if [[ -n $SETTINGS_STAGE ]]; then
-    rm -rf "$SETTINGS_STAGE"
+  local dest backup
+  if [[ $SETTINGS_PENDING == true ]]; then
+    mv -T "$APP_DIR" "$SETTINGS_WORK/failed"
+  fi
+  if [[ -n $SETTINGS_PREV ]]; then
+    mv -T "$SETTINGS_PREV" "$APP_DIR"
+  fi
+  if [[ $SETTINGS_PENDING == true ]]; then
+    for dest in "${SETTINGS_FILES[@]}"; do
+      backup="$SETTINGS_WORK/${dest##*/}"
+      if [[ -e $backup || -L $backup ]]; then
+        mv -T "$backup" "$dest"
+      else
+        rm -f "$dest"
+      fi
+    done
+  fi
+  if [[ -n $SETTINGS_WORK ]]; then
+    rm -rf "$SETTINGS_WORK"
   fi
   if [[ -n $SETTINGS_TMP ]]; then
     rm -rf "$SETTINGS_TMP"
@@ -665,7 +697,7 @@ else
       fail "unmanaged settings directory at $APP_DIR"
     fi
     if [[ -e $APP_DESKTOP || -L $APP_DESKTOP ]] && ! settings_desktop "$APP_DESKTOP" &&
-      ! { [[ -f $APP_DESKTOP ]] && grep -Fxq 'X-NSH-Development=true' "$APP_DESKTOP"; }; then
+      ! development_desktop "$APP_DESKTOP"; then
       fail "unmanaged desktop entry at $APP_DESKTOP"
     fi
   fi
@@ -702,22 +734,6 @@ if [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl
 fi
 
 if [[ $INSTALL_SETTINGS == true ]]; then
-  mkdir -p "$(dirname "$APP_DIR")"
-  SETTINGS_STAGE=$(mktemp -d "$APP_DIR.XXXXXX")
-  cp -a "$SETTINGS_PACKAGE/." "$SETTINGS_STAGE/"
-  if [[ -d $APP_DIR ]]; then
-    mv -T --exchange "$SETTINGS_STAGE" "$APP_DIR"
-  else
-    mv -T "$SETTINGS_STAGE" "$APP_DIR"
-    SETTINGS_STAGE=""
-  fi
-  install -Dm755 "$APP_DIR/aresta-settings" "$APP_BIN"
-  install -Dm644 "$REPO/assets/brand/icon.svg" "$APP_ICON"
-  if command -v gtk-update-icon-cache >/dev/null; then
-    gtk-update-icon-cache -q -t -f "$ICON_THEME" || true
-  fi
-  mkdir -p "$APPLICATIONS"
-  clean_settings_desktops
   cat >"$SETTINGS_TMP/settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -728,7 +744,29 @@ Icon=$PLUGIN_ID
 Categories=Settings;
 StartupWMClass=$APP_ID
 EOF
-  install -Dm644 "$SETTINGS_TMP/settings.desktop" "$APP_DESKTOP"
+  mkdir -p "$(dirname "$APP_DIR")"
+  SETTINGS_WORK=$(mktemp -d "$APP_DIR.XXXXXX")
+  SETTINGS_STAGE="$SETTINGS_WORK/new"
+  cp -a "$SETTINGS_PACKAGE" "$SETTINGS_STAGE"
+  if [[ -d $APP_DIR ]] && mv -T --exchange "$SETTINGS_STAGE" "$APP_DIR" 2>/dev/null; then
+    SETTINGS_PREV="$SETTINGS_STAGE"
+  else
+    if [[ -d $APP_DIR ]]; then
+      mv -T "$APP_DIR" "$SETTINGS_WORK/previous"
+      SETTINGS_PREV="$SETTINGS_WORK/previous"
+    fi
+    mv -T "$SETTINGS_STAGE" "$APP_DIR"
+  fi
+  SETTINGS_PENDING=true
+  install_settings_file 755 "$APP_DIR/aresta-settings" "$APP_BIN"
+  install_settings_file 644 "$REPO/assets/brand/icon.svg" "$APP_ICON"
+  install_settings_file 644 "$SETTINGS_TMP/settings.desktop" "$APP_DESKTOP"
+  SETTINGS_PREV=""
+  SETTINGS_PENDING=false
+  clean_settings_desktops
+  if command -v gtk-update-icon-cache >/dev/null; then
+    gtk-update-icon-cache -q -t -f "$ICON_THEME" || true
+  fi
 
   mkdir -p "$UNIT_DIR"
   cat >"$UNIT_DIR/aresta-auto.service" <<EOF

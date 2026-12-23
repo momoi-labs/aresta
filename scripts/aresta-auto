@@ -195,14 +195,14 @@ def lock(name):
 def switch(slug, values):
     if not safe_name(slug):
         raise ValueError("Invalid theme name")
-    hold = None
-    try:
-        with lock("theme-lock"):
-            current = read(CURRENT / "theme.name")
-            if current == slug or not settings()["appearance_auto"]:
-                return
-            if values["transitions_enabled"]:
-                hold = hold_theme()
+    with lock("theme-lock"):
+        current = read(CURRENT / "theme.name")
+        if current == slug:
+            return True
+        if not settings()["appearance_auto"]:
+            return False
+        hold = hold_theme() if values["transitions_enabled"] else None
+        try:
             if values["wallpaper_keep"]:
                 with suppress(OSError):
                     pin(current, slug)
@@ -210,9 +210,10 @@ def switch(slug, values):
                 hook = HOME / ".config/omarchy/hooks/theme-set.d/aresta-wallpaper"
                 optional_command("bash", hook, slug, "prepare")
             subprocess.run(["omarchy-theme-set", slug], stdin=subprocess.DEVNULL, check=True)
-    finally:
-        if hold:
-            optional_command("omarchy-shell", "aresta.animations", "thaw", hold)
+            return True
+        finally:
+            if hold:
+                optional_command("omarchy-shell", "aresta.animations", "thaw", hold)
 
 
 def run(force):
@@ -239,8 +240,8 @@ def run(force):
         status.write_text(f"next={following}\nnext_dark={str(next_dark).lower()}\nschedule={schedule}\n")
         if read(transition) == str(at):
             return
-        switch(values["dark_theme" if dark else "light_theme"], values)
-        transition.write_text(f"{at}\n")
+        if switch(values["dark_theme" if dark else "light_theme"], values):
+            transition.write_text(f"{at}\n")
 
 
 if __name__ == "__main__":

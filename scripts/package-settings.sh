@@ -9,8 +9,9 @@ runtime=$(dirname "$(dirname "$cli")")/runtime
 if [[ -x $runtime/linux/nsh-linux-app ]]; then
   export NSH_RUNTIME="$runtime"
 fi
-nsh package --target linux app-nsh --icon assets/brand/icon.svg --out "$out"
 dir="$out/Aresta Settings"
+rm -rf "$dir"
+nsh package --target linux app-nsh --icon assets/brand/icon.svg --out "$out"
 install -m755 scripts/aresta-auto scripts/aresta-settings "$dir/"
 install -m644 LICENSE "$dir/"
 bash scripts/check-settings.sh "$dir"

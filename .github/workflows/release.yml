@@ -75,6 +75,8 @@ jobs:
           fetch-depth: 0
 
       - name: Package the Linux app and check shared libraries
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           mise trust
           mise install nsh@0.10.1

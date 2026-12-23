@@ -75,6 +75,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install nsh from mise.toml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           mise trust
           mise install nsh@0.10.1
