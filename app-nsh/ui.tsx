@@ -382,18 +382,48 @@ export function ThemeWindow(props: { t: OmarchyTheme; w: number; h: number }) {
   );
 }
 
+const PICKER_COLUMNS = 6;
+
+export function gridKeyIndex(key: string, at: number, names: string[]): number {
+  const last = names.length - 1;
+  const moved = { ArrowLeft: at - 1, ArrowRight: at + 1, ArrowUp: at - PICKER_COLUMNS, ArrowDown: at + PICKER_COLUMNS, Home: 0, End: last }[key];
+  if (moved !== undefined) return moved < 0 || moved > last ? at : moved;
+  if (!/^[a-z]$/i.test(key)) return at;
+  const letter = key.toLowerCase();
+  const step = names.findIndex((_, i) => names[(at + i + 1) % names.length].toLowerCase().startsWith(letter));
+  return step < 0 ? at : (at + step + 1) % names.length;
+}
+
 export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; current: OmarchyTheme; label: string; footer: (theme: OmarchyTheme) => string; onChange: (id: string) => void }) {
   const open = signal(false);
-  const hovered = signal("");
-  const pointed = () => props.themes.find((t) => t.id === hovered()) ?? props.current;
+  const marked = signal("");
+  const cells = new Map<string, ViewRef>();
+  const pointed = () => props.themes.find((t) => t.id === marked()) ?? props.current;
+  const show = (v: boolean) => {
+    if (v) marked.set(props.current.id);
+    open.set(v);
+  };
+  const pick = (id: string) => {
+    props.onChange(id);
+    open.set(false);
+  };
+  const onKey = (e: KeyEvent) => {
+    if (e.key === "Escape" || e.key === "Tab") return open.set(false);
+    if (e.key === "Enter" || e.key === " ") return pick(pointed().id);
+    const names = props.themes.map((t) => t.name);
+    const next = props.themes[gridKeyIndex(e.key, props.themes.findIndex((t) => t.id === pointed().id), names)];
+    if (!next) return;
+    marked.set(next.id);
+    cells.get(next.id)?.reveal({ vertical: "nearest", animated: false });
+  };
   return (
     <Popover
       open={open()}
-      onOpenChange={(v) => open.set(v)}
+      onOpenChange={show}
       placement="bottom"
       align="end"
       offset={6}
-      popupClass={`${isPhoneViewport() ? "w-[240px]" : "w-[688px]"} rounded-[12px] bg-sidebar border-foreground/16`}
+      popupClass={`${isPhoneViewport() ? "w-[240px]" : "w-[688px]"} p-[7px] rounded-[12px] bg-sidebar border-foreground/16`}
       trigger={
         <BaseButton
           accessibilityLabel={props.label}
@@ -409,7 +439,15 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
         </BaseButton>
       }
     >
-      <View accessibilityLabel={`${props.label} grid`}>
+      <View
+        accessibilityLabel={`${props.label} grid`}
+        focusable
+        captureKeys="all"
+        ref={(view: ViewRef) => {
+          setTimeout(() => view.focus(), 0);
+        }}
+        onKeyDown={onKey}
+      >
         <Scroll class="max-h-[400px]">
           <View class="flex-row flex-wrap">
             {props.themes.map((t) => (
@@ -417,25 +455,25 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
                 accessibilityLabel={`Theme ${t.name}`}
                 role="menuitemradio"
                 accessibilityState={{ checked: t.id === props.value }}
-                onPress={() => {
-                  props.onChange(t.id);
-                  open.set(false);
-                }}
-                onMouseEnter={() => hovered.set(t.id)}
+                onPress={() => pick(t.id)}
+                onMouseEnter={() => marked.set(t.id)}
                 class="group w-[112px] h-[100px] pt-2 items-center"
               >
-                <View class="absolute inset-0.5 rounded-[10px] group-hover:bg-foreground/6" />
+                <View ref={(view: ViewRef) => void cells.set(t.id, view)} class={`absolute inset-0.5 rounded-[10px] ${t.id === pointed().id ? "bg-foreground/6" : ""}`} />
                 <View class={`w-[98px] h-16 rounded-[8px] items-center justify-center border-2 ${t.id === props.value ? "border-primary" : "border-transparent"}`}>
                   <ThemeWindow t={t} w={90} h={56} />
                 </View>
-                <Text class={`mt-1.5 max-w-[104px] text-[12px] leading-[17px] truncate ${t.id === props.value ? "text-foreground font-medium" : "text-muted-foreground"}`}>{t.name}</Text>
+                <Text class={`mt-1.5 max-w-[104px] text-[12px] leading-[17px] truncate ${t.id === props.value ? "text-foreground font-medium" : t.id === pointed().id ? "text-foreground" : "text-muted-foreground"}`}>{t.name}</Text>
               </BaseButton>
             ))}
           </View>
         </Scroll>
-        <View class="h-[30px] px-1.5 border-t border-border flex-row items-center gap-2">
-          <Text class="text-[11px] font-bold text-muted-foreground">{pointed().name}</Text>
-          <Text class="text-[11px] text-muted-foreground">{props.footer(pointed())}</Text>
+        <View class="h-[30px] px-1.5 border-t border-border flex-row items-center justify-between">
+          <View class="flex-row items-center gap-[3px] max-w-1/2">
+            <Text class="text-[12px] font-bold text-muted-foreground whitespace-nowrap">{pointed().name}</Text>
+            <Text class="min-w-0 text-[12px] text-muted-foreground truncate">{props.footer(pointed())}</Text>
+          </View>
+          {isPhoneViewport() ? null : <Text class="text-[11px] text-foreground/38 whitespace-nowrap">Arrows move, Return picks, Esc closes</Text>}
         </View>
       </View>
     </Popover>

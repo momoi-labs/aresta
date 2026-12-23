@@ -13,7 +13,7 @@ import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions
 import { authorizationStatus, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, writeAtomic, type Backend, type Gallery, type Message } from "./backend";
 import { createRefresh } from "./refresh";
-import { chordFromKey } from "./ui";
+import { chordFromKey, gridKeyIndex } from "./ui";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
@@ -2778,9 +2778,31 @@ describe("aresta-settings council round 1", () => {
     const app = await open("./App.tsx", DESKTOP);
     await app.press("label:Light theme");
     await app.waitFor("label:Light theme grid");
-    const footer = () => app.texts().slice(-2);
+    const footer = () => app.texts().slice(-3, -1);
+    expect(app.texts().at(-1)).toBe("Arrows move, Return picks, Esc closes");
     expect(footer()).toEqual(["Aresta Light", "Built-in sample themes"]);
     await app.hover("label:Theme Nosferatu Light");
     await app.waitUntil(() => footer()[0] === "Nosferatu Light");
+  });
+
+  test("the theme picker fits six themes in a row", async () => {
+    const app = await open("./App.tsx", DESKTOP);
+    await app.press("label:Dark theme");
+    await app.waitFor("label:Dark theme grid");
+    expect(app.layout("label:Dark theme grid")!.width).toBe(6 * 112);
+  });
+
+  test("theme picker keys move like the Qt grid", () => {
+    const names = ["Aresta Light", "Catppuccin Latte", "Flexoki Light", "Lupine", "Rose Pine", "White", "Lumen"];
+    expect(gridKeyIndex("ArrowDown", 0, names)).toBe(6);
+    expect(gridKeyIndex("ArrowDown", 1, names)).toBe(1);
+    expect(gridKeyIndex("ArrowUp", 6, names)).toBe(0);
+    expect(gridKeyIndex("ArrowLeft", 0, names)).toBe(0);
+    expect(gridKeyIndex("ArrowRight", 5, names)).toBe(6);
+    expect(gridKeyIndex("End", 0, names)).toBe(6);
+    expect(gridKeyIndex("Home", 4, names)).toBe(0);
+    expect(gridKeyIndex("l", 0, names)).toBe(3);
+    expect(gridKeyIndex("l", 3, names)).toBe(6);
+    expect(gridKeyIndex("z", 2, names)).toBe(2);
   });
 });
