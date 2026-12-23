@@ -1,7 +1,8 @@
 import type { HostActions } from "./actions";
+import { readAuthorization, switchAuthorization } from "./authorization";
 import { DEFAULTS, validTime, type Settings } from "./data";
 import { TOGGLES } from "./doctor";
-import { BAR_PLUGIN, DOCK_PLUGIN, pluginEnabled, POLKIT_PLUGIN, SEARCH_PLUGIN, themeSlug } from "./host";
+import { BAR_PLUGIN, DOCK_PLUGIN, pluginEnabled, SEARCH_PLUGIN, themeSlug } from "./host";
 import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, TRANSFER_PLUGINS } from "./toml";
 
 export interface Message {
@@ -37,20 +38,23 @@ export interface RevertedToggle {
 export interface BackendEvents {
   say: (message: Message) => void;
   rescan: () => void;
+  revert?: (values: Settings) => void;
 }
 
 const PLUGIN_KEYS: Record<string, string> = { plugin_bar: BAR_PLUGIN, plugin_dock: DOCK_PLUGIN, plugin_search: SEARCH_PLUGIN };
 const FLAG_PLUGINS: Record<string, string> = { switcher_enabled: `${BAR_PLUGIN}.switcher`, transitions_enabled: `${BAR_PLUGIN}.animations` };
 const QUAKE_REFRESH = 'local q = package.loaded["aresta.quake"]; if q and q.refresh then q.refresh() else hl.reload_config() end';
 const IMAGE = /\.(jpe?g|png|gif|bmp|webp)$/i;
-const TIMER = "aresta-auto.timer";
 const SAVE_GAP = 120;
 const RELOAD_GAP = 250;
+const CLOSE_LIMIT = 10000;
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const reason = (error: unknown) => (error as Error | null)?.message ?? String(error);
 const fileName = (path: string) => path.split("/").pop() ?? path;
 const parent = (path: string) => path.slice(0, path.lastIndexOf("/"));
+
+export const appPathProblem = (spec: string) => (/["\n\r]/.test(spec) ? "App paths cannot contain double quotes or newlines" : null);
 
 export const imageTitle = (path: string) =>
   fileName(path)
@@ -78,7 +82,8 @@ export async function writeAtomic(a: HostActions, path: string, data: string | U
 
 export function createBackend(a: HostActions, events: BackendEvents) {
   const { fs, home } = a;
-  const settingsPath = `${home}/.config/aresta/settings.toml`;
+  const settingsPath = `${a.configHome}/aresta/settings.toml`;
+  const toggles = `${a.stateHome}/omarchy/toggles/hypr`;
   const state = `${home}/.local/state/omarchy`;
   const omarchy = `${home}/.config/omarchy`;
   const short = (path: string) => path.replace(`${home}/`, "~/");
@@ -112,12 +117,27 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   let dirty: Settings = {};
   let queued = false;
   let lastSave = 0;
-  let saving: Promise<unknown> = Promise.resolve();
+  let saving: Promise<boolean> = Promise.resolve(true);
+  let reloading: Promise<unknown> = Promise.resolve();
   let reloadAt = 0;
+  let closing = false;
+  const waits = new Set<() => void>();
+  const gap = (ms: number) =>
+    closing
+      ? Promise.resolve()
+      : new Promise<void>((done) => {
+          const end = () => {
+            clearTimeout(timer);
+            waits.delete(end);
+            done();
+          };
+          const timer = setTimeout(end, ms);
+          waits.add(end);
+        });
 
   const reload = async () => {
     const mine = ++reloadAt;
-    await pause(RELOAD_GAP);
+    await gap(RELOAD_GAP);
     if (mine !== reloadAt) return;
     await smoothly("freeze");
     await run("hyprctl", "reload");
@@ -125,31 +145,39 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   };
 
   let submap: Promise<unknown> = Promise.resolve();
-  const record = (on: boolean) => (submap = submap.then(() => track(run("hyprctl", "dispatch", `hl.dsp.submap("${on ? "aresta-record" : "reset"}")`))));
+  let held = false;
+  const record = (on: boolean) => {
+    held = on;
+    return (submap = submap.then(() => track(run("hyprctl", "dispatch", `hl.dsp.submap("${on ? "aresta-record" : "reset"}")`))));
+  };
 
   const flush = async () => {
     const wait = lastSave + SAVE_GAP - Date.now();
-    if (wait > 0) await pause(wait);
+    if (wait > 0) await gap(wait);
     queued = false;
     const changes = dirty;
     dirty = {};
     try {
       await writeAtomic(a, settingsPath, serialize({ ...(await saved()), ...changes }));
     } catch (error) {
+      const kept = await saved().catch(() => null);
+      if (kept) events.revert?.(Object.fromEntries(Object.keys(changes).filter((key) => !(key in dirty)).map((key) => [key, kept[key]])));
       throw new Error(`Could not save ${short(settingsPath)}: ${reason(error)}`);
     }
     lastSave = Date.now();
     const keys = Object.keys(changes);
     const quake = keys.filter((key) => /^(shortcut_)?quake_/.test(key) && HYPRLAND_KEYS.includes(key));
-    if (quake.length) await run("hyprctl", "eval", QUAKE_REFRESH);
-    if (keys.some((key) => HYPRLAND_KEYS.includes(key) && !quake.includes(key))) void track(reload());
+    if (quake.length) await track(run("hyprctl", "eval", QUAKE_REFRESH));
+    if (keys.some((key) => HYPRLAND_KEYS.includes(key) && !quake.includes(key))) reloading = Promise.all([reloading, track(reload())]);
+    return true;
   };
 
-  const save = (changes: Settings): Promise<unknown> => {
+  const save = (changes: Settings): Promise<boolean> => {
     for (const key of Object.keys(changes)) if (SAVED_KEYS.includes(key)) dirty[key] = typeof changes[key] === "number" ? Math.round(Number(changes[key]) * 10) / 10 : changes[key];
-    if (queued || !Object.keys(dirty).length) return saving;
+    if (!Object.keys(dirty).length) return Promise.resolve(true);
+    if (queued) return saving;
     queued = true;
-    saving = saving.then(() => track(flush()));
+    saving = saving.then(() => track(flush())).then((done) => done === true);
     return saving;
   };
 
@@ -223,60 +251,59 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   let holds = 0;
   let themes: Promise<unknown> = Promise.resolve();
 
-  const applyTheme = (slug: string): Promise<unknown> => {
-    const mine = ++request;
-    themes = themes.then(() =>
-      track(
-        (async () => {
-          await saving;
-          if (mine !== request || (await currentTheme()) === slug) return;
-          const hold = (await smoothly("freeze-theme")) ? `nsh-${Date.now()}-${++holds}` : null;
-          if (hold) await a.run("omarchy-shell", ["aresta.animations", "own", hold]);
-          try {
-            await prepareWallpaper(slug).catch(() => undefined);
-            await run("omarchy-theme-set", slug);
-          } finally {
-            if (hold) await a.run("omarchy-shell", ["aresta.animations", "thaw", hold]);
-          }
-          events.rescan();
-        })(),
-      ),
-    );
-    return themes;
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+    const turn = themes.then(() => track(work()));
+    themes = turn;
+    return turn;
   };
+
+  const frozen = async (work: () => Promise<void>) => {
+    const hold = (await smoothly("freeze-theme")) ? `nsh-${Date.now()}-${++holds}` : null;
+    if (hold) await a.run("omarchy-shell", ["aresta.animations", "own", hold]);
+    try {
+      await work();
+    } finally {
+      if (hold) await a.run("omarchy-shell", ["aresta.animations", "thaw", hold]);
+    }
+  };
+
+  const applyTheme = (slug: string, mine = ++request): Promise<boolean | undefined> =>
+    inTurn(async () => {
+      await saving;
+      if (mine !== request || (await currentTheme()) === slug) return true;
+      await frozen(async () => {
+        await prepareWallpaper(slug).catch(() => undefined);
+        await run("omarchy-theme-set", slug);
+      });
+      events.rescan();
+      return true;
+    });
 
   const modeSlug = (settings: Settings) => String(settings.appearance_mode === "dark" ? settings.dark_theme : settings.light_theme);
 
-  const runAuto = async () => {
-    await saving;
-    if ((await a.run("aresta-settings", ["--auto", "--force"])).code !== 0) await run("systemctl", "--user", "start", "aresta-auto.service");
-    events.rescan();
-  };
+  const runAuto = (mine = ++request): Promise<boolean | undefined> =>
+    inTurn(async () => {
+      await saving;
+      if (mine !== request || (await saved()).appearance_auto !== true) return true;
+      if ((await a.run("aresta-settings", ["--auto", "--force"])).code !== 0) await run("systemctl", "--user", "start", "aresta-auto.service");
+      events.rescan();
+      return true;
+    });
 
-  const setAuto = async (on: boolean) => {
-    await save({ appearance_auto: on });
-    if (on) {
-      request++;
-      await run("systemctl", "--user", "enable", TIMER);
-      await run("systemctl", "--user", "start", TIMER);
-      await runAuto();
-    } else {
-      await run("systemctl", "--user", "stop", TIMER);
-      await run("systemctl", "--user", "disable", TIMER);
-    }
+  const applyMode = async (next: Settings, before: Settings) => {
+    const mine = ++request;
+    const auto = next.appearance_auto === true;
+    const switched = auto !== (before.appearance_auto === true);
+    const kept = !switched || (await save({ appearance_auto: auto }));
+    if (kept && auto && !switched) return;
+    const done = kept && (auto ? await runAuto(mine) : await applyTheme(modeSlug(next), mine));
+    if (!done && mine === request) events.revert?.({ appearance_mode: before.appearance_mode });
   };
 
   let plugins: Promise<unknown> = Promise.resolve();
   const inOrder = (work: () => Promise<unknown>) => (plugins = plugins.then(() => track(work())).then(events.rescan));
 
   const switchPlugin = (id: string, on: boolean) => (on ? run("omarchy-plugin-enable", id) : id === BAR_PLUGIN ? run("omarchy-plugin-enable", "omarchy.bar") : run("omarchy-plugin-disable", id));
-
-  const switchAuthorization = async (on: boolean) => {
-    if ((await fs.kind(`${omarchy}/plugins/${POLKIT_PLUGIN}`)) === "missing") throw new Error("Update your Aresta installation to enable authorization.");
-    const [next, previous] = on ? [POLKIT_PLUGIN, "omarchy.polkit"] : ["omarchy.polkit", POLKIT_PLUGIN];
-    await run("omarchy-plugin-enable", next);
-    await run("omarchy-plugin-disable", previous);
-  };
 
   const images = async (title: string, detail: string, folder: string): Promise<WallpaperSource> => {
     return { title, detail, items: (await pictures(folder)).map((id) => ({ id, title: imageTitle(id) })) };
@@ -297,14 +324,25 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     return { sources, current, place: short(current) };
   };
 
-  const setWallpaper = async (path: string) => {
+  const stagedPicture = async (path: string) => {
     const folder = await themeFolder(await currentTheme());
-    const staged = folder && path.startsWith(`${folder}/backgrounds/`) ? `${stagedFolder}/${path.slice(folder.length + 13)}` : null;
-    const same = async (other: string) => {
-      const [x, y] = await Promise.all([fs.bytes(path), fs.bytes(other)]);
-      return x.length === y.length && x.every((byte, i) => byte === y[i]);
-    };
-    await run("omarchy-theme-bg-set", staged && (await same(staged).catch(() => false)) ? staged : path);
+    if (!folder || !path.startsWith(`${folder}/backgrounds/`)) return path;
+    const staged = `${stagedFolder}/${path.slice(folder.length + 13)}`;
+    const [x, y] = await Promise.all([path, staged].map((each) => fs.bytes(each).catch(() => null)));
+    return x && y && x.length === y.length && x.every((byte, i) => byte === y[i]) ? staged : path;
+  };
+
+  let picture = 0;
+  const setWallpaper = async (path: string): Promise<boolean> => {
+    const mine = ++picture;
+    const done = await inTurn(async () => {
+      if (mine !== picture) return true;
+      const target = await stagedPicture(path);
+      await frozen(() => run("omarchy-theme-bg-set", target));
+      return true;
+    });
+    if (!done && mine === picture) events.revert?.({ wallpaper_current: (await currentWallpaper()) ?? "" });
+    return done === true;
   };
 
   const freePath = async (path: (suffix: string) => string) => {
@@ -328,7 +366,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
   };
 
-  const importText = async (name: string, text: string): Promise<Settings | null> => {
+  const importText = async (name: string, text: string, shown: Settings): Promise<Settings | null> => {
     const backup = parseBackup(text);
     if ("errors" in backup) {
       fail(`${name} was not imported`, backup.errors.map(({ line, message }) => `Line ${line}: ${message}`));
@@ -336,7 +374,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
     await saving;
     const current = await saved();
-    const copy = await freePath((suffix) => `${home}/.config/aresta/backups/aresta-settings-${stamp(a.now())}${suffix}.toml`);
+    const copy = await freePath((suffix) => `${a.configHome}/aresta/backups/aresta-settings-${stamp(a.now())}${suffix}.toml`);
     await write(copy, current);
     const details = [`Previous settings saved to ${short(copy)}`];
     const app = String(backup.settings.quake_app);
@@ -356,31 +394,32 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       }
     }
     await a.run("hyprctl", ["reload"]);
-    if (current.appearance_auto !== next.appearance_auto) await setAuto(next.appearance_auto === true).catch((error) => details.push(reason(error)));
-    else if (next.appearance_auto) await runAuto().catch((error) => details.push(reason(error)));
+    const restored = { ...shown, ...next };
+    if (next.appearance_auto === true) await runAuto();
+    else if (modeSlug(restored)) await applyTheme(modeSlug(restored));
     say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details, short(copy));
-    return next;
+    return restored;
   };
 
-  const togglePath = (toggle: string) => `${state}/toggles/hypr/${toggle}.lua`;
+  const togglePath = (toggle: string) => `${toggles}/${toggle}.lua`;
 
   const turnOff = async (toggle: string): Promise<RevertedToggle[]> => {
     const affected: string[] = [];
     for (const name of toggle.startsWith("corners-") ? ["corners-sharp", "corners-rounded"] : [toggle]) if ((await fs.kind(togglePath(name))) === "file") affected.push(name);
     if (!affected.length) throw new Error(`Toggle file not found: ${short(togglePath(toggle))}`);
-    const folder = await freePath((suffix) => `${home}/.local/state/aresta/backups/toggles/${stamp(a.now())}${suffix}`);
+    const folder = await freePath((suffix) => `${a.stateHome}/aresta/backups/toggles/${stamp(a.now())}${suffix}`);
     await fs.makeFolder(folder);
     for (const name of affected) await fs.write(`${folder}/${name}.lua`, await fs.bytes(togglePath(name)));
     const [command, ...args] = TOGGLES[toggle].off;
-    const { code, stderr } = await a.run(command, args);
-    if (code !== 0 && code !== 127) throw new Error(stderr.trim() || `${command}: exit status ${code}`);
+    const { code, stderr, missing } = await a.run(command, args);
+    if (code !== 0 && !missing) throw new Error(stderr.trim() || `${command}: exit status ${code}`);
     let removed = false;
     for (const name of affected) {
       if ((await fs.kind(togglePath(name))) === "missing") continue;
       await fs.remove(togglePath(name));
       removed = true;
     }
-    if (code === 127 || removed) await run("hyprctl", "reload");
+    if (missing || removed) await run("hyprctl", "reload");
     return affected.map((name) => ({ toggle: name, backup: `${folder}/${name}.lua`, shown: short(`${folder}/${name}.lua`) }));
   };
 
@@ -397,7 +436,22 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     return true;
   };
 
+  const settle = async () => {
+    closing = true;
+    if (held) void record(false);
+    for (const end of [...waits]) end();
+    for (let done: Promise<unknown>[] = []; ; ) {
+      const now = [saving, reloading, submap, themes, plugins];
+      if (now.every((work, i) => work === done[i])) return;
+      done = now;
+      await Promise.all(now);
+    }
+  };
+
   return {
+    settle: () => Promise.race([settle(), pause(CLOSE_LIMIT)]),
+    authorization: () => readAuthorization(a).then(({ state }) => state),
+    switchAuthorization: (on: boolean) => track(switchAuthorization(a, on).then(() => true)).finally(events.rescan),
     busy: () => busy > 0 || queued,
     idle: async () => {
       while (busy > 0 || queued) await pause(5);
@@ -405,23 +459,20 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     save,
     record,
     gallery,
-    applyMode: (next: Settings, before: Settings) =>
-      track(
-        (async () => {
-          const auto = next.appearance_auto === true;
-          if (auto !== (before.appearance_auto === true)) await setAuto(auto);
-          if (!auto) await applyTheme(modeSlug(next));
-        })(),
-      ),
+    applyMode,
     change: async (settings: Settings, key: string) => {
       const value = settings[key];
       if (/^appearance_auto_(light|dark)$/.test(key) && !validTime(String(value))) return;
-      if (key === "wallpaper_current") return track(setWallpaper(String(value)));
+      if (key === "wallpaper_current") return setWallpaper(String(value));
+      const problem = key === "quake_app" ? appPathProblem(String(value)) : null;
+      if (problem) {
+        fail(problem);
+        return events.revert?.({ quake_app: (await saved()).quake_app });
+      }
       if (PLUGIN_KEYS[key]) return inOrder(() => switchPlugin(PLUGIN_KEYS[key], value === true));
-      if (key === "authorization_enabled") return inOrder(() => switchAuthorization(value === true));
-      await save({ [key]: value });
+      if (!(await save({ [key]: value }))) return;
       if (FLAG_PLUGINS[key]) return inOrder(() => switchPlugin(FLAG_PLUGINS[key], value === true));
-      if (/^appearance_auto_/.test(key) && settings.appearance_auto === true) return track(runAuto());
+      if (/^appearance_auto_/.test(key) && settings.appearance_auto === true) return runAuto();
       if (key === (settings.appearance_mode === "dark" ? "dark_theme" : "light_theme")) return applyTheme(String(value));
     },
     addPhoto: () =>
@@ -432,7 +483,6 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           if (!IMAGE.test(photo.name)) throw new Error(`${photo.name} is not a picture`);
           const target = `${omarchy}/backgrounds/${await currentTheme()}/${fileName(photo.name)}`;
           await writeAtomic(a, target, photo.data);
-          await setWallpaper(target);
           return target;
         })(),
       ),
@@ -442,12 +492,20 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           const folder = await a.choosePath("folder");
           const folders = (await saved()).wallpaper_folders as string[];
           if (!folder || folders.includes(folder)) return null;
-          await save({ wallpaper_folders: [...folders, folder] });
+          if (!(await save({ wallpaper_folders: [...folders, folder] }))) return null;
           if ((await fs.kind(folder)) === "hidden") fail(`Aresta Settings cannot read ${short(folder)}. Use a folder in Pictures, Downloads or Documents.`);
           return [...folders, folder];
         })(),
       ),
-    chooseApp: () => track(a.choosePath("file")),
+    chooseApp: () =>
+      track(
+        (async () => {
+          const path = await a.choosePath("file");
+          const problem = appPathProblem(path ?? "");
+          if (problem) throw new Error(problem);
+          return path;
+        })(),
+      ),
     exportSettings: () =>
       track(
         (async () => {
@@ -458,11 +516,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
           say(`Exported to ${short(path)}`);
         })(),
       ),
-    importSettings: () =>
+    importSettings: (shown: () => Settings) =>
       track(
         (async () => {
           const file = await a.openFile("settings");
-          return file ? importText(file.name, new TextDecoder().decode(file.data)) : null;
+          return file ? importText(file.name, new TextDecoder().decode(file.data), shown()) : null;
         })(),
       ),
     turnOff: (toggle: string) => track(turnOff(toggle)).finally(events.rescan),

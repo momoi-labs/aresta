@@ -1,4 +1,4 @@
-import { canonicalChord, DEFAULTS, shortcutConflict, validTime, type Settings, type Value } from "./data";
+import { DEFAULTS, keycodeLabel, shortcutConflict, validTime, type Settings, type Value } from "./data";
 
 export interface LineError {
   line: number;
@@ -143,11 +143,20 @@ export function renderBackup(settings: Settings, plugins: [string, boolean][]): 
   return `format_version = 1\n\n[settings]\n${serialize(settings)}${states}`;
 }
 
+function validShortcut(binding: string): boolean {
+  if (!binding) return true;
+  const modifiers = binding.split("+").map((part) => part.trim());
+  const key = modifiers.pop() ?? "";
+  const code = /^code:(\d+)$/.exec(key);
+  const known = code ? Number(code[1]) >= 9 && Number(code[1]) <= 119 : Array.from({ length: 111 }, (_, i) => keycodeLabel(i + 9).toLowerCase()).includes(key.toLowerCase());
+  return known && modifiers.every((part) => ["SUPER", "CTRL", "ALT", "SHIFT"].includes(part)) && modifiers.some((part) => part !== "SHIFT");
+}
+
 function rejected(key: string, value: Value): string | null {
   if (CHOICES[key] && !CHOICES[key].includes(String(value))) return `${key} must be one of ${CHOICES[key].join(", ")}, found "${value}"`;
   const range = RANGES[key];
   if (range && !(key === "quake_width" && value === 0) && (Number(value) < range[0] || Number(value) > range[1])) return `${key} must be between ${range[0]} and ${range[1]}, found ${value}`;
-  if (key.startsWith("shortcut_") && value && !canonicalChord(String(value))) return `${key} is not a valid shortcut: "${value}"`;
+  if (key.startsWith("shortcut_") && !validShortcut(String(value))) return `${key} is not a valid shortcut: "${value}"`;
   if (/^appearance_auto_(light|dark)$/.test(key) && !validTime(String(value))) return `${key} must be a time like 07:00, found "${value}"`;
   return null;
 }
@@ -183,7 +192,7 @@ export function parseBackup(text: string): Backup | { errors: LineError[] } {
   if (table && !versioned) errors.push({ line: 1, message: "missing format_version" });
   const read = readLines(lines);
   errors.push(...read.errors);
-  const settings: Settings = { ...DEFAULTS, ...read.settings };
+  const settings: Settings = { ...Object.fromEntries(SAVED_KEYS.map((key) => [key, DEFAULTS[key]])), ...read.settings };
   if (!errors.length) {
     for (const [line, key] of read.seen) {
       const problem = rejected(key, settings[key]);

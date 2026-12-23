@@ -1,15 +1,16 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides } from "@momoi-labs/kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
 import { drawAuthorization, drawFallback, drawTheme, formatClock, galleryColumns } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { drawWindow, lightsRow, softShadow } from "./drawing";
-import { accountName, applicationDirs, bootState, describeApp, executableExists, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, refreshHostSnapshot } from "./host";
+import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot } from "./host";
 import manifest from "./nsh.json";
 import { parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, validateText } from "./toml";
-import { memoryActions, type MemoryActions } from "./actions";
+import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions";
+import { authorizationStatus } from "./authorization";
 import { chooseMode, createBackend, writeAtomic, type Message } from "./backend";
 import { chordFromKey } from "./ui";
 import { doctorReport, effectiveValue, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -1259,8 +1260,9 @@ function backendOn(tree: Record<string, string> = {}, prepare: (a: MemoryActions
   };
   prepare(a);
   const said: Message[] = [];
-  const b = createBackend(a, { say: (message) => said.push(message), rescan: () => undefined });
-  return { a, b, said, commands: () => a.log.filter((line) => !/^(write|rename|remove) /.test(line)), saved: () => String(a.files.get(SETTINGS_FILE)) };
+  const reverts: Settings[] = [];
+  const b = createBackend(a, { say: (message) => said.push(message), rescan: () => undefined, revert: (values) => reverts.push(values) });
+  return { a, b, said, reverts, commands: () => a.log.filter((line) => !/^(write|rename|remove) /.test(line)), saved: () => String(a.files.get(SETTINGS_FILE)) };
 }
 
 describe("aresta-settings host backend", () => {
@@ -1350,16 +1352,17 @@ describe("aresta-settings host backend", () => {
     expect(a.files.get(THEME_NAME)).toBe("aresta-light\n");
   });
 
-  test("Auto drives the user timer and a theme choice switches only the active mode", async () => {
+  test("Auto is a saved flag and a theme choice switches only the active mode", async () => {
     const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
     const auto = chooseMode(light, "auto")!;
     const { a, b, commands, saved } = backendOn({ [`${HOME}/.config/omarchy/themes/nord/colors.toml`]: "" });
     await b.applyMode(auto, light);
-    expect(commands()).toEqual(["systemctl --user enable aresta-auto.timer", "systemctl --user start aresta-auto.timer", "aresta-settings --auto --force"]);
+    expect(commands()).toEqual(["aresta-settings --auto --force"]);
     expect(readSettings(saved()).appearance_auto).toBe(true);
     a.log.length = 0;
     await b.applyMode(chooseMode(auto, "light")!, auto);
-    expect(commands()).toEqual(["systemctl --user stop aresta-auto.timer", "systemctl --user disable aresta-auto.timer"]);
+    expect(commands()).toEqual([]);
+    expect(readSettings(saved()).appearance_auto).toBe(false);
     a.log.length = 0;
     await b.change({ ...light, dark_theme: "nord" }, "dark_theme");
     expect(commands()).toEqual([]);
@@ -1368,7 +1371,7 @@ describe("aresta-settings host backend", () => {
     expect(commands()).toEqual(["omarchy-theme-set nord"]);
   });
 
-  test("plugin and authorization switches run the Omarchy commands", async () => {
+  test("plugin switches run the Omarchy commands", async () => {
     const { a, b, commands, said } = backendOn({ [`${PLUGINS}/dev.momoi-labs.aresta.polkit/manifest.json`]: "{}" });
     const flip = async (key: string, on: boolean) => {
       a.log.length = 0;
@@ -1381,8 +1384,6 @@ describe("aresta-settings host backend", () => {
     expect(await flip("plugin_search", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.menu"]);
     expect(await flip("switcher_enabled", false)).toEqual(["omarchy-plugin-disable dev.momoi-labs.aresta.switcher"]);
     expect(await flip("transitions_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.animations"]);
-    expect(await flip("authorization_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.polkit", "omarchy-plugin-disable omarchy.polkit"]);
-    expect(await flip("authorization_enabled", false)).toEqual(["omarchy-plugin-enable omarchy.polkit", "omarchy-plugin-disable dev.momoi-labs.aresta.polkit"]);
     a.replies["omarchy-plugin-enable"] = { code: 1, stderr: "no such plugin\n" };
     await flip("plugin_dock", true);
     expect(said.map((m) => m.text)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.dock: no such plugin"]);
@@ -1405,7 +1406,7 @@ describe("aresta-settings host backend", () => {
     await b.change({ ...DEFAULTS, wallpaper_current: `${theme("aresta-light")}/1-aurora.webp` }, "wallpaper_current");
     expect(commands()).toEqual([`omarchy-theme-bg-set ${staged}/1-aurora.webp`]);
     expect(await b.addPhoto()).toBe(`${HOME}/.config/omarchy/backgrounds/aresta-light/me.jpg`);
-    expect(commands()[1]).toBe(`omarchy-theme-bg-set ${HOME}/.config/omarchy/backgrounds/aresta-light/me.jpg`);
+    expect(commands().length).toBe(1);
     expect(await b.addFolder()).toEqual([`${HOME}/Pictures/walls`]);
     expect(await b.addFolder()).toBe(null);
     expect(readSettings(saved()).wallpaper_folders).toEqual([`${HOME}/Pictures/walls`]);
@@ -1453,7 +1454,12 @@ describe("aresta-settings host backend", () => {
     expect(await b.turnOff("corners-rounded")).toBe(undefined);
     expect(said[said.length - 1]).toEqual({ text: "no luck", details: undefined, failed: true });
     expect(a.files.has(`${folder}/corners-sharp.lua`)).toBe(true);
-    a.replies["omarchy-hyprland-corners"] = { code: 127 };
+    for (const code of [124, 126, 127]) {
+      a.replies["omarchy-hyprland-corners"] = { code, stderr: "stopped" };
+      expect(await b.turnOff("corners-rounded")).toBe(undefined);
+      expect([a.files.has(`${folder}/corners-sharp.lua`), a.files.has(`${folder}/corners-rounded.lua`)]).toEqual([true, true]);
+    }
+    a.replies["omarchy-hyprland-corners"] = { code: 127, missing: true };
     const entries = await b.turnOff("corners-rounded");
     expect(entries?.map((entry) => entry.toggle)).toEqual(["corners-sharp", "corners-rounded"]);
     expect([...a.files.keys()].some((path) => path.startsWith(folder))).toBe(false);
@@ -1480,11 +1486,11 @@ describe("aresta-settings host backend", () => {
     expect("errors" in parsed ? parsed.errors : [parsed.settings.dock_size, parsed.plugins]).toEqual([44, [[dock, true]]]);
     a.log.length = 0;
     a.chosen.settings = exported.replace("dock_size = 44", "dock_size = 9000");
-    expect(await b.importSettings()).toBe(null);
+    expect(await b.importSettings(() => DEFAULTS)).toBe(null);
     expect(a.log).toEqual([]);
     expect(said[said.length - 1].text).toBe("settings.toml was not imported");
     a.chosen.settings = renderBackup({ ...DEFAULTS, dock_size: 52, quake_app: "/usr/bin/kitty" }, [[dock, false]]);
-    const next = await b.importSettings();
+    const next = await b.importSettings(() => ({ ...DEFAULTS, appearance_mode: "light" }));
     expect([next?.dock_size, next?.quake_app]).toEqual([52, "/usr/bin/foot"]);
     expect(readSettings(saved()).dock_size).toBe(52);
     const backup = parseBackup(String(a.files.get(`${HOME}/.config/aresta/backups/aresta-settings-20261222-140000.toml`)));
@@ -1503,5 +1509,248 @@ describe("aresta-settings host backend", () => {
     const ops = Number(work.ops) - Number(page.ops);
     expect(ops > 0 && ops < Number(page.ops) / 4).toBe(true);
     expect(app.shows("text:Translucent panels")).toBe(true);
+  });
+});
+
+const POLKIT = `${HOME}/.local/state/aresta/polkit`;
+const POLKIT_LINK = `${PLUGINS}/dev.momoi-labs.aresta.polkit`;
+const POLKIT_HELPER = `env ${POLKIT}/backup-1/aresta-polkit`;
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const providersOf = (id: string) => [{ id: "omarchy.polkit", enabled: id === "omarchy.polkit" }, { id: "dev.momoi-labs.aresta.polkit", clonedFrom: "omarchy.polkit", enabled: id === "dev.momoi-labs.aresta.polkit" }];
+
+function managedPolkit(active: string) {
+  let id = active;
+  const host = backendOn({ [`${POLKIT}/backup-1/aresta-polkit`]: "#!/bin/sh", [`${POLKIT}/backup-1/plugin/manifest.json`]: "{}" }, (a) => {
+    a.links.set(`${POLKIT}/current`, `${POLKIT}/backup-1`);
+    a.links.set(POLKIT_LINK, `${POLKIT}/backup-1/plugin`);
+    a.replies["omarchy-plugin-list"] = () => ({ stdout: JSON.stringify(providersOf(id)) });
+    a.replies[`${POLKIT_HELPER} enable`] = () => ((id = "dev.momoi-labs.aresta.polkit"), {});
+    a.replies[`${POLKIT_HELPER} disable`] = () => ((id = "omarchy.polkit"), {});
+  });
+  return { ...host, use: (next: string) => (id = next) };
+}
+
+describe("aresta-settings review regressions", () => {
+  test("authorization switches through the managed helper only", async () => {
+    const { b, commands } = managedPolkit("omarchy.polkit");
+    expect(await b.authorization()).toBe("off");
+    expect(await b.switchAuthorization(true)).toBe(true);
+    expect(await b.authorization()).toBe("on");
+    expect(await b.switchAuthorization(false)).toBe(true);
+    expect(await b.authorization()).toBe("off");
+    expect(commands().filter((line) => !line.startsWith("omarchy-plugin-list"))).toEqual([`${POLKIT_HELPER} enable`, `${POLKIT_HELPER} disable`]);
+    expect(["env", "omarchy-plugin-list"].every((name) => manifest.capabilities.process.execute.includes(name))).toBe(true);
+    expect(manifest.capabilities.process.execute.every((name) => /^[a-z-]+$/.test(name))).toBe(true);
+  });
+
+  test("authorization refuses a conflict or a foreign provider", async () => {
+    const { b, commands, said, use, a } = managedPolkit("someone.polkit");
+    a.replies["omarchy-plugin-list"] = () => ({ stdout: JSON.stringify([{ id: "someone.polkit", clonedFrom: "omarchy.polkit", enabled: true }]) });
+    expect(await b.authorization()).toBe("conflict");
+    expect(await b.switchAuthorization(true)).toBe(undefined);
+    expect(said.map((m) => m.text)).toEqual(["The authorization provider changed. Check its status and try again."]);
+    expect(commands().every((line) => line.startsWith("omarchy-plugin-list"))).toBe(true);
+    use("omarchy.polkit");
+    const plain = backendOn().a;
+    expect((await authorizationStatus(plain, providersOf("dev.momoi-labs.aresta.polkit"))).state).toBe("external");
+    expect((await authorizationStatus(plain, providersOf("omarchy.polkit"))).state).toBe("missing");
+    expect((await authorizationStatus(plain, [])).state).toBe("unknown");
+    plain.files.set(`${POLKIT_LINK}/manifest.json`, "{}");
+    expect((await authorizationStatus(plain, providersOf("omarchy.polkit"))).state).toBe("conflict");
+  });
+
+  test("a failed authorization switch is reported and an interrupted one retries", async () => {
+    const { a, b, commands, said } = managedPolkit("omarchy.polkit");
+    a.replies[`${POLKIT_HELPER} enable`] = { code: 1, stderr: "session is locked\n" };
+    expect(await b.switchAuthorization(true)).toBe(undefined);
+    expect(said[0]).toEqual({ text: "session is locked", details: undefined, failed: true });
+    expect(await b.authorization()).toBe("off");
+    a.files.set(`${POLKIT}/backup-1/pending`, "enable");
+    expect(await b.authorization()).toBe("retry");
+    expect(await b.switchAuthorization(true)).toBe(undefined);
+    a.replies[`${POLKIT_HELPER} retry`] = () => (a.files.delete(`${POLKIT}/backup-1/pending`), {});
+    expect(await b.switchAuthorization(false)).toBe(true);
+    expect(commands().filter((line) => line.startsWith(POLKIT_HELPER))).toEqual([`${POLKIT_HELPER} enable`, `${POLKIT_HELPER} retry`]);
+    expect(await b.authorization()).toBe("off");
+  });
+
+  test("importing an unchanged backup in the dark keeps the dark theme", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "dark" };
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: "aresta-dark\n" });
+    a.chosen.settings = renderBackup(own, []);
+    const next = await b.importSettings(() => own);
+    expect(next?.appearance_mode).toBe("dark");
+    expect(commands()).toEqual(["hyprctl reload"]);
+    expect(a.files.get(THEME_NAME)).toBe("aresta-dark\n");
+  });
+
+  test("a failed save skips the command, says why and puts the saved value back", async () => {
+    const { a, b, said, reverts, commands } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, transitions_enabled: false, dock_size: 50 }) });
+    a.fs.rename = async () => {
+      throw new Error("disk full");
+    };
+    await b.change({ ...DEFAULTS, transitions_enabled: true }, "transitions_enabled");
+    await b.change({ ...DEFAULTS, dock_size: 60 }, "dock_size");
+    expect(commands()).toEqual([]);
+    expect(reverts).toEqual([{ transitions_enabled: false }, { dock_size: 50 }]);
+    expect(said.every((m) => m.failed && m.text.endsWith("disk full"))).toBe(true);
+    const light = { ...DEFAULTS, appearance_auto: true, appearance_mode: "light" };
+    await b.applyMode({ ...light, appearance_auto: false, appearance_mode: "dark" }, light);
+    expect(commands()).toEqual([]);
+    expect(reverts[reverts.length - 1]).toEqual({ appearance_mode: "light" });
+  });
+
+  test("quitting right after focus is lost waits for the submap release", async () => {
+    const { a, b, commands } = backendOn();
+    let done = 0;
+    a.replies["hyprctl"] = async () => (await wait(15), done++, {});
+    void b.record(true);
+    void b.record(false);
+    await b.settle();
+    expect(done).toBe(2);
+    expect(commands()[1]).toBe('hyprctl dispatch hl.dsp.submap("reset")');
+    void b.record(true);
+    await b.settle();
+    expect(commands()[commands().length - 1]).toBe('hyprctl dispatch hl.dsp.submap("reset")');
+    expect(done).toBe(4);
+  });
+
+  test("Light, Auto and Dark clicks share one queue and the last one wins", async () => {
+    const light = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light" };
+    const auto = { ...light, appearance_auto: true };
+    const dark = { ...light, appearance_mode: "dark" };
+    const { a, b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(light) });
+    let running = 0;
+    a.replies["aresta-settings"] = async () => {
+      expect(++running).toBe(1);
+      await wait(20);
+      running--;
+      a.files.set(THEME_NAME, "aresta-light\n");
+      return {};
+    };
+    const first = b.applyMode(auto, light);
+    while (!commands().length) await wait(1);
+    await Promise.all([first, b.applyMode(light, auto), b.applyMode(auto, light), b.applyMode(dark, auto)]);
+    expect(commands()).toEqual(["aresta-settings --auto --force", "omarchy-theme-set aresta-dark"]);
+    expect(readSettings(saved()).appearance_auto).toBe(false);
+    expect(commands().some((line) => line.startsWith("systemctl"))).toBe(false);
+  });
+
+  test("fast wallpaper clicks run one at a time, keep the last and hold the screen", async () => {
+    const animations = "dev.momoi-labs.aresta.animations";
+    const { a, b, commands } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, transitions_enabled: true }), [SHELL_FILE]: JSON.stringify({ bar: {}, plugins: [animations], disabledPlugins: [] }) });
+    let running = 0;
+    a.replies["omarchy-theme-bg-set"] = async () => {
+      expect(++running).toBe(1);
+      await wait(15);
+      running--;
+      return {};
+    };
+    a.replies["hyprctl layers"] = { stdout: "Monitor X\n a: 1, namespace: aresta-transition, b\n" };
+    const pick = (name: string) => b.change({ ...DEFAULTS, wallpaper_current: `/w/${name}.png` }, "wallpaper_current");
+    const first = pick("1");
+    while (!commands().some((line) => line.startsWith("omarchy-theme-bg-set"))) await wait(1);
+    await Promise.all([first, pick("2"), pick("3")]);
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-bg-set"))).toEqual(["omarchy-theme-bg-set /w/1.png", "omarchy-theme-bg-set /w/3.png"]);
+    const holds = commands().filter((line) => /animations (own|thaw)/.test(line)).map((line) => line.split(" ")[2]);
+    expect(holds).toEqual(["own", "thaw", "own", "thaw"]);
+  });
+
+  test("closing flushes a pending write and its reload", async () => {
+    const { b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, window_rounding: 24 }) });
+    void b.change({ ...DEFAULTS, window_rounding: 10 }, "window_rounding");
+    void b.change({ ...DEFAULTS, window_rounding: 11 }, "window_rounding");
+    await b.settle();
+    expect(readSettings(saved()).window_rounding).toBe(11);
+    expect(commands()).toEqual(["hyprctl reload"]);
+  });
+
+  test("only a missing helper counts as not installed", () => {
+    const coded = (code: string) => failedRun("tool", Object.assign(new Error("no"), { code }));
+    expect([coded("ENOENT").code, coded("ENOENT").missing]).toEqual([127, true]);
+    for (const code of ["ETIMEDOUT", "ERR_ACCESS_DENIED", "EACCES"]) expect([coded(code).code === 0, coded(code).missing]).toEqual([false, undefined]);
+    expect(coded("ETIMEDOUT").code).toBe(124);
+  });
+
+  test("Restore Defaults covers photo folders and the Search place", () => {
+    const wallpaper = restoreDefaults({ ...DEFAULTS, wallpaper_folders: ["/a"] }, "wallpaper").settings;
+    expect(wallpaper.wallpaper_folders).toEqual(DEFAULTS.wallpaper_folders);
+    const search = restoreDefaults({ ...DEFAULTS, search_position: ["DP-1:10:20"], search_height: ["DP-1:500"] }, "search").settings;
+    expect([search.search_position, search.search_height]).toEqual([DEFAULTS.search_position, DEFAULTS.search_height]);
+  });
+
+  test("values changed on disk show up and local drafts stay", () => {
+    const snap = (settings: Settings) => ({ ...emptySnapshot(), settings });
+    const local = { ...DEFAULTS, dock_size: 50, appearance_auto_light: "7:" };
+    const merged = refreshHostSnapshot(snap({ dock_size: 50 }), local, snap({ dock_size: 61, search_position: ["DP-1:1:2"], appearance_auto_light: "08:00" })).settings;
+    expect([merged.dock_size, merged.search_position]).toEqual([61, ["DP-1:1:2"]]);
+    const draft = refreshHostSnapshot(snap({ appearance_auto_light: "08:00" }), local, snap({ appearance_auto_light: "08:00" })).settings;
+    expect(draft.appearance_auto_light).toBe("7:");
+    const removed = refreshHostSnapshot(snap({ dock_size: 61 }), { ...DEFAULTS, dock_size: 61 }, snap({})).settings;
+    expect(removed.dock_size).toBe(DEFAULTS.dock_size);
+    const broken = refreshHostSnapshot(snap({ dock_size: 61 }), { ...DEFAULTS, dock_size: 61 }, emptySnapshot("denied")).settings;
+    expect(broken.dock_size).toBe(61);
+  });
+
+  test("a Linux host without files is empty and an unreadable one says so", async () => {
+    const refuse = (code: string) => async () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    const files = (code: string) => ({ readdir: refuse(code), readFile: refuse(code), readlink: refuse(code), stat: refuse(code) }) as never;
+    const empty = await readHostSnapshot(files("ENOENT"), HOME, {});
+    expect([empty.source, empty.themes.length, empty.checks.length, empty.current, empty.problem]).toEqual(["host", 0, 0, null, undefined]);
+    const denied = await readHostSnapshot(files("ERR_ACCESS_DENIED"), HOME, { XDG_CONFIG_HOME: "/srv/config" });
+    expect([denied.source, denied.themes.length, denied.problem]).toEqual(["host", 0, "Could not read /srv/config/aresta/settings.toml: ERR_ACCESS_DENIED"]);
+  });
+
+  test("Import rejects shortcuts that Hyprland cannot bind", async () => {
+    const { a, b, said } = backendOn({ [SETTINGS_FILE]: serialize(DEFAULTS) });
+    const good = renderBackup(DEFAULTS, []);
+    const line = `shortcut_quit = "${DEFAULTS.shortcut_quit}"`;
+    expect(good.includes(line)).toBe(true);
+    const before = a.files.get(SETTINGS_FILE);
+    for (const bad of ["SUPER + code:8", "SUPER + code:120", "SHIFT + code:24", "HYPER + code:24", "SUPER + nonsense"]) {
+      a.chosen.settings = good.replace(line, `shortcut_quit = "${bad}"`);
+      expect(await b.importSettings(() => DEFAULTS)).toBe(null);
+      expect(said[said.length - 1].text).toBe("settings.toml was not imported");
+      expect(a.log).toEqual([]);
+      expect(a.files.get(SETTINGS_FILE)).toBe(before);
+    }
+    for (const fine of ["SUPER + code:9", "SUPER + ALT + code:119"]) expect("errors" in parseBackup(good.replace(line, `shortcut_quit = "${fine}"`))).toBe(false);
+  });
+
+  test("an app path with a quote or a newline is refused before it is saved", async () => {
+    const { a, b, said, reverts } = backendOn({ [SETTINGS_FILE]: serialize({ ...DEFAULTS, quake_app: "/usr/bin/foot" }) });
+    for (const path of ['/opt/a"b', "/opt/a\nb"]) {
+      a.chosen.file = path;
+      expect(await b.chooseApp()).toBe(undefined);
+      await b.change({ ...DEFAULTS, quake_app: path }, "quake_app");
+    }
+    expect(said.map((m) => m.text)).toEqual(Array(4).fill("App paths cannot contain double quotes or newlines"));
+    expect(reverts).toEqual([{ quake_app: "/usr/bin/foot" }, { quake_app: "/usr/bin/foot" }]);
+    expect(a.log).toEqual([]);
+  });
+
+  test("absolute XDG folders are used for settings, backups and Doctor", async () => {
+    expect([xdgRoot("/x/", "/f"), xdgRoot("rel", "/f"), xdgRoot(undefined, "/f"), xdgRoot("", "/f")]).toEqual(["/x", "/f", "/f", "/f"]);
+    const env = { XDG_CONFIG_HOME: "/srv/config", XDG_STATE_HOME: "/srv/state" };
+    const toggle = "/srv/state/omarchy/toggles/hypr/corners-sharp.lua";
+    const a = memoryActions(HOME, { "/srv/config/aresta/settings.toml": serialize({ ...DEFAULTS, dock_size: 44 }), [toggle]: "-- sharp" }, env);
+    const b = createBackend(a, { say: () => undefined, rescan: () => undefined });
+    await b.change({ ...DEFAULTS, dock_size: 47 }, "dock_size");
+    expect(readSettings(String(a.files.get("/srv/config/aresta/settings.toml"))).dock_size).toBe(47);
+    expect(a.files.has(SETTINGS_FILE)).toBe(false);
+    a.chosen.settings = renderBackup(DEFAULTS, []);
+    await b.importSettings(() => DEFAULTS);
+    expect([...a.files.keys()].some((path) => path.startsWith("/srv/config/aresta/backups/"))).toBe(true);
+    a.replies["hyprctl getoption decoration:rounding -j"] = { stdout: '{"option":"decoration:rounding","int":0,"set":true}' };
+    expect((await scanHost(a, DEFAULTS, false)).issues.some((issue) => issue.toggle === "corners-sharp")).toBe(true);
+    const entries = await b.turnOff("corners-sharp");
+    expect(entries?.[0].backup.startsWith("/srv/state/aresta/backups/toggles/")).toBe(true);
+    const read: string[] = [];
+    const missing = (path: string) => (read.push(path), Promise.reject(Object.assign(new Error("gone"), { code: "ENOENT" })));
+    await readHostSnapshot({ readdir: missing, readFile: missing, readlink: missing, stat: missing } as never, HOME, env);
+    expect(read.includes("/srv/config/aresta/settings.toml")).toBe(true);
+    expect(manifest.capabilities.fs.read.some((path) => path === "/" || path === "${homeDir}")).toBe(false);
   });
 });

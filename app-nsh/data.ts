@@ -183,10 +183,10 @@ export const DEFAULTS: Settings = {
 
 export const PAGES: Record<string, string[]> = {
   appearance: ["appearance_auto", "appearance_auto_schedule", "appearance_auto_light", "appearance_auto_dark", "light_theme", "dark_theme", "panels_translucent", "panels_blur", "panels_opacity", "panels_align_right"],
-  wallpaper: ["wallpaper_keep", "wallpaper_current"],
+  wallpaper: ["wallpaper_keep", "wallpaper_folders", "wallpaper_current"],
   menubar: ["plugin_bar", "bar_desktops", "bar_desktops_position", "bar_desktops_style", "bar_desktops_occupied_only", "bar_opacity", "bar_height", "status_icon_scale", "status_item_space", "clock_format"],
   dock: ["plugin_dock", "dock_size", "dock_magnification", "dock_autohide", "dock_indicators", "dock_recents"],
-  search: ["plugin_search", "search_size", "search_selection", "search_filters", "search_menu_on_open", "search_shortcuts", "search_movable"],
+  search: ["plugin_search", "search_size", "search_selection", "search_filters", "search_menu_on_open", "search_shortcuts", "search_movable", "search_position", "search_height"],
   titlebars: ["traffic_lights_enabled", "title_bars_always", "traffic_lights_position", "traffic_lights_grey_inactive", "traffic_light_icons_on_hover", "title_align", "title_bar_content", "title_bar_tile_button", "traffic_light_size"],
   windows: ["windows_enabled", "corners_enabled", "window_rounding", "window_rounding_power", "border_enabled", "border_size", "border_light_opacity", "border_dark_opacity", "shadow_enabled", "shadow_range", "shadow_offset", "shadow_active_opacity", "shadow_inactive_opacity"],
   controlcenter: ["control_center_enabled", "control_center_halo", "cc_wifi", "cc_bluetooth", "cc_focus", "cc_display", "cc_sound", "cc_media", "cc_bar_network", "cc_bar_bluetooth", "cc_bar_audio", "cc_bar_monitor", "cc_bar_power"],

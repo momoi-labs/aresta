@@ -13,8 +13,9 @@ import {
   type NavItem,
 } from "@momoi-labs/kiso-nsh";
 import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
-import { bootState, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
+import { bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, refreshHostSnapshot, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
+import { AUTHORIZATION_HINTS, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost, TOGGLES, type Scan } from "./doctor";
 import { alpha, mix, palette, svg, type Draw } from "./drawing";
@@ -39,7 +40,7 @@ const clock = () => (isLinuxRuntime() ? new Date() : new Date(FIXTURE_NOW));
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 export function App() {
-  const snapshot = signal<HostSnapshot>(FIXTURE_SNAPSHOT);
+  const snapshot = signal<HostSnapshot>(isLinuxRuntime() ? emptySnapshot() : FIXTURE_SNAPSHOT);
   const settings = signal<Settings>({ ...DEFAULTS });
   const section = signal("appearance");
   const back = signal<string[]>([]);
@@ -57,9 +58,11 @@ export function App() {
   const showPassed = signal(false);
   const apps = signal<DesktopApp[]>([]);
   const galleryExpanded = signal<number[]>([]);
-  const gallery = signal<Gallery>(FIXTURE_GALLERY);
+  const gallery = signal<Gallery>(isLinuxRuntime() ? { sources: [], current: "" } : FIXTURE_GALLERY);
   const scan = signal<Scan>(NO_SCAN);
   const autoStatus = signal("");
+  const authorization = signal<AuthorizationState>(isLinuxRuntime() ? "unknown" : "on");
+  const authorizing = signal(false);
   const toast = signal("");
   const failure = signal("");
   const transfer = signal<Message | null>(null);
@@ -70,6 +73,7 @@ export function App() {
     const boot = bootState(snap, DEFAULTS);
     snapshot.set({ ...snap, themes: boot.themes });
     settings.set(boot.settings);
+    if (snap.problem) failure.set(snap.problem);
     styleArmed = true;
     if (snap.source === "host") void rescan();
   });
@@ -87,7 +91,26 @@ export function App() {
     if (!transferring) failure.set(message.text);
   };
   const actions = hostActions();
-  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan() }));
+  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert: (values) => settings.set({ ...settings(), ...values }) }));
+  const showAuthorization = (state: AuthorizationState) => {
+    authorization.set(state);
+    settings.set({ ...settings(), authorization_enabled: state === "on" || state === "external" });
+  };
+  const refreshAuthorization = async () => {
+    if (snapshot().source !== "host" || authorizing()) return;
+    const state = await (await backend).authorization();
+    if (!authorizing()) showAuthorization(state);
+  };
+  const switchAuthorization = async (on: boolean) => {
+    if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
+    if (authorizing()) return;
+    authorizing.set(true);
+    failure.set("");
+    const b = await backend;
+    await b.switchAuthorization(on);
+    showAuthorization(await b.authorization());
+    authorizing.set(false);
+  };
   const persist = (before: Settings, next: Settings) =>
     void backend.then((b) => {
       const changed = Object.keys(next).filter((key) => !sameValue(before[key], next[key]));
@@ -211,9 +234,28 @@ export function App() {
     const on = recording;
     void backend.then((b) => b.record(on));
   });
-  if (isLinuxRuntime()) cleanup(Application.on("quit", () => (recording ? backend.then((b) => b.record(false)).then(() => undefined) : undefined)));
+  if (isLinuxRuntime()) {
+    const settle = () => backend.then((b) => b.settle());
+    const leave = () => void settle().finally(() => Application.quit());
+    win.set({ closeOnPress: false });
+    cleanup(win.on("closePress", leave));
+    cleanup(Application.on("quitRequest", leave));
+    cleanup(Application.on("quit", settle));
+  }
+  const refreshPage = (focused: boolean) => {
+    if (section() === "authorization") void refreshAuthorization();
+    if (snapshot().source === "host" && (focused || section() === "doctor")) void rescan();
+  };
   effect(() => {
-    if (windowState()?.focused === false) untracked(() => editing.set(""));
+    const focused = windowState()?.focused;
+    untracked(() => {
+      if (focused === false) editing.set("");
+      if (focused === true) refreshPage(true);
+    });
+  });
+  effect(() => {
+    section();
+    untracked(() => refreshPage(false));
   });
 
   effect(() => {
@@ -292,7 +334,7 @@ export function App() {
     if (typeof req === "string") return flag(req);
     if (req.plugin && !flag(req.plugin)) return false;
     if (req.flag && !flag(req.flag)) return false;
-    if (req.authorization && !flag("authorization_enabled")) return false;
+    if (req.authorization && (!flag("authorization_enabled") || authorizing())) return false;
     return true;
   };
 
@@ -399,8 +441,7 @@ export function App() {
     if (label === "Position") return update({ ...settings(), search_position: [], search_height: [] });
     const b = await backend;
     if (label === "Add Photo") {
-      const photo = await b.addPhoto();
-      if (photo) settings.set({ ...settings(), wallpaper_current: photo });
+      await b.addPhoto();
     } else {
       const folders = await b.addFolder();
       if (folders) settings.set({ ...settings(), wallpaper_folders: folders });
@@ -424,10 +465,9 @@ export function App() {
 
   async function importSettings() {
     const b = await backend;
-    const next = await moveSettings(() => b.importSettings());
+    const next = await moveSettings(() => b.importSettings(settings));
     if (!next) return;
-    settings.set({ ...settings(), ...next });
-    if (next.appearance_auto !== true) await (await backend).applyMode(settings(), settings());
+    settings.set(next);
     await rescan();
   }
 
@@ -453,6 +493,18 @@ export function App() {
     const key = row.key ?? "";
     switch (row.type) {
       case "toggle":
+        if (key === "authorization_enabled")
+          return (
+            <View>
+              {() =>
+                authorization() === "retry" ? (
+                  <ActionButton label="Retry switch" disabled={disabled() || authorizing()} onPress={() => void switchAuthorization(false)} />
+                ) : (
+                  <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled() || authorizing() || !["on", "off"].includes(authorization())} onChange={(on) => void switchAuthorization(on)} />
+                )
+              }
+            </View>
+          );
         return <Toggle accessibilityLabel={row.label} checked={effective(key) === true} disabled={disabled()} onChange={(v) => set(key, v)} />;
       case "slider":
         if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
@@ -533,6 +585,7 @@ export function App() {
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
     if (row.type === "shortcut" && row.key && notice().key === row.key) return notice().text;
     if (row.type === "app") return saved().detail;
+    if (row.key === "authorization_enabled") return authorizing() ? "Switching authorization dialog..." : (AUTHORIZATION_HINTS[authorization()] ?? row.hint);
     if (unpowered(row)) return "This computer has no battery";
     return row.hint;
   }
@@ -546,7 +599,7 @@ export function App() {
       return <View>{() => preview(props) as JSX.Element}</View>;
     }
     const item = control(row, disabled);
-    return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle"} control={item} />);
+    return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle" || row.type === "slider"} control={item} />);
   }
 
   function found(row: RowSpec, item: JSX.Element): JSX.Element {
@@ -560,7 +613,7 @@ export function App() {
     const preview = group.rows.findIndex((row) => row.type in PREVIEWS);
     return (
       <View class="gap-2">
-        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], unmet) : <LiveCard title={group.title} note={group.note} items={group.rows.map((row, i) => ({ shown: () => rowShown(row), render: () => renderRow(row, unmet), undivided: i === preview }))} />}
+        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], unmet) : <LiveCard title={group.title} note={group.note} items={group.rows.map((row, i) => ({ shown: () => rowShown(row), render: () => renderRow(row, unmet), faded: () => unmet() || !available(row), undivided: i === preview }))} />}
         {() => (group.warning && unmet() ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{group.warning}</Text> : null)}
       </View>
     );

@@ -69,12 +69,14 @@
         "omarchy-theme-bg-set",
         "omarchy-plugin-enable",
         "omarchy-plugin-disable",
+        "omarchy-plugin-list",
         "omarchy-shell",
         "omarchy-toggle-animations",
         "omarchy-hyprland-corners",
         "omarchy-hyprland-toggle",
         "zenity",
-        "aresta-settings"
+        "aresta-settings",
+        "env"
       ]
     },
     "clipboard": true,

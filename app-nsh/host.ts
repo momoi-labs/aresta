@@ -1,6 +1,7 @@
 import { isLinuxRuntime } from "@momoi-labs/kiso-nsh";
-import { FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
-import { readSettings } from "./toml";
+import { xdgRoot } from "./actions";
+import { DEFAULTS, FIXTURE_APPS, FIXTURE_CHECKS, FIXTURE_THEMES, currentDesktops, parseDesktopEntry, savedApp, shortPath, sortApps, themeFromColors, themeName, validTime, visibleInDesktop, type AppSummary, type DesktopApp, type DoctorCheck, type OmarchyTheme, type Settings } from "./data";
+import { readSettings, SAVED_KEYS } from "./toml";
 
 export interface HostSnapshot {
   source: "host" | "fixtures";
@@ -11,6 +12,7 @@ export interface HostSnapshot {
   checks: DoctorCheck[];
   user: string;
   battery: boolean;
+  problem?: string;
 }
 
 export const FIXTURE_SNAPSHOT: HostSnapshot = {
@@ -277,47 +279,54 @@ async function hasBattery(fs: Files): Promise<boolean> {
   return found.includes(true);
 }
 
+export const emptySnapshot = (problem?: string): HostSnapshot => ({ source: "host", themes: [], current: null, currentName: null, settings: {}, checks: [], user: "user", battery: false, ...(problem ? { problem } : {}) });
+
 export async function loadHostSnapshot(): Promise<HostSnapshot> {
   if (!isLinuxRuntime()) return FIXTURE_SNAPSHOT;
   try {
-    const fs = await import("fs/promises");
-    const os = await import("os");
-    const home = os.homedir();
-    const themes: OmarchyTheme[] = [];
-    const seen = new Set<string>();
-    for (const dir of [`${home}/.config/omarchy/themes`, `${home}/.local/share/aresta/themes`, `${home}/.local/share/omarchy/themes`, "/usr/share/omarchy/themes"]) {
-      let names: string[] = [];
-      try {
-        names = await fs.readdir(dir);
-      } catch {
-        continue;
-      }
-      for (const name of names) {
-        if (seen.has(name)) continue;
-        if (dir.startsWith("/usr/share/") && (await readText(fs, `${dir}/${name}/hardware`)) !== null) continue;
-        const colors = await readText(fs, `${dir}/${name}/colors.toml`);
-        const theme = colors ? themeFromColors(name, colors, (await readText(fs, `${dir}/${name}/light.mode`)) !== null ? true : undefined) : null;
-        if (theme) {
-          seen.add(name);
-          themes.push(theme);
-        }
+    return await readHostSnapshot(await import("fs/promises"), (await import("os")).homedir(), process.env);
+  } catch (error) {
+    return emptySnapshot(`Could not read this computer's settings: ${(error as Error).message}`);
+  }
+}
+
+export async function readHostSnapshot(fs: Files, home: string, env: Record<string, string | undefined>): Promise<HostSnapshot> {
+  const themes: OmarchyTheme[] = [];
+  const seen = new Set<string>();
+  for (const dir of [`${home}/.config/omarchy/themes`, `${home}/.local/share/aresta/themes`, `${home}/.local/share/omarchy/themes`, "/usr/share/omarchy/themes"]) {
+    let names: string[] = [];
+    try {
+      names = await fs.readdir(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (seen.has(name)) continue;
+      if (dir.startsWith("/usr/share/") && (await readText(fs, `${dir}/${name}/hardware`)) !== null) continue;
+      const colors = await readText(fs, `${dir}/${name}/colors.toml`);
+      const theme = colors ? themeFromColors(name, colors, (await readText(fs, `${dir}/${name}/light.mode`)) !== null ? true : undefined) : null;
+      if (theme) {
+        seen.add(name);
+        themes.push(theme);
       }
     }
-    const currentText =
-      (await readText(fs, `${home}/.local/state/omarchy/current/theme/colors.toml`)) ??
-      (await readText(fs, `${home}/.config/omarchy/current/theme/colors.toml`));
-    const currentName = (await readText(fs, `${home}/.local/state/omarchy/current/theme.name`))?.trim() || null;
-    const current = currentText ? themeFromColors(currentName ? themeSlug(currentName) : "current", currentText) : null;
-    const settingsText = await readText(fs, `${home}/.config/aresta/settings.toml`);
-    const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
-    const user = accountName(process.env.USER, home);
-    const battery = await hasBattery(fs);
-    if (!themes.length && !current && !settingsText && !shellJson) return { ...FIXTURE_SNAPSHOT, user, battery };
-    const plugins = pluginState(shellJson);
-    return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user, battery };
-  } catch {
-    return FIXTURE_SNAPSHOT;
   }
+  const currentText =
+    (await readText(fs, `${home}/.local/state/omarchy/current/theme/colors.toml`)) ??
+    (await readText(fs, `${home}/.config/omarchy/current/theme/colors.toml`));
+  const currentName = (await readText(fs, `${home}/.local/state/omarchy/current/theme.name`))?.trim() || null;
+  const current = currentText ? themeFromColors(currentName ? themeSlug(currentName) : "current", currentText) : null;
+  const settingsPath = `${xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`)}/aresta/settings.toml`;
+  let problem: string | undefined;
+  const settingsText = await followed(fs, settingsPath, (at) => fs.readFile(at, "utf8")).catch((error) => {
+    if (errorCode(error) !== "ENOENT") problem = `Could not read ${shortPath(settingsPath, home)}: ${(error as Error).message}`;
+    return null;
+  });
+  const shellJson = await readText(fs, `${home}/.config/omarchy/shell.json`);
+  const user = accountName(env.USER, home);
+  const battery = await hasBattery(fs);
+  const plugins = pluginState(shellJson);
+  return { source: "host", themes, current, currentName, settings: { ...(settingsText ? readSettings(settingsText) : {}), ...(plugins ?? {}) }, checks: [], user, battery, ...(problem ? { problem } : {}) };
 }
 
 export function themeSlug(name: string): string {
@@ -352,6 +361,13 @@ export function refreshHostSnapshot(prevSnap: HostSnapshot, prevSettings: Settin
     settings.appearance_mode = live.light ? "light" : "dark";
     settings[live.light ? "light_theme" : "dark_theme"] = live.id;
   }
-  for (const key of ["plugin_bar", "plugin_search", "plugin_dock", "authorization_enabled"]) if (key in nextSnap.settings) settings[key] = nextSnap.settings[key];
+  for (const key of ["plugin_bar", "plugin_search", "plugin_dock"]) if (key in nextSnap.settings) settings[key] = nextSnap.settings[key];
+  if (!nextSnap.problem) {
+    for (const key of SAVED_KEYS) {
+      const [before, after] = [prevSnap.settings[key], nextSnap.settings[key]].map((value) => JSON.stringify(value));
+      const drafting = /^appearance_auto_(light|dark)$/.test(key) && !validTime(String(settings[key]));
+      if (before !== after ? key !== (live.light ? "light_theme" : "dark_theme") || !live.id : after !== undefined && !/_theme$/.test(key) && !drafting) settings[key] = nextSnap.settings[key] ?? DEFAULTS[key];
+    }
+  }
   return { snapshot: { ...nextSnap, themes: live.themes }, settings };
 }

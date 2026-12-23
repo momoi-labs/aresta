@@ -6,6 +6,7 @@ export interface CommandResult {
   code: number;
   stdout: string;
   stderr: string;
+  missing?: boolean;
 }
 
 export interface HostFiles {
@@ -23,6 +24,8 @@ export interface HostFiles {
 export interface HostActions {
   live: boolean;
   home: string;
+  configHome: string;
+  stateHome: string;
   fs: HostFiles;
   run(command: string, args: string[]): Promise<CommandResult>;
   copy(text: string): void;
@@ -34,6 +37,15 @@ export interface HostActions {
 
 const IMAGE_TYPES = ["jpg", "jpeg", "png", "gif", "bmp", "webp"];
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? "";
+
+export const xdgRoot = (value: string | undefined, fallback: string) => (value?.startsWith("/") ? value.replace(/(.)\/+$/, "$1") : fallback);
+
+export function failedRun(command: string, error: unknown): CommandResult {
+  const code = codeOf(error);
+  if (code === "ENOENT") return { code: 127, stdout: "", stderr: `${command} is not installed`, missing: true };
+  return { code: code === "ETIMEDOUT" ? 124 : 126, stdout: "", stderr: `${command}: ${(error as Error | null)?.message ?? String(error)}` };
+}
+
 const missing = (path: string) => Object.assign(new Error(`${path} was not found`), { code: "ENOENT" });
 
 export interface MemoryActions extends HostActions {
@@ -45,7 +57,7 @@ export interface MemoryActions extends HostActions {
   chosen: { image?: { name: string; data: Uint8Array }; settings?: string; save?: string; file?: string; folder?: string };
 }
 
-export function memoryActions(home = "/home/seba", tree: Record<string, string> = {}): MemoryActions {
+export function memoryActions(home = "/home/seba", tree: Record<string, string> = {}, env: { XDG_CONFIG_HOME?: string; XDG_STATE_HOME?: string } = {}): MemoryActions {
   const files = new Map<string, string | Uint8Array>(Object.entries(tree));
   const links = new Map<string, string>();
   const log: string[] = [];
@@ -64,6 +76,8 @@ export function memoryActions(home = "/home/seba", tree: Record<string, string> 
   return {
     live: false,
     home,
+    configHome: xdgRoot(env.XDG_CONFIG_HOME, `${home}/.config`),
+    stateHome: xdgRoot(env.XDG_STATE_HOME, `${home}/.local/state`),
     files,
     links,
     log,
@@ -128,18 +142,20 @@ async function liveActions(): Promise<HostActions> {
       const { code, stdout, stderr } = await process.run(command, args, { timeoutMs: 120000 });
       return { code: code ?? 1, stdout, stderr };
     } catch (error) {
-      return { code: 127, stdout: "", stderr: codeOf(error) === "ENOENT" ? `${command} is not installed` : `${(error as Error).message}` };
+      return failedRun(command, error);
     }
   };
   const dialog = async (args: string[]) => {
     const { code, stdout, stderr } = await run("zenity", ["--file-selection", ...args]);
-    if (code === 127) throw new Error(`No file dialog is available: ${stderr}`);
+    if (code >= 124) throw new Error(`No file dialog is available: ${stderr}`);
     return code === 0 ? stdout.replace(/\n$/, "") || null : null;
   };
   const bytes = async (path: string) => new Uint8Array(await fs.readFile(path));
   return {
     live: true,
     home,
+    configHome: xdgRoot(process.env.XDG_CONFIG_HOME, `${home}/.config`),
+    stateHome: xdgRoot(process.env.XDG_STATE_HOME, `${home}/.local/state`),
     fs: {
       text: (path) => fs.readFile(path, "utf8"),
       bytes,

@@ -205,19 +205,20 @@ async function health(a: HostActions, s: Settings, live: { blurred: boolean; hyp
   const passed: Passed[] = [];
   const { fs, home } = a;
   const warn = (title: string, subtitle: string, command = "./install.sh", level: Issue["level"] = "warn") => issues.push({ level, title, subtitle, command, affects: [] });
-  const settingsPath = `${home}/.config/aresta/settings.toml`;
-  const edit = "$EDITOR ~/.config/aresta/settings.toml";
-  if ((await fs.kind(settingsPath)) === "missing") passed.push({ label: "settings.toml is valid", detail: "~/.config/aresta/settings.toml · defaults" });
+  const settingsPath = `${a.configHome}/aresta/settings.toml`;
+  const shown = settingsPath.replace(`${home}/`, "~/");
+  const edit = `$EDITOR ${shown}`;
+  if ((await fs.kind(settingsPath)) === "missing") passed.push({ label: "settings.toml is valid", detail: `${shown} · defaults` });
   else {
     try {
       const errors = validateText(await fs.text(settingsPath));
-      if (!errors.length) passed.push({ label: "settings.toml is valid", detail: "~/.config/aresta/settings.toml" });
+      if (!errors.length) passed.push({ label: "settings.toml is valid", detail: shown });
       else {
         const extra = errors.length - 1;
         warn(extra ? `settings.toml has ${errors.length} errors` : "settings.toml has an error", `Line ${errors[0].line}: ${errors[0].message}${extra ? ` (+${extra} more ${extra === 1 ? "error" : "errors"})` : ""}. Aresta uses defaults until it is fixed.`, edit, "err");
       }
     } catch (error) {
-      warn("settings.toml could not be read", `~/.config/aresta/settings.toml: ${(error as Error).message}. Aresta uses defaults until it is fixed.`, edit, "err");
+      warn("settings.toml could not be read", `${shown}: ${(error as Error).message}. Aresta uses defaults until it is fixed.`, edit, "err");
     }
   }
   if (s.traffic_lights_enabled) {
@@ -261,7 +262,7 @@ export async function scanHost(a: HostActions, s: Settings, dark: boolean): Prom
       return null;
     }
   };
-  const [plugins, build, toggleFiles] = await Promise.all([json(["plugin", "list", "-j"]), json(["version", "-j"]), a.fs.list(`${a.home}/.local/state/omarchy/toggles/hypr`).catch(() => [])]);
+  const [plugins, build, toggleFiles] = await Promise.all([json(["plugin", "list", "-j"]), json(["version", "-j"]), a.fs.list(`${a.stateHome}/omarchy/toggles/hypr`).catch(() => [])]);
   const loaded = Array.isArray(plugins) ? plugins.map((plugin: { name?: string }) => plugin.name) : [];
   const blurred = loaded.includes("aresta-windows");
   const hyprbars = loaded.includes("hyprbars");
