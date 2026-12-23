@@ -884,7 +884,7 @@ export function App() {
                     <View class="pt-px">{circle(result.failed ? "err" : "ok", 18)}</View>
                     <View class="flex-1 min-w-0 gap-1">
                       <Text class="text-[13px] leading-[18px] font-medium text-foreground">{result.text}</Text>
-                      {result.details?.length ? <Text class={result.failed ? "font-mono text-[11px] text-foreground" : "text-[12px] leading-[17px] text-muted-foreground"}>{result.details.join("\n")}</Text> : null}
+                      {result.details?.length ? <Text class={result.failed ? "font-mono text-[11px] leading-[14px] text-foreground" : "text-[12px] leading-[17px] text-muted-foreground"}>{result.details.join("\n")}</Text> : null}
                     </View>
                   </View>
                 ) : null;
