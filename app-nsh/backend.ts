@@ -510,7 +510,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const restored = () => ({ ...shown(), ...next, ...edits });
     if (restored().appearance_auto === true) await attempt("Automatic theme did not change", runAuto(mine));
     else if (modeSlug(restored())) await attempt("Theme did not change", applyTheme(() => modeSlug(restored()), mine));
-    else release(mine);
+    else accept(mine);
     await savesDone();
     if (failures.length) fail("Settings were saved, but some changes were not applied", [...failures, ...details]);
     else say(changed ? `Settings and ${changed} ${changed === 1 ? "plugin" : "plugins"} restored` : "Settings restored", details, short(copy));

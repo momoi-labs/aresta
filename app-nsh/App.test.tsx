@@ -2015,6 +2015,36 @@ describe("aresta-settings review regressions", () => {
     expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual([]);
   });
 
+  test("an import without a theme cancels a theme queued behind a wallpaper", async () => {
+    const own = { ...DEFAULTS, appearance_auto: false, appearance_mode: "light", light_theme: "aresta-light" };
+    const { a, b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own), "/w/new.png": "new" });
+    const reached = gate();
+    const { open, passed } = gate();
+    a.replies["omarchy-theme-bg-set"] = async () => {
+      reached.open();
+      await passed;
+      return {};
+    };
+    const wallpaper = b.change({ ...own, wallpaper_current: "/w/new.png" }, "wallpaper_current");
+    await reached.passed;
+    const picked = { ...own, light_theme: "nosferatu-light" };
+    const theme = b.change(picked, "light_theme");
+    while (readSettings(saved()).light_theme !== "nosferatu-light") await wait(1);
+    a.chosen.settings = renderBackup({ ...own, light_theme: "" }, []);
+    const counts: number[] = [];
+    for (let n = 0; n < 3; n++) {
+      expect((await b.importSettings(() => picked))?.light_theme).toBe("");
+      counts.push(b.requests());
+    }
+    open();
+    await Promise.all([wallpaper, theme]);
+    await b.idle();
+    counts.push(b.requests());
+    expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual([]);
+    expect(readSettings(saved()).light_theme).toBe("");
+    expect(counts.every((count) => count <= 1)).toBe(true);
+  });
+
   test("Dark then Light goes back to the live theme that was never saved", async () => {
     const own = { ...DEFAULTS, appearance_auto: false, light_theme: "aresta-light", dark_theme: "aresta-dark" };
     const { b, commands, saved } = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: "nosferatu-light\n" });
