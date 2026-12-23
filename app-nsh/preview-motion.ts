@@ -3,19 +3,26 @@ import { clamp } from "./quake";
 import type { Settings } from "./data";
 
 const STEP = 16;
+const FRAME_WAIT = 250;
 const outCubic = (t: number) => 1 - (1 - t) ** 3;
 const linear = (t: number) => t;
 
 function createTween() {
   let timer: ReturnType<typeof setInterval> | undefined;
+  let frame: number | undefined;
   const stop = () => {
     if (timer !== undefined) clearInterval(timer);
+    cancelAnimationFrame(frame);
     timer = undefined;
   };
   const start = (from: number, to: number, duration: number, ease: (t: number) => number, update: (value: number) => void, done?: () => void) => {
     stop();
-    const began = Date.now();
+    const asked = Date.now();
+    let began: number | undefined;
+    frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => (began = Date.now()))));
     timer = setInterval(() => {
+      if (began === undefined && Date.now() - asked < FRAME_WAIT) return;
+      began ??= Date.now();
       const t = Math.min(1, (Date.now() - began) / duration);
       update(from + (to - from) * ease(t));
       if (t < 1) return;

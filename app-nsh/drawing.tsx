@@ -158,12 +158,15 @@ export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; heigh
   );
 }
 
-export function Frost(p: { x: number; y: number; w: number; h: number; r: number }) {
+export function Frost(p: { x: number; y: number; w: number; h: number; r: number; image: unknown; stage: { width: number; height: number } }) {
   return (
-    <View
-      class="absolute overflow-hidden"
-      style={{ left: p.x, top: p.y, width: Math.max(0, p.w), height: Math.max(0, p.h), borderRadius: p.r, backdropFilter: "blur(12px) saturate(1.25)" }}
-    />
+    <View class="absolute overflow-hidden" style={{ left: p.x, top: p.y, width: Math.max(0, p.w), height: Math.max(0, p.h), borderRadius: p.r }}>
+      <Image
+        src={p.image as string}
+        class="absolute"
+        style={{ left: 1 - p.x, top: 1 - p.y, width: p.stage.width - 2, height: p.stage.height - 2, objectFit: "cover", filter: "blur(12px) saturate(1.25)" }}
+      />
+    </View>
   );
 }
 

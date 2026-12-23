@@ -322,7 +322,7 @@ export function SearchPreview(p: PreviewProps) {
       height={280}
       under={() => {
         const c = searchCard(p.s, p.width());
-        return aresta() && frosted(p.s) ? <Frost x={c.x} y={c.y} w={c.w} h={c.h} r={c.r} /> : null;
+        return aresta() && frosted(p.s) ? <Frost x={c.x} y={c.y} w={c.w} h={c.h} r={c.r} image={wallpaperOf(p)} stage={{ width: p.width(), height: 280 }} /> : null;
       }}
       draw={(cx, w, h) => {
         const ink = p.t.foreground;
@@ -532,10 +532,11 @@ export function ControlCenterPreview(p: PreviewProps) {
       under={() => {
         if (!enabled() || !frosted(p.s)) return null;
         const { pills, frame, halo } = controlCenter(p.s, p.width(), 254);
+        const behind = { image: wallpaperOf(p), stage: { width: p.width(), height: 254 } };
         return (
           <View class="absolute inset-0">
-            {halo ? <Frost {...frame} r={18} /> : null}
-            {pills.map(({ x, y, w, h, r }) => <Frost x={x} y={y} w={w} h={h} r={r} />)}
+            {halo ? <Frost {...frame} {...behind} r={18} /> : null}
+            {pills.map(({ x, y, w, h, r }) => <Frost x={x} y={y} w={w} h={h} r={r} {...behind} />)}
           </View>
         );
       }}
@@ -631,7 +632,7 @@ export function SwitcherPreview(p: PreviewProps) {
       {...stageProps(p)}
       label="App switcher preview"
       height={190}
-      under={() => (frosted(p.s) ? <Frost {...switcherStrip(p.width())} /> : null)}
+      under={() => (frosted(p.s) ? <Frost {...switcherStrip(p.width())} image={wallpaperOf(p)} stage={{ width: p.width(), height: 190 }} /> : null)}
       draw={(cx, w, h) => {
         const dark = lightness(p.t.background) < 0.5;
         const ink = p.t.foreground;

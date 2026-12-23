@@ -32,6 +32,7 @@ export interface CardItem {
   shown: () => boolean;
   render: () => JSX.Element;
   undivided?: boolean;
+  faded?: () => boolean;
 }
 
 export function LiveCard(props: { title?: string; note?: string; items: CardItem[] }) {
@@ -43,7 +44,7 @@ export function LiveCard(props: { title?: string; note?: string; items: CardItem
       <View class="rounded-[12px] bg-card">
         {props.items.map((item, i) => (
           <View>
-            {() => (visible[i]() && first() < i && !item.undivided ? <View class="absolute left-3 right-3 top-0 h-px bg-border" /> : null)}
+            {() => (visible[i]() && first() < i && !item.undivided ? <View class={`absolute left-3 right-3 top-0 h-px bg-border ${item.faded?.() ? "opacity-40" : ""}`} /> : null)}
             {() => (visible[i]() ? untracked(item.render) : null)}
           </View>
         ))}
@@ -90,8 +91,8 @@ export function Toggle(props: { checked: boolean; disabled?: boolean; accessibil
       accessibilityLabel={props.accessibilityLabel}
       onChange={(e) => props.onChange(e.checked)}
       class="rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-      trackClass={`w-10 h-6 rounded-full p-0.5 justify-center ${props.disabled ? "bg-secondary/40 checked:bg-primary/40" : "bg-secondary checked:bg-primary"} transition-colors duration-150`}
-      thumbClass={`rounded-full ${props.disabled ? "bg-white/40" : "bg-white"} ${props.checked ? "w-[22px] h-[18px] m-px" : `w-6 h-5 border ${props.disabled ? "border-black/6" : "border-black/22 dark:border-black/80"}`} checked:translate-x-3 transition-transform duration-150`}
+      trackClass={`w-10 h-6 rounded-full p-[3px] justify-center ${props.disabled ? "bg-secondary/40 checked:bg-primary/40" : "bg-secondary checked:bg-primary"} transition-colors duration-150`}
+      thumbClass={`rounded-full ${props.disabled ? "bg-white/40" : "bg-white"} w-[22px] h-[18px] ring-1 ${props.disabled ? "ring-black/6" : "ring-black/15"} checked:translate-x-3 transition-transform duration-150`}
     />
   );
 }
@@ -137,16 +138,16 @@ export function InlineSlider(props: { value: number; min?: number; max?: number;
       <BaseSlider
         ref={(ref) => (slider = ref ?? undefined)}
         accessibilityLabel={props.accessibilityLabel}
-        value={current()}
+        value={Math.max(bounds().min, Math.min(bounds().max, props.value))}
         min={bounds().min}
         max={bounds().max}
         step={bounds().step}
         disabled={props.disabled}
         class={isPhoneViewport() ? "w-[120px]" : "w-[150px]"}
         trackClass="h-5 justify-center cursor-pointer"
-        indicatorClass="w-full h-1 rounded-full bg-secondary"
-        rangeClass={`rounded-full ${props.disabled ? "bg-subtle-foreground" : "bg-primary"}`}
-        thumbClass="w-[22px] h-4 rounded-full bg-white border border-black/24 dark:border-black/87 focus-visible:ring-2 focus-visible:ring-ring"
+        indicatorClass={`w-full h-1 rounded-full ${props.disabled ? "bg-secondary/40" : "bg-secondary"}`}
+        rangeClass={`rounded-full ${props.disabled ? "bg-subtle-foreground/40" : "bg-primary"}`}
+        thumbClass={`w-5 h-3.5 rounded-full ring-1 ${props.disabled ? "bg-white/40 ring-black/8" : "bg-white ring-black/20"} focus-visible:ring-2 focus-visible:ring-ring`}
         onChange={({ value }) => {
           if (typeof value === "number") {
             const next = clampRangeValue(value, bounds());
@@ -156,7 +157,7 @@ export function InlineSlider(props: { value: number; min?: number; max?: number;
         }}
         onChangeEnd={focus}
       />
-      <Text class="min-w-[44px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums">{props.text ?? rangeText(props.value, props.unit, bounds().step)}</Text>
+      <Text class={`min-w-[44px] whitespace-nowrap text-right text-[13px] text-muted-foreground tabular-nums ${props.disabled ? "opacity-40" : ""}`}>{props.text ?? rangeText(props.value, props.unit, bounds().step)}</Text>
     </View>
   );
 }
