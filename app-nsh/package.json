@@ -10,7 +10,7 @@
   "scripts": {
     "check": "nsh check --format json",
     "test": "nsh test",
-    "test:links": "home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf '\\211PNG' > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && HOME=$home nsh test native.test.ts; code=$?; rm -rf \"$home\"; exit $code",
+    "test:links": "mise x nsh@0.10.1 -- sh -c 'home=$(mktemp -d) && mkdir -p \"$home/dotfiles-test/wallpapers\" \"$home/.config/omarchy/backgrounds/nosferatu\" \"$home/Documents\" && printf \"\\211PNG\" > \"$home/dotfiles-test/wallpapers/sample.png\" && ln -s \"$home/dotfiles-test/wallpapers/sample.png\" \"$home/.config/omarchy/backgrounds/nosferatu/sample.png\" && HOME=$home nsh test native.test.ts; code=$?; rm -rf \"$home\"; exit $code'",
     "dev:linux": "nsh run --target linux"
   }
 }
