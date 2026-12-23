@@ -62,6 +62,7 @@ const systemTools = [
   "rmdir",
   "sed",
   "sha256sum",
+  "stat",
   "tar",
   "tr",
   "uname",
@@ -977,6 +978,39 @@ test("upgrading Settings keeps the legacy dock position and removes duplicate Se
   const after = install()
   assert.deepEqual(after, { ...before, dock: { ...dock, pinned: ["files", settingsId, "terminal", "files"] } })
 })
+
+for (const readOnly of [false, true]) {
+  test(`Settings upgrade preserves a symlink to a ${readOnly ? "read-only" : "writable"} shell.json`, t => {
+    const fx = createFixture({ withRelease: true, arch: "x86_64" })
+    t.after(fx.cleanup)
+    const install = (...args) => {
+      const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--yes", ...args], { env: fx.env, encoding: "utf8" })
+      assert.equal(run.status, 0, run.stderr)
+      return run
+    }
+    install("--without-settings")
+    const config = join(fx.home, ".config/omarchy/shell.json")
+    const target = join(fx.home, "dotfiles.json")
+    const shell = JSON.parse(readFileSync(config, "utf8"))
+    assert.equal(shell.bar.id, "dev.momoi-labs.aresta")
+    shell.dock = { pinned: ["files", "aresta-settings"] }
+    const mode = readOnly ? 0o444 : 0o640
+    writeFileSync(target, JSON.stringify(shell))
+    chmodSync(target, mode)
+    rmSync(config)
+    symlinkSync("../../dotfiles.json", config)
+    fx.clearCalls()
+
+    const run = install()
+    assert.match(run.stdout, /Finished/)
+    assert.ok(fx.calls().includes("omarchy-shell omarchy.polkit arestaStatus"))
+    assert.equal(readlinkSync(config), "../../dotfiles.json")
+    assert.equal(lstatSync(target).mode & 0o777, mode)
+    if (readOnly) assert.match(run.stderr, /Warning\s+.*Settings dock pin/)
+    else shell.dock.pinned[1] = settingsId
+    assert.deepEqual(JSON.parse(readFileSync(target, "utf8")), shell)
+  })
+}
 
 test("upgrading Qt and development installs replaces the runner, launcher and Auto command", t => {
   const fx = createFixture({ withRelease: true, arch: "x86_64" })

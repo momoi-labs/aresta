@@ -829,21 +829,25 @@ if [[ $(jq -r '.bar.id // ""' "$SHELL_CONFIG" 2>/dev/null) != "$PLUGIN_ID" ]]; t
   omarchy-bar use "$PLUGIN_ID" >/dev/null
 fi
 
-if [[ $INSTALL_SETTINGS == true && -f $SHELL_CONFIG ]]; then
+migrate_settings_pin() (
+  target=$(readlink -f "$SHELL_CONFIG") || exit 1
+  [[ -f $target ]] || exit 1
   updated=$(jq --arg id "$APP_ID" '
     (.dock.pinned | arrays | index("aresta-settings")) as $pos |
     select($pos != null) |
     .dock.pinned |= ((.[:$pos] - [$id]) + [$id] + (.[$pos:] - ["aresta-settings", $id]))
-  ' "$SHELL_CONFIG")
-  if [[ -n $updated ]]; then
-    [[ ! -L $SHELL_CONFIG ]] || fail "refusing to replace symlinked $SHELL_CONFIG"
-    (
-      tmp=$(mktemp "$SHELL_CONFIG.XXXXXX")
-      trap 'rm -f "$tmp"' EXIT
-      printf '%s\n' "$updated" >"$tmp"
-      mv -T "$tmp" "$SHELL_CONFIG"
-    )
-  fi
+  ' "$target") || exit 1
+  [[ -n $updated ]] || exit 0
+  [[ -w $target && $(stat -c %A "$target") == *w* ]] || exit 1
+  tmp=$(mktemp "$target.XXXXXX") || exit 1
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s\n' "$updated" >"$tmp" &&
+    chmod --reference="$target" "$tmp" &&
+    mv -T "$tmp" "$target"
+)
+
+if [[ $INSTALL_SETTINGS == true && ( -f $SHELL_CONFIG || -L $SHELL_CONFIG ) ]]; then
+  migrate_settings_pin || warn "could not update the Settings dock pin in $SHELL_CONFIG"
 fi
 
 status "Enabling" "bar, dock, menu, switcher, control-center, animations"
