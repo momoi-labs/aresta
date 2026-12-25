@@ -90,10 +90,13 @@ Options:
   -v, --verbose        Stream full build and shell output instead of logging it.
   -h, --help           Show this help message and exit.
 
-On x86_64, install.sh downloads the prebuilt Aresta Settings package for the
-repo's version and verifies its SHA-256 checksum, falling back to building
-from source (with nsh or mise) if the download fails.
-If neither nsh nor mise is available, Aresta Settings is skipped.
+All installs require mise, even with --without-settings.
+Piping the installer to bash installs or updates to the latest published
+GitHub Release. Set ARESTA_REF to select a branch or tag instead.
+
+On x86_64, install.sh downloads Aresta Settings for the checkout's version
+and verifies its SHA-256 checksum. If that fails or you use another architecture,
+mise installs the nsh version in mise.toml and builds Settings locally.
 EOF
 }
 
@@ -349,24 +352,44 @@ confirm_existing_install() {
   ARESTA_CONFIRMED=1
 }
 
+latest_release_tag() {
+  local url="${ARESTA_LATEST_RELEASE_URL:-https://github.com/momoi-labs/aresta/releases/latest}"
+  local redirect='^[[:blank:]]*(https://[^/?#[:space:]]+)?(/[^/?#[:space:]]+)*/releases/tag/([[:alnum:]_][[:alnum:]_.+-]*)[[:blank:]]*$'
+  local headers line tag
+  headers="$(curl -fsSI --proto '=https' --connect-timeout 15 "$url")" || return 1
+  while IFS= read -r line; do
+    [[ ${line,,} == location:* ]] || continue
+    line=${line%$'\r'}
+    [[ ${line#*:} =~ $redirect ]] || return 1
+    tag=${BASH_REMATCH[3]}
+    git check-ref-format "refs/tags/$tag" || return 1
+    printf '%s' "$tag"
+    return 0
+  done <<<"$headers"
+  return 1
+}
+
 bootstrap_and_exec() {
   command -v git >/dev/null || fail "git is required to install Aresta" "install git and re-run the installer"
 
   local aresta_dir="${ARESTA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/aresta}"
   [[ $aresta_dir != / ]] && aresta_dir="${aresta_dir%/}"
   local repo_url="${ARESTA_REPO_URL:-https://github.com/momoi-labs/aresta.git}"
-  local ref="${ARESTA_REF:-}"
+  local ref="${ARESTA_REF:-}" tag="" updating=false
 
   inspect_install_targets "$aresta_dir"
   confirm_existing_install "$aresta_dir" true
+
+  if [[ -z $ref ]]; then
+    command -v curl >/dev/null || fail "curl is required to find the latest GitHub Release" "install curl or set ARESTA_REF=main"
+    tag="$(latest_release_tag)" || fail "could not resolve the latest published GitHub Release" \
+      "try again later or set ARESTA_REF=main to install the development branch"
+  fi
 
   if [[ ! -e $aresta_dir && ! -L $aresta_dir ]] || { [[ ! -e $aresta_dir/.git ]] && is_empty_dir "$aresta_dir"; }; then
     mkdir -p "$(dirname "$aresta_dir")"
     status "Cloning" "$aresta_dir"
     run_git clone "$repo_url" "$aresta_dir" || fail "failed to clone $repo_url into $aresta_dir"
-    if [[ -n $ref ]]; then
-      run_git -C "$aresta_dir" checkout "$ref" || fail "failed to checkout $ref in $aresta_dir"
-    fi
   elif [[ -e $aresta_dir/.git ]]; then
     local dirty
     dirty="$(git -C "$aresta_dir" status --porcelain)" || fail "failed to inspect $aresta_dir"
@@ -374,17 +397,21 @@ bootstrap_and_exec() {
       fail "$aresta_dir has uncommitted changes" "commit or stash your changes, or run $aresta_dir/install.sh directly"
     fi
     status "Updating" "$aresta_dir"
-    if [[ -n $ref ]]; then
-      run_git -C "$aresta_dir" fetch --tags origin || fail "failed to fetch updates in $aresta_dir"
-      run_git -C "$aresta_dir" checkout "$ref" || fail "failed to checkout $ref in $aresta_dir"
-      if git -C "$aresta_dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-        run_git -C "$aresta_dir" merge --ff-only '@{u}' || fail "failed to fast-forward $aresta_dir"
-      fi
-    else
-      run_git -C "$aresta_dir" pull --ff-only || fail "failed to update $aresta_dir" "resolve branch divergence or run $aresta_dir/install.sh directly"
-    fi
+    run_git -C "$aresta_dir" fetch --tags origin || fail "failed to fetch updates in $aresta_dir"
+    updating=true
   else
     fail "$aresta_dir already exists and is not a git repository" "move or remove it, or set ARESTA_DIR to another path"
+  fi
+
+  if [[ -n $tag ]]; then
+    git -C "$aresta_dir" rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null ||
+      fail "release tag $tag not found in $aresta_dir"
+    run_git -C "$aresta_dir" checkout --detach "refs/tags/$tag" || fail "failed to check out release $tag in $aresta_dir"
+  else
+    run_git -C "$aresta_dir" checkout "$ref" || fail "failed to check out $ref in $aresta_dir"
+    if [[ $updating == true ]] && git -C "$aresta_dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+      run_git -C "$aresta_dir" merge --ff-only '@{u}' || fail "failed to fast-forward $aresta_dir"
+    fi
   fi
 
   [[ -f "$aresta_dir/install.sh" ]] || fail "install.sh not found in $aresta_dir"
@@ -430,6 +457,8 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+command -v mise >/dev/null || fail "mise is required to install Aresta" "install mise (https://mise.jdx.dev) and re-run the installer"
 
 REPO="$(resolve_checkout_repo || true)"
 if [[ -z $REPO ]]; then
@@ -673,23 +702,18 @@ else
   fi
 
   if [[ $INSTALL_SETTINGS == false ]]; then
-    nsh_path=$(command -v nsh || true)
-    build=()
-    if [[ -n $nsh_path && $nsh_path != */mise/shims/* ]]; then
-      build=(bash "$REPO/scripts/package-settings.sh" "$SETTINGS_TMP/source")
-    elif command -v mise >/dev/null; then
-      build=(bash -c 'cd "$1" && mise trust "$1/mise.toml" </dev/null && mise exec nsh@0.10.1 -- bash scripts/package-settings.sh "$2"' _ "$REPO" "$SETTINGS_TMP/source")
-    fi
-    if (( ${#build[@]} == 0 )); then
-      warn "skipping aresta-settings (nsh and mise not found on PATH)"
-      hint "all 7 plugins and ~/.config/aresta/settings.toml work without it; install nsh or mise and re-run ./install.sh"
-    elif run_step "Building" "aresta-settings" "${build[@]}"; then
+    if run_step "Building" "aresta-settings" bash -c '
+      cd "$1" &&
+        mise trust "$1/mise.toml" </dev/null &&
+        mise install </dev/null &&
+        mise exec -- bash scripts/package-settings.sh "$2"
+    ' _ "$REPO" "$SETTINGS_TMP/source"; then
       SETTINGS_PACKAGE="$SETTINGS_TMP/source/Aresta Settings"
       INSTALL_SETTINGS=true
     else
       warn "aresta-settings failed to build; continuing without it"
       show_log_tail "$INSTALL_LOG" 15
-      err_hint "check GTK 4 and nsh 0.10.1, then re-run ./install.sh --verbose"
+      err_hint "check GTK 4 and mise, then re-run ./install.sh --verbose"
     fi
   fi
   if [[ $INSTALL_SETTINGS == true ]]; then

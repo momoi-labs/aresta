@@ -181,7 +181,7 @@ export const ptBR: SiteCopy = {
   },
   tourSection: {
     heading: "Como funciona.",
-    intro: "Shaders Qt 6, um pequeno plugin do Hyprland e um app opcional em Rust.",
+    intro: "Shaders Qt 6, um pequeno plugin do Hyprland e um app opcional de configurações em GTK 4.",
     canvasAria: "Prévia interativa da transição",
     styleAria: "Estilo de transição",
     chapters: [
@@ -208,7 +208,7 @@ export const ptBR: SiteCopy = {
       {
         key: "settings",
         title: "Aresta Settings e Doctor.",
-        body: "App opcional em Rust e QML com prévias em tempo real, diagnóstico e backup em TOML. Você também pode editar o settings.toml diretamente.",
+        body: "App opcional em GTK 4 com prévias em tempo real, diagnóstico e backup em TOML. Você também pode editar o settings.toml diretamente.",
         img: "/media/demos/settings.png",
         alt: "Tela Doctor no Aresta Settings com diagnóstico e backup"
       }
@@ -258,7 +258,7 @@ export const ptBR: SiteCopy = {
   },
   installSection: {
     heading: "Instale com um comando.",
-    intro: "Requer Omarchy 4.6 ou mais recente.",
+    intro: "Requer Omarchy 4.6 ou mais recente e mise. Repita o comando para atualizar para a versão mais recente publicada no GitHub.",
     copy: "Copiar",
     copied: "Copiado",
     copyFailed: "Falha ao copiar",
@@ -267,7 +267,7 @@ export const ptBR: SiteCopy = {
     minimalTitle: "Sem o app Settings",
     minimalBody: "Instala tudo, exceto o Aresta Settings e o temporizador de troca automática de tema.",
     sourceTitle: "Compilar a partir do código-fonte",
-    sourceBody: "Compila o Aresta Settings localmente com Rust e Qt 6.",
+    sourceBody: "Compila o Aresta Settings localmente com GTK 4. O mise instala o nsh para você.",
     uninstallTitle: "Desinstalar",
     uninstallBody: "Execute ~/.local/share/aresta/uninstall.sh ou ./uninstall.sh na pasta do clone. O arquivo settings.toml é mantido."
   },
@@ -287,8 +287,8 @@ export const ptBR: SiteCopy = {
         answer: "Execute ./install.sh de novo na pasta do Aresta para recompilar o aresta-windows. Sem ele, os cantos sob as barras de título continuam arredondados e as sombras ficam sem deslocamento."
       },
       {
-        question: "Preciso ter Rust instalado?",
-        answer: "Em geral, não. Em x86_64, o instalador baixa e verifica o Aresta Settings. Se o download falhar ou a arquitetura for outra, tenta compilar com cargo ou mise. Se não conseguir, continua sem o app."
+        question: "O que preciso para instalar o Aresta?",
+        answer: "O mise é obrigatório, mesmo sem o Aresta Settings. O app requer GTK 4. Em x86_64, o instalador baixa e verifica o pacote. Se essa etapa falhar ou a arquitetura for outra, o mise instala o nsh para compilar o app localmente."
       },
       {
         question: "As explicações com IA são obrigatórias?",

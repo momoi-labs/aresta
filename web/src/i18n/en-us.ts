@@ -181,7 +181,7 @@ export const enUS: SiteCopy = {
   },
   tourSection: {
     heading: "How it works.",
-    intro: "Qt 6 shaders, a small Hyprland plugin and an optional Rust settings app.",
+    intro: "Qt 6 shaders, a small Hyprland plugin and an optional GTK 4 settings app.",
     canvasAria: "Interactive GPU shader transition preview",
     styleAria: "Transition style",
     chapters: [
@@ -208,7 +208,7 @@ export const enUS: SiteCopy = {
       {
         key: "settings",
         title: "Aresta Settings and Doctor.",
-        body: "Optional Rust and QML app with live previews, health checks and TOML backup. Skip it if you prefer editing settings.toml.",
+        body: "Optional GTK 4 app with live previews, health checks and TOML backup. Skip it if you prefer editing settings.toml.",
         img: "/media/demos/settings.png",
         alt: "Doctor page in Aresta Settings with health checks and backup controls"
       }
@@ -258,7 +258,7 @@ export const enUS: SiteCopy = {
   },
   installSection: {
     heading: "Install in one command.",
-    intro: "Requires Omarchy 4.6 or newer.",
+    intro: "Requires Omarchy 4.6 or newer and mise. Run the command again to update to the latest published GitHub release.",
     copy: "Copy",
     copied: "Copied",
     copyFailed: "Copy failed",
@@ -267,7 +267,7 @@ export const enUS: SiteCopy = {
     minimalTitle: "Without Settings",
     minimalBody: "Installs everything except Aresta Settings and its Auto appearance timer.",
     sourceTitle: "From source",
-    sourceBody: "Build Aresta Settings locally with Rust and Qt 6.",
+    sourceBody: "Build Aresta Settings locally with GTK 4. mise installs nsh for you.",
     uninstallTitle: "Uninstall",
     uninstallBody: "Run ~/.local/share/aresta/uninstall.sh, or ./uninstall.sh from a manual clone. Keeps settings.toml."
   },
@@ -287,8 +287,8 @@ export const enUS: SiteCopy = {
         answer: "Run ./install.sh again from the Aresta directory to rebuild aresta-windows. Without it, corners stay rounded under title bars and shadows have no offset."
       },
       {
-        question: "Do I need Rust installed?",
-        answer: "Usually no. On x86_64, the installer downloads and verifies Aresta Settings. If the download fails or you use another architecture, it tries to build with cargo or mise. Otherwise, it skips Settings."
+        question: "What do I need to install Aresta?",
+        answer: "Every install requires mise, even if you skip Settings. Aresta Settings needs GTK 4. On x86_64, the installer downloads and verifies the package. If that fails or you use another architecture, mise installs nsh for a local build."
       },
       {
         question: "Are AI command explanations required?",
