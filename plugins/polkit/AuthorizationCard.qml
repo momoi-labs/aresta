@@ -523,6 +523,7 @@ AuthorizationFrame {
           color: "transparent"
           radius: field.radius + border.width
           border.width: Style.spaceReal(1.25)
+          border.pixelAligned: false
           border.color: Util.alpha(card.accent, 0.55)
           visible: input.activeFocus
         }

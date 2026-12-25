@@ -60,6 +60,7 @@ test("the password focus ring matches the slimmer Settings preview", () => {
   assert.match(ring, /anchors \{ fill: parent; margins: -border\.width \}/)
   assert.match(ring, /\bradius: field\.radius \+ border\.width\n/)
   assert.match(ring, /border\.width: Style\.spaceReal\(1\.25\)\n/)
+  assert.match(ring, /border\.pixelAligned: false\n/)
   assert.match(ring, /border\.color: Util\.alpha\(card\.accent, 0\.55\)\n/)
 })
 
