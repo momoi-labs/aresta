@@ -1,5 +1,23 @@
 # aresta
 
+## 0.8.0
+
+### Minor Changes
+
+- a0ddedc: Replace the Qt version of Aresta Settings with a Linux GTK 4 app packaged
+  with nsh. The launcher, menu bar and dock now use the Aresta name and icon.
+  Auto switches themes with a Python helper without opening the app.
+
+### Patch Changes
+
+- 34006e4: Piping `install.sh` to Bash now installs or updates Aresta to the latest
+  published GitHub Release. All installs require mise. For local Settings
+  builds, mise installs the version of nsh pinned in `mise.toml`.
+- 6eb9554: Fix the Quake console freezing and closing on Hyprland 0.57.2 when it receives
+  a numeric monitor ID. Refresh the console settings when the menu bar changes.
+  Use an opaque fill for the Quake menu bar and curved shoulders so translucent
+  windows keep their background color without clipping bright colors to white.
+
 ## 0.7.1
 
 ### Patch Changes
