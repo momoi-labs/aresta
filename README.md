@@ -341,29 +341,43 @@ runner next to its `nsh/` directory.
 
 ```sh
 mise trust
+mise install
 npm run check:settings:nsh
-mise x nsh@0.10.1 -- bash scripts/package-settings.sh app-nsh/.nsh/out
+mise exec -- bash scripts/package-settings.sh app-nsh/.nsh/out
 "app-nsh/.nsh/out/Aresta Settings/ArestaSettings"
 ```
 
 ## Install
 
+Install [mise](https://mise.jdx.dev) first. The installer checks for `mise`
+on your `PATH` before making any changes, even with `--without-settings`.
+
+Run this command to install or update to the latest published GitHub Release.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash
 ```
 
-This clones Aresta into `~/.local/share/aresta` (or fast-forwards it when
-re-run) and runs `install.sh`. If Aresta is already installed, from
-`~/.local/share/aresta` or another checkout, the installer asks for confirmation
-with `gum confirm` before updating or migrating symlinks, leaving everything
-untouched if you decline. Pass options such as `-y` / `--yes` (auto-confirm) or
-`--without-settings` through `bash -s --`:
+The script comes from `main`. It looks up the release on GitHub, checks out
+that tag in `~/.local/share/aresta` and runs the release's installer. Run the
+same command again to move a clean checkout to the latest release. If GitHub
+does not return a release tag, the installer stops before changing the checkout.
+
+To follow the development branch, set `ARESTA_REF=main` on the `bash` side
+of the pipe. You can also set `ARESTA_REF` to a specific tag.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | ARESTA_REF=main bash
+```
+
+Pass installer options through `bash -s --`. This example skips Settings.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/momoi-labs/aresta/main/install.sh | bash -s -- --without-settings
 ```
 
-Or clone the repository yourself and run it from the checkout:
+To install from a manual checkout, run `./install.sh` there. It uses the
+files in that directory and leaves the current branch or tag in place.
 
 ```sh
 git clone https://github.com/momoi-labs/aresta
@@ -376,19 +390,20 @@ version. It verifies the archive against `SHA256SUMS` and checks the runner's
 shared libraries with `ldd`. Settings needs GTK 4.14 or newer.
 
 If the download or verification fails, or on another architecture, the
-installer packages `app-nsh/` with `nsh` or uses mise to run nsh 0.10.1.
-Pass `--build-from-source` to go straight to this step. If packaging fails
-or neither tool is available, the installer warns you and continues.
+installer builds Settings locally. It uses mise to install the version of
+`nsh` pinned in `mise.toml` and package `app-nsh/`. You don't need to install
+`nsh` separately. Pass `--build-from-source` to skip the download. If the
+build fails, the installer warns you and continues without updating Settings.
 Use `--without-settings` to skip the app, launcher, icon and Auto timer.
 All seven plugins, Hyprland rules and themes work without the app.
 
 The installer takes these steps.
 
-- Validates every target symlink before cloning or changing anything, refusing
-  non-Aresta files or links, and asks with `gum confirm` before upgrading an
-  existing install or migrating symlinks (including legacy plugin layouts) from
-  another checkout. Pass `-y` / `--yes` to confirm automatically without
-  prompting. Your `settings.toml` and `hyprland.lua` stay intact.
+- Checks target symlinks before cloning or changing anything and refuses to
+  replace unrelated files or links. In a terminal, it asks before updating
+  an existing install or moving links from another checkout. Decline to
+  leave everything untouched. Pass `-y` or `--yes` to confirm automatically.
+  Noninteractive installs require this flag to move links between checkouts.
 - Uses the precompiled transition shaders in `plugins/animations/shaders/`.
   If they are missing, `scripts/build-shaders.sh` builds them with `qsb`
   from `qt6-shadertools`.
