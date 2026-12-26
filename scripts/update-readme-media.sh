@@ -575,24 +575,24 @@ target_menu_bar() {
   open_writer
   open_settings
   place "$WRITER" 60 80 600 420
-  place "$SETTINGS" 172 68 830 480
+  place "$SETTINGS" 232 68 760 480
   focus "$SETTINGS"
-  click 256 205
+  click 316 205
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
   sleep 0.6
   record
   sleep 0.6
-  glide 620 290 945 148 280
+  glide 620 290 935 148 280
   sleep 0.15
   touch "$WORK/pause"
-  click 945 148
+  click 935 148
   sleep 0.35
   jq -e --arg id "$PLUGIN" '.bar.id == $id' "$WORK/home/.config/omarchy/shell.json" >/dev/null ||
     fail "the Menu Bar toggle did not select Aresta"
   restart_shell
   rm "$WORK/pause"
   sleep 0.9
-  glide 945 148 120 440 280
+  glide 935 148 120 440 280
   sleep 0.12
   focus "$WRITER"
   sleep 0.85
