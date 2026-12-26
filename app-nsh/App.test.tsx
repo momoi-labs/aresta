@@ -614,6 +614,30 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(offsets.every((offset) => offset === 0)).toBe(true);
   });
 
+  test("rows keep wide controls inside the card and wrap when the title does not fit", async () => {
+    for (const [page, title, option] of [["Quake Console", "Animation", "None"], ["Menu Bar", "Position", "Before the status icons"]]) {
+      const app = await open("App.tsx", { ...DESKTOP, width: 760 });
+      await app.waitFor("text:Translucent panels");
+      await app.press(`text:${page}`);
+      await app.waitFor(`role:radio[${option}]`);
+      const flat = (nodes: any[]): any[] => nodes.flatMap((n) => [n, ...flat(n.children)]);
+      const row = () => {
+        const label = app.layout(`text:${title}`);
+        const last = app.layout(`role:radio[${option}]`);
+        const card = flat(app.layoutTree()).filter((n) => n.children.length === 2 && n.frame.height >= 42 && n.frame.y <= label.y && n.frame.y + n.frame.height >= last.y + last.height).pop().frame;
+        return { label, last, card };
+      };
+      for (const width of [760, 1040, 390]) {
+        app.setViewport(width, 860);
+        await app.waitUntil(() => app.shows(`role:radio[${option}]`));
+        const { label, last, card } = row();
+        expect(card.width < width).toBe(true);
+        expect(last.x + last.width <= card.x + card.width - 12).toBe(true);
+        expect(last.y >= label.y + label.height).toBe(width === 390);
+      }
+    }
+  });
+
   test("changing the transition style plays it, and turning transitions off stops playback", async () => {
     const app = await open("App.tsx", { ...DESKTOP, clock: {} });
     await app.waitFor("text:Translucent panels");

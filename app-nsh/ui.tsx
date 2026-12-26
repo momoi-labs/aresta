@@ -58,11 +58,11 @@ export function Row(props: { title: string; hint?: string; hintDanger?: boolean;
   const fade = () => (props.disabled ? "opacity-40" : "");
   return (
     <View
-      class={`min-h-[42px] py-[7px] px-3 flex-row ${isPhoneViewport() ? "flex-wrap" : ""} items-center gap-x-3.5 gap-y-1.5`}
+      class="min-h-[42px] py-[7px] px-3 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5"
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{ disabled: Boolean(props.disabled) }}
     >
-      <View class={`flex-1 min-w-[150px] ${fade()}`}>
+      <View class={`${props.hint ? "flex-1 min-w-[150px]" : "grow shrink basis-auto"} ${fade()}`}>
         <Text class="text-[13px] leading-[18px] text-foreground">{props.title}</Text>
         {props.hint ? <Text class={`mt-px text-[11px] leading-[15px] ${props.hintDanger ? "text-danger" : "text-muted-foreground"}`}>{props.hint}</Text> : null}
       </View>
