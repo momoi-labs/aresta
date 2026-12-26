@@ -575,24 +575,24 @@ target_menu_bar() {
   open_writer
   open_settings
   place "$WRITER" 60 80 600 420
-  place "$SETTINGS" 232 68 760 480
+  place "$SETTINGS" 172 68 830 480
   focus "$SETTINGS"
-  click 316 205
+  click 256 205
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
   sleep 0.6
   record
   sleep 0.6
-  glide 620 290 935 148 280
+  glide 620 290 945 148 280
   sleep 0.15
   touch "$WORK/pause"
-  click 935 148
+  click 945 148
   sleep 0.35
   jq -e --arg id "$PLUGIN" '.bar.id == $id' "$WORK/home/.config/omarchy/shell.json" >/dev/null ||
     fail "the Menu Bar toggle did not select Aresta"
   restart_shell
   rm "$WORK/pause"
   sleep 0.9
-  glide 935 148 120 440 280
+  glide 945 148 120 440 280
   sleep 0.12
   focus "$WRITER"
   sleep 0.85
@@ -704,7 +704,7 @@ EOF
   focus "$SETTINGS"
   click 228 435
   hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
-  sleep 0.6
+  sleep 1.4
   record
   sleep 0.5
   glide 560 260 720 198 280
@@ -773,20 +773,22 @@ target_animations() {
 }
 
 target_authorization() {
-  start_session floating shown "$PLUGIN" off 1 authorization
+  WIDTH=1600 HEIGHT=900 start_session floating shown "$PLUGIN" off 1 authorization
   open_settings
-  place "$SETTINGS" 190 62 900 639
+  place "$SETTINGS" 238 78 1124 800
   focus "$SETTINGS"
-  click 250 464
-  hypr "hl.dsp.cursor.move({ x = 540, y = 410 })"
+  click 270 547
+  sleep 0.8
+  click 298 581
+  hypr "hl.dsp.cursor.move({ x = 676, y = 512 })"
   sleep 0.6
   record
   sleep 0.5
-  glide 540 410 220 437 270
-  click 220 437
+  glide 676 512 270 547 270
+  click 270 547
   sleep 1.3
-  glide 220 437 1003 680 500
-  click 1003 680
+  glide 270 547 1251 849 500
+  click 1251 849
   sleep 1.4
   grep -qx 'authorization_summary = true' "$WORK/home/.config/aresta/settings.toml" ||
     fail "the Authorization toggle did not reveal the explanation"
