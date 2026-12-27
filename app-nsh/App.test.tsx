@@ -1,8 +1,8 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides, KISO_NSH_THEMES } from "kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeCount, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
+import { dockCaption, dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { badgeInk, contrast, drawCorner, drawWindow, elevatedSurface, inkOn, lightsRow, linkColor, mutedColor, palette, softShadow } from "./drawing";
@@ -14,11 +14,12 @@ import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions
 import { authorizationStatus, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, writeAtomic, type Backend, type Gallery, type Message } from "./backend";
 import { createRefresh } from "./refresh";
-import { chordFromKey, gridKeyIndex } from "./ui";
+import { chordFromKey, gridKeyIndex, rangeText } from "./ui";
+import { SECTION_ICONS } from "./section-icons";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
-import { atDefaults, restorePlan, themeOff } from "./restore";
+import { atDefaults, restorePlan, themeOff, themeUndo, undoPlan } from "./restore";
 import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -3278,5 +3279,176 @@ describe("aresta-settings UX standard", () => {
     await app.press("role:button[Restore Defaults]");
     await app.waitUntil(() => node(app, "switch", "Show window shadows")?.checked === "true");
     expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
+  });
+
+  test("Undo after Restore Defaults brings back the section's values", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    const switched = (name: string, value: string) => app.waitUntil(() => node(app, "switch", name)?.checked === value);
+    await app.press("text:Windows");
+    await app.waitFor("text:Corners");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    await app.press("role:switch[Show window shadows]");
+    await app.press("role:switch[Rounded corners]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    const restore = async () => {
+      await app.press("role:button[Restore Defaults]");
+      await app.waitFor("text:Defaults restored");
+      await switched("Show window shadows", "true");
+      await switched("Rounded corners", "true");
+    };
+    await restore();
+    await app.press("role:button[Undo]");
+    await switched("Show window shadows", "false");
+    await switched("Rounded corners", "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(true);
+
+    await restore();
+    await app.press("role:switch[Show window shadows]");
+    await switched("Show window shadows", "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+
+    await restore();
+    await app.press("text:Dock");
+    await app.waitFor("label:Dock preview");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    await app.press("text:Windows");
+    await app.waitFor("text:Corners");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    expect(node(app, "switch", "Show window shadows")?.checked).toBe("true");
+  });
+
+  test("Undo after Restore Defaults brings back the Appearance theme", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("role:button[Light theme]");
+    await app.waitFor("label:Theme Nosferatu Light");
+    await app.press("label:Theme Nosferatu Light");
+    await app.waitFor("text:Nosferatu Light · L 0.88");
+    await app.press("role:button[Restore Defaults]");
+    await app.waitFor("text:Aresta Light · L 1.00");
+    await app.press("role:button[Undo]");
+    await app.waitFor("text:Nosferatu Light · L 0.88");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+  });
+
+  test("Undo re-applies a live theme that differs from the saved one", async () => {
+    const live = { ...FIXTURE_THEMES[0], id: "tokyo", light: false };
+    const own: Settings = { ...DEFAULTS, appearance_mode: "light", panels_opacity: 20 };
+    const { next, retheme } = restorePlan(own, "appearance", { snap: HOST, live, wallpaper: "" });
+    expect(retheme).toBe("dark_theme");
+    const plan = undoPlan(own, next, "appearance", live);
+    expect(plan).toEqual({ values: { panels_opacity: 20 }, theme: { key: "dark_theme", id: "tokyo" } });
+    expect(undoPlan({ ...own, dark_theme: "tokyo" }, next, "appearance", live).theme).toBe(null);
+    expect(undoPlan(own, next, "dock", live).theme).toBe(null);
+    for (const appearance_auto of [false, true]) {
+      const saves = { ...own, appearance_auto };
+      const { b, commands, saved, reverts } = backendOn({ [SETTINGS_FILE]: serialize(saves), [`${THEMES}/tokyo/colors.toml`]: "" });
+      const before = saved();
+      await b.applyMode(...themeUndo(saves, plan.theme!));
+      expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set tokyo"]);
+      expect([saved(), reverts]).toEqual([before, []]);
+    }
+  });
+
+  test("the Desktops note describes the preview only while it shows desktops", async () => {
+    const plain = "Desktops are the Hyprland workspaces of this monitor.";
+    const full = `${plain} In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.`;
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Menu Bar");
+    await app.waitFor("text:Desktops");
+    const shows = (text: string) => app.waitUntil(() => app.texts().includes(text));
+    await shows(plain);
+    expect(app.texts().includes(full)).toBe(false);
+    await app.press("role:switch[Show desktops in the menu bar]");
+    await shows(full);
+    expect(app.texts().includes(plain)).toBe(false);
+    await app.press("role:switch[Show desktops in the menu bar]");
+    await shows(plain);
+    expect(app.texts().includes(full)).toBe(false);
+  });
+
+  test("an auto-hidden Dock leaves a handle and a caption in the preview", async () => {
+    const [w, h] = [680, 150];
+    const handles = (s: Settings, motion: object) => {
+      const found: number[][] = [];
+      const colors: string[] = [];
+      const cx = new Proxy({} as Record<string, unknown>, {
+        get: (target, key: string) => (key === "roundRect" ? (x: number, y: number, width: number, height: number) => (y > h - 12 && height < 8 && width > 100 ? found.push([x, y, width, height]) : undefined) : key in target ? target[key] : () => undefined),
+        set: (target, key: string, value) => {
+          if (key === "strokeStyle" && found.length) colors.push(value);
+          target[key] = value;
+          return true;
+        },
+      });
+      drawDock(cx as never, previewProps({ s, motion }), w, h);
+      for (const [x, y, width, height] of found) expect([x >= 1, x + width <= w - 1, y + height <= h - 1]).toEqual([true, true, true]);
+      return { count: found.length, color: colors[0] };
+    };
+    const auto = { ...DEFAULTS, dock_autohide: true };
+    const at = (hidden: number) => ({ dockHidden: () => hidden });
+    expect(handles(auto, at(1)).count).toBe(2);
+    expect(handles(auto, at(0)).count).toBe(0);
+    expect(handles(DEFAULTS, at(1)).count).toBe(0);
+    expect(handles({ ...auto, plugin_dock: false }, at(1)).count).toBe(0);
+    expect(handles(auto, at(0.5)).color === handles(auto, at(1)).color).toBe(false);
+    const motion = createPreviewMotion(() => auto);
+    motion.moveDock(true, false);
+    const hover = dockHover(previewProps({ s: auto, motion }));
+    hover.onMouseEnter();
+    for (let i = 0; i < 400 && motion.dockHidden() > 0; i++) await wait(5);
+    expect(handles(auto, motion).count).toBe(0);
+    hover.onMouseLeave();
+    for (let i = 0; i < 400 && motion.dockHidden() < 1; i++) await wait(5);
+    expect(handles(auto, motion).count).toBe(2);
+
+    const caption = "Hover the preview to show the hidden Dock";
+    expect([dockCaption(auto), dockCaption(DEFAULTS), dockCaption({ ...auto, plugin_dock: false })]).toEqual([caption, "", "Omarchy's dock"]);
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Dock");
+    await app.waitFor("label:Dock preview");
+    expect(app.texts().includes(caption)).toBe(false);
+    await app.press("role:switch[Automatically hide and show the Dock]");
+    await app.waitFor(`text:${caption}`);
+    await app.press("role:switch[Use the Aresta Dock]");
+    await app.waitFor("text:Omarchy's dock");
+    expect(app.texts().includes(caption)).toBe(false);
+  });
+
+  test("the theme rows count installed themes in the right number", async () => {
+    const [light, dark] = [FIXTURE_THEMES.find((t) => t.light)!, FIXTURE_THEMES.find((t) => !t.light)!];
+    expect([themeCount([light], false), themeCount([light, light], false), themeCount([light], true), themeCount([light, dark], true)]).toEqual(["1 light theme installed", "2 light themes installed", "0 dark themes installed", "1 dark theme installed"]);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor(`text:${themeCount(FIXTURE_THEMES, false)}`);
+    await app.waitFor(`text:${themeCount(FIXTURE_THEMES, true)}`);
+  });
+
+  test("every sidebar icon has its own colour and a readable white glyph", () => {
+    const order = SECTIONS.map((section) => SECTION_ICONS[section.id as keyof typeof SECTION_ICONS].color);
+    expect(new Set(order).size).toBe(order.length);
+    const channels = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    order.forEach((color, i) => {
+      expect([color, contrast(color, "#ffffff") >= 3]).toEqual([color, true]);
+      if (i === 0) return;
+      const previous = channels(order[i - 1]);
+      expect([order[i - 1], color, Math.hypot(...channels(color).map((value, at) => value - previous[at])) >= 80]).toEqual([order[i - 1], color, true]);
+    });
+  });
+
+  test("values and units read the same in every control", async () => {
+    expect([rangeText(29, "px"), rangeText(24, "px"), rangeText(180, "ms"), rangeText(50, "%"), rangeText(3.1, undefined, 0.1), rangeText(4)]).toEqual(["29 px", "24 px", "180 ms", "50%", "3.1", "4"]);
+    const app = await open("App.tsx", DESKTOP);
+    const pages: [string, string, string[]][] = [
+      ["Menu Bar", "text:Desktops", ["29 px", "28 px", "50%", "120%"]],
+      ["Windows", "text:Corners", ["24 px", "1 px"]],
+      ["Quake Console", "text:Default app", ["24 px", "180 ms", "60%"]],
+    ];
+    for (const [page, ready, values] of pages) {
+      await app.press(`text:${page}`);
+      await app.waitFor(ready);
+      const texts = app.texts();
+      expect([page, ...values.filter((value) => !texts.includes(value))]).toEqual([page]);
+      expect([page, ...texts.filter((text) => /\d(px|ms)\b|\d %/.test(text))]).toEqual([page]);
+    }
   });
 });

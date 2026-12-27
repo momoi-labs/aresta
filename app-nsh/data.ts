@@ -59,7 +59,7 @@ export interface Group {
   requires?: Requires;
   dependency?: Dependency;
   searchTerms?: string[];
-  note?: string;
+  note?: string | ((s: Settings) => string);
   inline?: boolean;
   rows: Row[];
 }
@@ -86,6 +86,11 @@ export interface DoctorCheck {
 const NEUTRAL_ANSI = Array.from({ length: 7 }, () => "#8e8e93");
 
 export const fullAnsi = (t: OmarchyTheme) => [...t.ansi, ...NEUTRAL_ANSI].slice(0, 7);
+
+export const themeCount = (themes: OmarchyTheme[], dark: boolean) => {
+  const n = themes.filter((t) => t.light !== dark).length;
+  return `${n} ${dark ? "dark" : "light"} ${n === 1 ? "theme" : "themes"} installed`;
+};
 
 export const unavailableTheme = (id: string, dark: boolean): OmarchyTheme => ({ id, name: "Theme unavailable", ...(dark ? { background: "#242424", foreground: "#d6d6d6" } : { background: "#fafafa", foreground: "#333333" }), accent: "#76767b", light: !dark, ansi: NEUTRAL_ANSI });
 
@@ -265,7 +270,7 @@ export const SECTIONS: Section[] = [
       { type: "toggle", key: "plugin_bar", label: "Use the Aresta menu bar", hint: "Off brings back Omarchy's bar." },
       { type: "bar", label: "Menu bar preview" },
     ] },
-    { title: "Desktops", requires: { plugin: "plugin_bar" }, note: "Desktops are the Hyprland workspaces of this monitor. In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.", rows: [
+    { title: "Desktops", requires: { plugin: "plugin_bar" }, note: (s) => `Desktops are the Hyprland workspaces of this monitor.${s.bar_desktops === true ? " In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty." : ""}`, rows: [
       { type: "toggle", key: "bar_desktops", label: "Show desktops in the menu bar", hint: "Click a desktop to go there. Scroll over the row to move to the next one." },
       { type: "segment", key: "bar_desktops_position", label: "Position", options: desktopPositions },
       { type: "segment", key: "bar_desktops_style", label: "Style", options: desktopStyles },

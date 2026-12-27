@@ -29,3 +29,19 @@ export function restorePlan(settings: Settings, page: string, { snap, live, wall
   const off = themeOff(live, page);
   return { next, held, retheme: off && sameValue(settings[off], next[off]) ? off : null };
 }
+
+export interface UndoPlan {
+  values: Settings;
+  theme: { key: "light_theme" | "dark_theme"; id: string } | null;
+}
+
+export function undoPlan(before: Settings, next: Settings, page: string, live: OmarchyTheme): UndoPlan {
+  const values: Settings = Object.fromEntries(Object.keys(next).filter((key) => !sameValue(before[key], next[key])).map((key) => [key, before[key]]));
+  const key = live.light ? "light_theme" : "dark_theme";
+  return { values, theme: page === "appearance" && before[key] !== live.id ? { key, id: live.id } : null };
+}
+
+export function themeUndo(settings: Settings, theme: NonNullable<UndoPlan["theme"]>): [Settings, Settings] {
+  const look: Settings = { ...settings, appearance_auto: false };
+  return [{ ...look, appearance_mode: theme.key === "dark_theme" ? "dark" : "light", [theme.key]: theme.id }, look];
+}
