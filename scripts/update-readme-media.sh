@@ -577,7 +577,7 @@ target_menu_bar() {
   place "$WRITER" 60 80 600 420
   place "$SETTINGS" 232 68 760 480
   focus "$SETTINGS"
-  click 316 205
+  click 316 217
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
   sleep 0.6
   record
@@ -586,10 +586,11 @@ target_menu_bar() {
   sleep 0.15
   touch "$WORK/pause"
   click 935 148
-  sleep 0.35
+  sleep 0.9
   jq -e --arg id "$PLUGIN" '.bar.id == $id' "$WORK/home/.config/omarchy/shell.json" >/dev/null ||
     fail "the Menu Bar toggle did not select Aresta"
   restart_shell
+  sleep 1
   rm "$WORK/pause"
   sleep 0.9
   glide 935 148 120 440 280
@@ -700,15 +701,15 @@ EOF
 quake_duration = 360
 EOF
   open_settings
-  place "$SETTINGS" 132 58 760 508
+  place "$SETTINGS" 162 58 700 508
   focus "$SETTINGS"
-  click 228 435
+  click 258 445
   hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
   sleep 1.4
   record
   sleep 0.5
-  glide 560 260 720 198 280
-  click 720 198
+  glide 560 260 668 528 320
+  click 668 528
   sleep 0.55
   keys -d 55 Ghostty
   sleep 0.55
@@ -732,10 +733,10 @@ EOF
   hypr "hl.dsp.global('aresta:quake')"
   sleep 0.65
   keys -M ctrl -k f -m ctrl
-  keys -d 55 Animation
-  glide 720 198 230 141 360
-  click 230 141
-  glide 230 141 576 232 280
+  keys -d 55 "quake style"
+  glide 668 528 252 143 400
+  click 252 143
+  glide 252 143 651 241 280
   sleep 1.3
   hypr "hl.dsp.global('aresta:quake')"
   sleep 1.35
@@ -749,23 +750,23 @@ EOF
 target_animations() {
   start_session floating shown
   open_settings
-  place "$SETTINGS" 132 58 760 508
+  place "$SETTINGS" 162 58 700 508
   focus "$SETTINGS"
-  click 228 477
+  click 258 479
   hypr "hl.dsp.cursor.move({ x = 560, y = 260 })"
   sleep 0.6
   record
   sleep 0.5
-  glide 560 260 806 476 280
-  click 806 476
+  glide 560 260 778 424 280
+  click 778 424
   sleep 1.15
-  glide 806 476 700 525 220
-  click 700 525
+  glide 778 424 701 530 220
+  click 701 530
   sleep 1.15
   grep -qx 'transitions_style = "wipe"' "$WORK/home/.config/aresta/settings.toml" ||
     fail "the Omarchy wipe preview was not selected"
-  glide 700 525 810 525 200
-  click 810 525
+  glide 701 530 790 530 200
+  click 790 530
   sleep 1.05
   grep -qx 'transitions_style = "katana"' "$WORK/home/.config/aresta/settings.toml" ||
     fail "the Katana preview was not selected"
