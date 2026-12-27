@@ -1,0 +1,5 @@
+#!/bin/bash
+
+updater="$HOME/.local/bin/aresta-update"
+[[ -x $updater ]] || exit 0
+exec "$updater" --post-boot "$@"

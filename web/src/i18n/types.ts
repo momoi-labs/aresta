@@ -160,6 +160,8 @@ export interface SiteCopy {
     fullBody: string;
     minimalTitle: string;
     minimalBody: string;
+    updateTitle: string;
+    updateBody: string;
     sourceTitle: string;
     sourceBody: string;
     uninstallTitle: string;

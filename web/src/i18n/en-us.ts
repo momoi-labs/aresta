@@ -258,14 +258,16 @@ export const enUS: SiteCopy = {
   },
   installSection: {
     heading: "Install in one command.",
-    intro: "Requires Omarchy 4.6 or newer and mise. Run the command again to update to the latest published GitHub release.",
+    intro: "Requires Omarchy 4.6 or newer and mise. Installs aresta-update and Omarchy hooks to keep Aresta and aresta-windows up to date.",
     copy: "Copy",
     copied: "Copied",
     copyFailed: "Copy failed",
     fullTitle: "Full install",
-    fullBody: "All seven plugins, themes, the window plugin, Auto appearance timer and Aresta Settings (prebuilt on x86_64).",
+    fullBody: "All seven plugins, themes, the window plugin, aresta-update, Auto appearance timer and Aresta Settings (prebuilt on x86_64).",
     minimalTitle: "Without Settings",
     minimalBody: "Installs everything except Aresta Settings and its Auto appearance timer.",
+    updateTitle: "Update",
+    updateBody: "Pull the latest GitHub release and rebuild aresta-windows if Hyprland changed. Runs automatically during omarchy update.",
     sourceTitle: "From source",
     sourceBody: "Build Aresta Settings locally with GTK 4. mise installs nsh for you.",
     uninstallTitle: "Uninstall",
@@ -284,7 +286,7 @@ export const enUS: SiteCopy = {
       },
       {
         question: "What happens after a Hyprland update?",
-        answer: "Run ./install.sh again from the Aresta directory to rebuild aresta-windows. Without it, corners stay rounded under title bars and shadows have no offset."
+        answer: "Aresta's Omarchy post-update and post-boot hooks rebuild aresta-windows automatically when Hyprland updates. You can also run aresta-update --windows-only manually."
       },
       {
         question: "What do I need to install Aresta?",

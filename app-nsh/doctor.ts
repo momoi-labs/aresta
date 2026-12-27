@@ -213,7 +213,7 @@ async function health(a: HostActions, s: Settings, live: { blurred: boolean; hyp
   if (s.windows_enabled) {
     const path = "~/.local/lib/aresta/aresta-windows.so";
     if (live.blurred) passed.push({ label: "aresta-windows is loaded", detail: "plugin:aresta-windows" });
-    else if (present(await fs.kind(path.replace("~", home)))) warn("aresta-windows is not loaded", "The square title bar seam and blurred shadow plugin is not loaded. It may need a rebuild for the running Hyprland version.", `hyprctl plugin load ${path}`);
+    else if (present(await fs.kind(path.replace("~", home)))) warn("aresta-windows is not loaded", "The square title bar seam and blurred shadow plugin is not loaded. It may need a rebuild for the running Hyprland version.", "aresta-update --windows-only");
     else warn("aresta-windows is not installed", `${path} is missing. Aresta falls back to round top corners and an even shadow. Re-run ./install.sh from your Aresta checkout.`);
   }
   if ((await a.run("systemctl", ["--user", "is-active", "aresta-auto.timer"])).stdout.trim() === "active") passed.push({ label: "aresta-auto.timer is active", detail: "aresta-auto.timer" });

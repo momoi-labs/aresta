@@ -311,6 +311,8 @@ inspect_install_targets() {
     classify_target "$themes_dir/aresta-dark" "$target_root" "themes/aresta-dark"
   fi
   classify_target "$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper" "$target_root" "hooks/aresta-wallpaper"
+  classify_target "$HOME/.config/omarchy/hooks/post-update.d/aresta-update" "$target_root" "hooks/aresta-post-update"
+  classify_target "$HOME/.config/omarchy/hooks/post-boot.d/aresta-windows" "$target_root" "hooks/aresta-post-boot"
   classify_target "$plugins_dir/$plugin_id" "$target_root" "plugins/bar" "." "$plugin_id"
 }
 
@@ -545,8 +547,34 @@ DOCK_LINK="$HOME/.config/omarchy/plugins/$DOCK_ID"
 OLD_DOCK_ID="io.github.rafabertholdo.macos-dock"
 SHELL_CONFIG="$HOME/.config/omarchy/shell.json"
 THEMES_DIR="$HOME/.config/omarchy/themes"
+installed_hyprland_commit() {
+  local header="${ARESTA_HYPRLAND_VERSION_HEADER:-/usr/include/hyprland/src/version.h}"
+  local hash=""
+  if [[ -r $header ]]; then
+    hash="$(sed -nE '/^[[:space:]]*#[[:space:]]*define[[:space:]]+GIT_COMMIT_HASH[[:space:]]+"([^"]+)"/{ s//\1/; p; q; }' "$header")"
+  fi
+  if [[ -n $hash ]]; then
+    printf '%s' "$hash"
+    return 0
+  fi
+  if command -v pacman >/dev/null 2>&1; then
+    pacman -Q hyprland 2>/dev/null || true
+  fi
+}
+
+running_hyprland_commit() {
+  command -v hyprctl >/dev/null 2>&1 || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  hyprctl version -j 2>/dev/null | jq -r '.commit // empty' 2>/dev/null || true
+}
+
 HOOK_SOURCE="$REPO/hooks/aresta-wallpaper"
 HOOK_LINK="$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper"
+POST_UPDATE_HOOK_SOURCE="$REPO/hooks/aresta-post-update"
+POST_UPDATE_HOOK_LINK="$HOME/.config/omarchy/hooks/post-update.d/aresta-update"
+POST_BOOT_HOOK_SOURCE="$REPO/hooks/aresta-post-boot"
+POST_BOOT_HOOK_LINK="$HOME/.config/omarchy/hooks/post-boot.d/aresta-windows"
+UPDATE_BIN="$HOME/.local/bin/aresta-update"
 LAST_THEME_FILE="$HOME/.local/state/omarchy/aresta-last-theme"
 source "$REPO/scripts/settings-files.sh"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
@@ -555,6 +583,7 @@ UNIT_DIR="$HOME/.config/systemd/user"
 WINDOWS_DIR="$REPO/hypr/windows"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
+WINDOWS_STAMP="$HOME/.local/lib/aresta/aresta-windows.hyprland"
 
 command -v python3 >/dev/null || fail "python3 is required for authorization setup"
 [[ -f $CONFIG ]] || fail "$CONFIG not found"
@@ -652,7 +681,7 @@ else
     err_hint "full log: $INSTALL_LOG (or re-run with --verbose)"
   fi
   hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
-  rm -f "$WINDOWS_PLUGIN" "$WINDOWS_SHADER"
+  rm -f "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$WINDOWS_STAMP"
 fi
 
 INSTALL_SETTINGS=false
@@ -727,13 +756,22 @@ else
   fi
 fi
 
-if [[ $WINDOWS_BUILT == true ]]; then
+INSTALLED_HYPRLAND="$(installed_hyprland_commit)"
+RUNNING_HYPRLAND="$(running_hyprland_commit)"
+WINDOWS_DEFER=false
+if [[ $WINDOWS_BUILT == true && -n $INSTALLED_HYPRLAND && -n $RUNNING_HYPRLAND &&
+  $INSTALLED_HYPRLAND != "$RUNNING_HYPRLAND" ]]; then
+  WINDOWS_DEFER=true
+fi
+
+if [[ $WINDOWS_BUILT == true && $WINDOWS_DEFER == false ]]; then
   if ! cmp -s "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN" ||
     ! cmp -s "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"; then
     hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
     install -Dm644 "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"
     install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
   fi
+  [[ -n $INSTALLED_HYPRLAND ]] && printf '%s\n' "$INSTALLED_HYPRLAND" >"$WINDOWS_STAMP"
 fi
 
 if [[ ! -L $TARGET || $(readlink -m "$TARGET") != "$(readlink -m "$SOURCE")" ]]; then
@@ -751,11 +789,18 @@ sleep 1
 errors="$(hyprctl configerrors)"
 [[ -z ${errors//[[:space:]]/} ]] || fail "Hyprland reported config errors" "$errors"
 
-if [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl plugin list)"; then
+if [[ $WINDOWS_DEFER == true ]]; then
+  install -Dm644 "$WINDOWS_DIR/shaders/shadow.glsl" "$WINDOWS_SHADER"
+  install -Dm755 "$WINDOWS_DIR/aresta-windows.so" "$WINDOWS_PLUGIN"
+  printf '%s\n' "$INSTALLED_HYPRLAND" >"$WINDOWS_STAMP"
+  hint "aresta-windows.so rebuilt for updated Hyprland (activates after Hyprland restart)"
+elif [[ -f $WINDOWS_PLUGIN ]] && ! grep -q '^Plugin aresta-windows ' <<<"$(hyprctl plugin list)"; then
   reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
   [[ $reply == ok ]] ||
     warn "Hyprland did not load aresta-windows.so: $reply"
 fi
+
+install -Dm755 "$REPO/scripts/aresta-update" "$UPDATE_BIN"
 
 if [[ $INSTALL_SETTINGS == true ]]; then
   cat >"$SETTINGS_TMP/settings.desktop" <<EOF
@@ -923,17 +968,24 @@ for theme in "$REPO"/themes/*/; do
   fi
 done
 
-if [[ ! -L $HOOK_LINK || $(readlink -m "$HOOK_LINK") != "$(readlink -m "$HOOK_SOURCE")" ]]; then
-  mkdir -p "$(dirname "$HOOK_LINK")"
-  ln -sfn "$HOOK_SOURCE" "$HOOK_LINK"
-fi
+link_file() {
+  local src=$1 dst=$2
+  if [[ ! -L $dst || $(readlink -m "$dst") != "$(readlink -m "$src")" ]]; then
+    mkdir -p "$(dirname "$dst")"
+    ln -sfn "$src" "$dst"
+  fi
+}
+
+link_file "$HOOK_SOURCE" "$HOOK_LINK"
+link_file "$POST_UPDATE_HOOK_SOURCE" "$POST_UPDATE_HOOK_LINK"
+link_file "$POST_BOOT_HOOK_SOURCE" "$POST_BOOT_HOOK_LINK"
 
 if [[ ! -f $LAST_THEME_FILE && -f $HOME/.local/state/omarchy/current/theme.name ]]; then
   mkdir -p "$(dirname "$LAST_THEME_FILE")"
   cp "$HOME/.local/state/omarchy/current/theme.name" "$LAST_THEME_FILE"
 fi
 
-status "Linking" "Aresta Light, Aresta Dark & wallpaper hook"
+status "Linking" "Aresta Light, Aresta Dark & Omarchy hooks"
 
 if ! run_step "Restarting" "Omarchy shell with authorization" "$REPO/scripts/aresta-polkit" install; then
   show_log_tail "$INSTALL_LOG" 15

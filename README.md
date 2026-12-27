@@ -423,17 +423,22 @@ The installer takes these steps.
   with Python 3. The installer saves the original Polkit agent and keeps a
   private backup for each update in `~/.local/state/aresta/polkit/`.
 - Links `themes/aresta-light` and `themes/aresta-dark` into
-  `~/.config/omarchy/themes`, and links `hooks/aresta-wallpaper` into
-  `~/.config/omarchy/hooks/theme-set.d`, which keeps the current wallpaper on a
-  theme switch unless you turn that off.
+  `~/.config/omarchy/themes`, links `hooks/aresta-wallpaper` into
+  `~/.config/omarchy/hooks/theme-set.d` (which keeps the current wallpaper on a
+  theme switch unless you turn that off), and links `hooks/aresta-post-update`
+  and `hooks/aresta-post-boot` into `~/.config/omarchy/hooks/post-update.d` and
+  `post-boot.d`.
+- Installs `~/.local/bin/aresta-update` to update Aresta to the latest release
+  and rebuild `aresta-windows.so` automatically on `omarchy update` (or on boot
+  after a direct `pacman -Syu` Hyprland upgrade).
 - Builds the `aresta-windows` Hyprland plugin from `hypr/windows` with `make`
   and `g++` against the installed Hyprland headers, and installs it to
   `~/.local/lib/aresta/aresta-windows.so` with its shadow shader in
   `~/.local/lib/aresta/shaders/`. `hypr/aresta.lua` loads the plugin when that
   file exists. When the build or the load fails, the script prints the reason
   and Aresta keeps working, with round corners under the title bar and an even
-  shadow. Run `./install.sh` again after a Hyprland update, because the plugin
-  only loads in the Hyprland version it was built for.
+  shadow. The installed hooks rebuild the plugin automatically when Hyprland
+  updates; you can also run `aresta-update --windows-only` manually.
 - Installs the Settings package and Python helper in
   `~/.local/lib/aresta/settings/` and the launcher in
   `~/.local/bin/aresta-settings`. The desktop entry in
@@ -447,6 +452,29 @@ The installer takes these steps.
   needs no location.
 - Restarts the Omarchy shell. Re-running the script safely updates an existing
   install while keeping your settings.
+
+## Update
+
+After installing, run `aresta-update` anytime to check for a new GitHub Release
+and keep `aresta-windows.so` built for the installed Hyprland version.
+
+```sh
+aresta-update
+```
+
+`aresta-update` exits without restarting the shell when you are already on the
+latest release and `aresta-windows.so` matches your Hyprland headers. Use
+`aresta-update --windows-only` to rebuild only the Hyprland plugin offline, or
+`aresta-update --ref main` to follow `main`.
+
+The installer also links two Omarchy hooks:
+
+- `~/.config/omarchy/hooks/post-update.d/aresta-update` runs during
+  `omarchy update` to pull new Aresta releases and rebuild `aresta-windows.so`
+  against upgraded Hyprland headers (deferring load until Hyprland restarts if
+  the running session is still on the previous Hyprland version).
+- `~/.config/omarchy/hooks/post-boot.d/aresta-windows` checks at startup and
+  rebuilds `aresta-windows.so` if Hyprland was updated outside `omarchy update`.
 
 ## Uninstall
 
@@ -463,8 +491,8 @@ the backup (or selects the default bar if the file has changed), disables
 Aresta Search so the Omarchy menu
 comes back, disables the dock so the Omarchy dock comes back, disables the
 Control Center, the app switcher and the animations, removes the seven plugin
-links (including any legacy ones), the theme links, the hook link, the
-`require` line, the Hyprland link, the Settings package, Python helper, launcher,
+links (including any legacy ones), the theme links, the hook links, the
+`require` line, the Hyprland link, `aresta-update`, the Settings package, Python helper, launcher,
 desktop entry and icon, the `aresta-windows` plugin and the `aresta-auto` timer.
 It then reloads Hyprland. It keeps your settings file, and you can remove
 `~/.local/share/aresta` afterwards if you want.
