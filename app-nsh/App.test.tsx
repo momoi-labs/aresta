@@ -2,10 +2,10 @@ import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides, KISO_NSH_THEMES } from "kiso-nsh";
 import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { dockHover, drawAuthorization, drawDock, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
+import { dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
-import { badgeInk, contrast, drawCorner, drawWindow, elevatedSurface, inkOn, lightsRow, linkColor, palette, softShadow } from "./drawing";
+import { badgeInk, contrast, drawCorner, drawWindow, elevatedSurface, inkOn, lightsRow, linkColor, mutedColor, palette, softShadow } from "./drawing";
 import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import manifest from "./nsh.json";
 import startTheme from "./theme.json";
@@ -3007,12 +3007,13 @@ function tracer() {
   const fills: string[] = [];
   const strokes: string[] = [];
   const state: Record<string, unknown> = {};
+  const moves: [number, number][] = [];
   const stack: [number, number][] = [];
   let [x, y] = [0, 0];
   const calls: Record<string, unknown> = {
     save: () => stack.push([x, y]),
     restore: () => ([x, y] = stack.pop() ?? [0, 0]),
-    translate: (dx: number, dy: number) => ([x, y] = [x + dx, y + dy]),
+    translate: (dx: number, dy: number) => moves.push(([x, y] = [x + dx, y + dy])),
     measureText: (text: string) => ({ width: text.length * 7 }),
     createLinearGradient: () => ({ addColorStop: () => undefined }),
     fillText: (text: string, left: number, top: number) => texts.push({ text, x: x + left, y: y + top }),
@@ -3020,7 +3021,7 @@ function tracer() {
     stroke: () => strokes.push(String(state.strokeStyle)),
   };
   const cx = new Proxy(state, { get: (target, key: string) => calls[key] ?? (key in target ? target[key] : () => undefined) });
-  return { cx: cx as never, texts, fills, strokes };
+  return { cx: cx as never, texts, fills, strokes, moves };
 }
 
 const hitIds = (query: string) => searchHits(query, () => true).map((hit) => `${hit.section}:${hit.id}`);
@@ -3115,27 +3116,76 @@ describe("aresta-settings UX standard", () => {
   });
 
   test("the title stays clear of the traffic lights in every arrangement", () => {
-    const width = 334;
-    for (const traffic_lights_position of ["left", "right"]) {
-      for (const title_align of ["left", "center", "right"]) {
-        for (const title_bar_content of ["title", "icon", "both"]) {
-          for (const large of [false, true]) {
-            const s = { ...DEFAULTS, traffic_lights_position, title_align, title_bar_content, ...(large ? { traffic_light_size: 24, title_bar_tile_button: true } : {}) };
-            const { cx, texts } = tracer();
-            drawWindow(cx, { ...WINDOW, s, w: width, h: 56 });
-            const name = [traffic_lights_position, title_align, title_bar_content, large].join();
-            const title = texts.find((entry) => entry.text.length > 1);
-            expect([name, title !== undefined]).toEqual([name, title_bar_content !== "icon"]);
-            if (!title) continue;
-            const lights = lightsRow(s, width);
-            const [left, right] = [title.x, title.x + title.text.length * 7];
-            expect([name, right - left >= 40]).toEqual([name, true]);
-            expect([name, traffic_lights_position === "right" ? right <= lights.x : left >= lights.x + lights.w]).toEqual([name, true]);
-            expect([name, left >= 0 && right <= width]).toEqual([name, true]);
+    const width = 302;
+    for (const sample of ["Terminal", "Settings", "Files"]) {
+      for (const traffic_lights_position of ["left", "right"]) {
+        for (const title_align of ["left", "center", "right"]) {
+          for (const title_bar_content of ["title", "icon", "both"]) {
+            for (const large of [false, true]) {
+              const s = { ...DEFAULTS, traffic_lights_position, title_align, title_bar_content, ...(large ? { traffic_light_size: 24, title_bar_tile_button: true } : {}) };
+              const { cx, texts } = tracer();
+              drawWindow(cx, { ...WINDOW, s, title: sample, w: width, h: 56 });
+              const name = [sample, traffic_lights_position, title_align, title_bar_content, large].join();
+              const title = texts.find((entry) => entry.text.length > 1);
+              expect([name, title !== undefined]).toEqual([name, title_bar_content !== "icon"]);
+              if (!title) continue;
+              const lights = lightsRow(s, width);
+              const [left, right] = [title.x, title.x + title.text.length * 7];
+              const trailing = traffic_lights_position === "right";
+              const whole = title.text === sample;
+              expect([name, whole || (title.text.endsWith("…") && right - left >= 40)]).toEqual([name, true]);
+              expect([name, trailing ? right < lights.x : left > lights.x + lights.w]).toEqual([name, true]);
+              expect([name, left >= 0 && right <= width]).toEqual([name, true]);
+              if (title_align !== "right") continue;
+              const edge = trailing ? lights.x - 2 * (lights.y + DEFAULTS.border_size) : width - lights.x;
+              expect([name, whole ? right === edge : right <= edge && right > edge - 7]).toEqual([name, true]);
+            }
           }
         }
       }
     }
+  });
+
+  test("Omarchy's bar keeps its workspaces, clock and status icons apart", () => {
+    for (const width of [334, 360, 420, 680]) {
+      for (const battery of [true, false]) {
+        const { cx, texts, moves } = tracer();
+        drawStockBar(cx, previewProps({ battery, now: () => new Date(2026, 11, 23, 23, 50) }), width);
+        const clock = texts.find((entry) => entry.text.includes(":"))!;
+        const half = (clock.text.length * 7) / 2;
+        const lastDesktop = texts.find((entry) => entry.text === "5")!;
+        const icons = moves.filter(([x]) => x > width / 2).map(([x]) => x);
+        const name = [width, battery].join();
+        expect([name, clock.x, icons.length]).toEqual([name, width / 2, battery ? 5 : 4]);
+        expect([name, clock.x - half >= lastDesktop.x + 4 + 8]).toEqual([name, true]);
+        expect([name, clock.x + half + 8 <= Math.min(...icons)]).toEqual([name, true]);
+        expect([name, Math.max(...icons) + 16 <= width]).toEqual([name, true]);
+        if (width === 680) expect(clock.text).toBe("Wednesday 23:50");
+      }
+    }
+  });
+
+  test("App Switcher off shows Omarchy's workspaces instead of a dimmed strip", async () => {
+    for (const t of FIXTURE_THEMES) {
+      const run = (switcher_enabled: boolean) => {
+        const trace = tracer();
+        drawSwitcher(trace.cx, previewProps({ t, s: { ...DEFAULTS, switcher_enabled } }), 334, 190);
+        return trace;
+      };
+      const [stock, aresta] = [run(false), run(true)];
+      expect(aresta.texts.map((entry) => entry.text)).toEqual(["Terminal"]);
+      expect(stock.texts.map((entry) => entry.text)).toEqual(["2", "3", "4", "5", "1", "3", "4", "5", "Super", "+", "Tab"]);
+      expect([...stock.fills, ...stock.strokes].filter((color) => !/^#[0-9a-f]{6}$/i.test(color))).toEqual([]);
+    }
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:App Switcher");
+    await app.waitFor("label:App switcher preview");
+    await app.waitFor("id:switcher-frost");
+    await app.press("role:switch[Use the Aresta app switcher]");
+    await app.waitFor("text:Omarchy's workspace shortcuts");
+    expect(app.shows("id:switcher-frost")).toBe(false);
+    expect(app.viewStyle("label:App switcher preview")?.opacity).toBe(1);
   });
 
   test("title bar states hover on their own and the theme preview keeps its windows", async () => {
@@ -3191,7 +3241,7 @@ describe("aresta-settings UX standard", () => {
     }
   });
 
-  test("links and the Doctor badge keep a 4.5 contrast on every theme", () => {
+  test("links, muted text and the Doctor badge keep a 4.5 contrast on every theme", () => {
     for (const vars of [startTheme.cssVars.light, startTheme.cssVars.dark]) {
       for (const surface of [vars.background, vars.card, vars.popover]) expect(contrast(vars.link, surface) >= 4.5).toBe(true);
       expect(contrast(vars.primary, vars["primary-foreground"]) >= 4.5).toBe(true);
@@ -3202,6 +3252,9 @@ describe("aresta-settings UX standard", () => {
       const surfaces = [t.background, light.card ?? t.background, elevatedSurface(t)];
       const link = linkColor(t, surfaces, 4.5);
       for (const surface of surfaces) expect([t.id, contrast(link, surface) >= 4.5]).toEqual([t.id, true]);
+      const secondary = [...surfaces, light.sidebar ?? t.background];
+      const muted = mutedColor(t, secondary, 4.5);
+      for (const surface of secondary) expect([t.id, contrast(muted, surface) >= 4.5]).toEqual([t.id, true]);
       expect([t.id, contrast(badgeInk(t), palette(t).accentText) >= 4.5]).toEqual([t.id, true]);
     }
     for (const amber of ["#c97400", "#e08600"]) expect(contrast("#151411", amber) >= 4.5).toBe(true);

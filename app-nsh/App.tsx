@@ -18,7 +18,7 @@ import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, TOGGLES, type Scan } from "./doctor";
-import { alpha, badgeInk, elevatedSurface, linkColor, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
+import { alpha, badgeInk, elevatedSurface, linkColor, mix, mutedColor, palette, svg, Wallpaper, type Draw } from "./drawing";
 import find from "./assets/find.svg";
 import markErr from "./assets/mark-err.svg";
 import markOk from "./assets/mark-ok.svg";
@@ -270,7 +270,7 @@ export function App() {
       "card-foreground": look.text,
       "popover-foreground": look.text,
       "sidebar-foreground": look.text,
-      "muted-foreground": look.textSecondary,
+      "muted-foreground": mutedColor(t, [t.background, light.card ?? t.background, light.sidebar ?? t.background, elevatedSurface(t)], 4.5),
       "subtle-foreground": mix(t.background, t.foreground, 0.38),
       primary: t.accent,
       "primary-foreground": look.accentText,
@@ -969,7 +969,7 @@ export function App() {
     const active = () => section() === s.id;
     const badge = () => s.id === "doctor" && issues().length > 0;
     return (
-      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] focus-visible:ring-2 ${active() ? "bg-primary focus-visible:ring-primary-foreground" : "hover:bg-foreground/6 focus-visible:ring-ring"}`}>
+      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] focus-visible:ring-2 ${active() ? "bg-primary focus-visible:ring-foreground" : "hover:bg-foreground/6 focus-visible:ring-ring"}`}>
         <SectionIcon id={s.id} />
         <Text class={`flex-1 text-[13px] truncate ${active() ? "text-primary-foreground" : "text-foreground"}`}>{s.name}</Text>
         {() => badge() ? (

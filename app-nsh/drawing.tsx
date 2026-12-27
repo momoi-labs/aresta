@@ -45,16 +45,19 @@ export const inkOn = (surface: string) => (contrast("#ffffff", surface) >= contr
 
 export const elevatedSurface = (t: OmarchyTheme) => (t.light ? "#ffffff" : mix(t.background, t.foreground, 0.16));
 
-export function linkColor(t: OmarchyTheme, surfaces: string[] = [t.background], minimum = 5) {
+function readableColor(from: string, t: OmarchyTheme, surfaces: string[], minimum: number) {
   const readable = (color: string) => surfaces.every((surface) => contrast(color, surface) >= minimum);
   for (const end of [t.foreground, inkOn(t.background)]) {
     for (let step = 0; step <= 10; step++) {
-      const color = mix(t.accent, end, step / 10);
+      const color = mix(from, end, step / 10);
       if (readable(color)) return color;
     }
   }
   return inkOn(t.background);
 }
+
+export const linkColor = (t: OmarchyTheme, surfaces: string[] = [t.background], minimum = 5) => readableColor(t.accent, t, surfaces, minimum);
+export const mutedColor = (t: OmarchyTheme, surfaces: string[] = [t.background], minimum = 4.5) => readableColor(palette(t).textSecondary, t, surfaces, minimum);
 
 export function badgeInk(t: OmarchyTheme) {
   const surface = palette(t).accentText;

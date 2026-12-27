@@ -208,20 +208,33 @@ function drawDesktops(cx: Draw, p: PreviewProps, right: number, from: "left" | "
 
 const STOCK_STATUS = ["cc_bar_bluetooth", "cc_bar_audio", "cc_bar_network", "cc_bar_monitor", "cc_bar_power"];
 
-function drawStockBar(cx: Draw, p: PreviewProps, w: number) {
+const STOCK_BAR_LAYOUTS = [
+  { clock: "dddd HH:mm", desktop: 22, gap: 14 },
+  { clock: "dddd HH:mm", desktop: 18, gap: 8 },
+  { clock: "ddd HH:mm", desktop: 18, gap: 8 },
+  { clock: "HH:mm", desktop: 18, gap: 8 },
+];
+
+export function drawStockBar(cx: Draw, p: PreviewProps, w: number) {
   const ink = p.t.foreground;
+  const icons = STOCK_STATUS.filter((id) => p.battery || id !== "cc_bar_power").reverse();
+  const fits = ({ clock, desktop, gap }: (typeof STOCK_BAR_LAYOUTS)[number]) => {
+    const half = textWidth(cx, formatClock(p.now(), clock), { size: 12 }) / 2 + 8;
+    return w / 2 - half >= 50 + 4 * desktop && w / 2 + half <= w - 13 - icons.length * (16 + gap) + gap;
+  };
+  const { clock, desktop, gap } = STOCK_BAR_LAYOUTS.find(fits) ?? STOCK_BAR_LAYOUTS[STOCK_BAR_LAYOUTS.length - 1];
   glyph(cx, "arch", 13, 15.5, { size: 13, color: ink });
   [1, 2, 3, 4, 5].forEach((n, i) => {
-    const x = 46 + i * 22;
+    const x = 46 + i * desktop;
     if (n === 2) rounded(cx, x - 4, 11.5, 8, 8, 2, ink);
     else textMiddle(cx, String(n), x, 15.5, { size: 12, color: ink, align: "center", opacity: n === 1 || n === 4 ? 1 : 0.5 });
   });
-  textMiddle(cx, formatClock(p.now(), "dddd HH:mm"), w / 2, 15.5, { size: 12, color: ink, align: "center" });
+  textMiddle(cx, formatClock(p.now(), clock), w / 2, 15.5, { size: 12, color: ink, align: "center" });
   let right = w - 13;
-  for (const key of STOCK_STATUS.filter((id) => p.battery || id !== "cc_bar_power").reverse()) {
+  for (const key of icons) {
     right -= 16;
     svg(cx, STATUS.find((item) => item.key === key)?.path ?? "", right, 9.5, { stroke: ink, width: 1.4 });
-    right -= 14;
+    right -= gap;
   }
 }
 
@@ -726,6 +739,78 @@ function switcherStrip(w: number) {
   return { zoom, x: (w - 618 * zoom) / 2, y: (190 - 156 * zoom) / 2, w: 618 * zoom, h: 156 * zoom, r: 47 * zoom };
 }
 
+function drawStockSwitcher(cx: Draw, p: PreviewProps, w: number, h: number) {
+  const ink = p.t.foreground;
+  const sw = Math.min(190, Math.floor((w - 72) / 2));
+  const sh = Math.round(sw * 0.6);
+  const top = Math.round((h - sh - 38) / 2);
+  const left = Math.round(w / 2 - 20 - sw);
+  [1, 2].forEach((current, side) => {
+    const x = left + side * (sw + 40);
+    rounded(cx, x, top, sw, sh, 6, mix(p.t.background, ink, 0.18), current === 2 ? p.t.accent : mix(p.t.background, ink, 0.35), current === 2 ? 2 : 1);
+    [1, 2, 3, 4, 5].forEach((n, i) => {
+      const at = x + 12 + i * 12;
+      if (n === current) rounded(cx, at - 3, top + 7, 6, 6, 1.5, ink);
+      else textMiddle(cx, String(n), at, top + 10, { size: 9, color: ink, align: "center" });
+    });
+    const tiles = current === 1 ? 1 : 2;
+    const tw = (sw - 12 - (tiles - 1) * 5) / tiles;
+    for (let i = 0; i < tiles; i++) rounded(cx, x + 6 + i * (tw + 5), top + 20, tw, sh - 26, 0, p.t.background, i === 0 ? p.t.accent : "#595959", 1.5);
+  });
+  svg(cx, "M1 6 H17 M12 1 L17 6 L12 11", w / 2 - 9, top + sh / 2 - 6, { stroke: ink, width: 1.8 });
+  const keys = [{ label: "Super", width: 52 }, { label: "Tab", width: 40 }];
+  let x = w / 2 - 55;
+  keys.forEach(({ label, width }, i) => {
+    if (i) textMiddle(cx, "+", x + 9, top + sh + 26, { size: 12, color: ink, align: "center" });
+    x += i * 18;
+    rounded(cx, x, top + sh + 14, width, 24, 6, p.t.background, mix(p.t.background, ink, 0.3));
+    textMiddle(cx, label, x + width / 2, top + sh + 26, { size: 12, weight: 500, color: ink, align: "center" });
+    x += width;
+  });
+}
+
+export function drawSwitcher(cx: Draw, p: PreviewProps, w: number, h: number) {
+  if (!on(p.s, "switcher_enabled")) return drawStockSwitcher(cx, p, w, h);
+  const dark = lightness(p.t.background) < 0.5;
+  const ink = p.t.foreground;
+  const surface = mix(p.t.background, ink, 0.1);
+  const glass = glassPanels(p.s);
+  const strip = switcherStrip(w);
+  const z = strip.zoom;
+  const a = on(p.s, "panels_blur") ? Math.max(0.5, panelAlpha(p.s)) : panelAlpha(p.s);
+  cx.save();
+  cx.translate(strip.x, strip.y);
+  rounded(cx, 0, 0, strip.w, strip.h, strip.r, glass ? alpha(surface, a) : surface, glass ? (dark ? white(0.22) : black(0.14)) : alpha(ink, 0.12));
+  const sheen = cx.createLinearGradient(0, 1, 0, strip.h - 1);
+  sheen.addColorStop(0, white(dark ? 0.07 : 0.22));
+  sheen.addColorStop(0.45, white(0));
+  cx.beginPath();
+  cx.roundRect(1, 1, strip.w - 2, strip.h - 2, strip.r - 1);
+  cx.fillStyle = sheen;
+  cx.fill();
+  APPS.forEach((app, i) => {
+    const x = (26 + i * 116) * z;
+    const y = 27 * z;
+    if (i === 1) rounded(cx, x, y, 102 * z, 102 * z, 27 * z, alpha(ink, 0.28));
+    const tile = 78 * z;
+    const tx = x + 12 * z;
+    const ty = y + 12 * z;
+    const paint = cx.createLinearGradient(0, ty, 0, ty + tile);
+    paint.addColorStop(0, app.top);
+    paint.addColorStop(1, app.bottom);
+    cx.beginPath();
+    cx.roundRect(tx + 1, ty + 1, tile - 2, tile - 2, 18 * z - 1);
+    cx.fillStyle = paint;
+    cx.fill();
+    rounded(cx, tx, ty, tile, tile, 18 * z, undefined, black(0.12));
+    glyph(cx, app.icon, tx + tile / 2, ty + tile / 2, { size: Math.round(40 * z), color: "#ffffff", align: "center" });
+    if (i !== 1) return;
+    const size = Math.round(13 * z);
+    textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(1.069 * size), { size, weight: 500, color: ink, align: "center" });
+  });
+  cx.restore();
+}
+
 export function SwitcherPreview(p: PreviewProps) {
   return (
     <Stage
@@ -733,48 +818,15 @@ export function SwitcherPreview(p: PreviewProps) {
       label="App switcher preview"
       height={190}
       caption={stockCaption(p, "switcher_enabled", "Omarchy's workspace shortcuts")}
-      under={() => (frosted(p.s) ? <Frost {...switcherStrip(p.width())} image={wallpaperOf(p)} stage={{ width: p.width(), height: 190 }} /> : null)}
-      draw={(cx, w, h) => {
-        const dark = lightness(p.t.background) < 0.5;
-        const ink = p.t.foreground;
-        const surface = mix(p.t.background, ink, 0.1);
-        const glass = glassPanels(p.s);
-        const strip = switcherStrip(w);
-        const z = strip.zoom;
-        const a = on(p.s, "panels_blur") ? Math.max(0.5, panelAlpha(p.s)) : panelAlpha(p.s);
-        cx.save();
-        cx.translate(strip.x, strip.y);
-        rounded(cx, 0, 0, strip.w, strip.h, strip.r, glass ? alpha(surface, a) : surface, glass ? (dark ? white(0.22) : black(0.14)) : alpha(ink, 0.12));
-        const sheen = cx.createLinearGradient(0, 1, 0, strip.h - 1);
-        sheen.addColorStop(0, white(dark ? 0.07 : 0.22));
-        sheen.addColorStop(0.45, white(0));
-        cx.beginPath();
-        cx.roundRect(1, 1, strip.w - 2, strip.h - 2, strip.r - 1);
-        cx.fillStyle = sheen;
-        cx.fill();
-        APPS.forEach((app, i) => {
-          const x = (26 + i * 116) * z;
-          const y = 27 * z;
-          if (i === 1) rounded(cx, x, y, 102 * z, 102 * z, 27 * z, alpha(ink, 0.28));
-          const tile = 78 * z;
-          const tx = x + 12 * z;
-          const ty = y + 12 * z;
-          const paint = cx.createLinearGradient(0, ty, 0, ty + tile);
-          paint.addColorStop(0, app.top);
-          paint.addColorStop(1, app.bottom);
-          cx.beginPath();
-          cx.roundRect(tx + 1, ty + 1, tile - 2, tile - 2, 18 * z - 1);
-          cx.fillStyle = paint;
-          cx.fill();
-          rounded(cx, tx, ty, tile, tile, 18 * z, undefined, black(0.12));
-          glyph(cx, app.icon, tx + tile / 2, ty + tile / 2, { size: Math.round(40 * z), color: "#ffffff", align: "center" });
-          if (i !== 1) return;
-          const size = Math.round(13 * z);
-          textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(1.069 * size), { size, weight: 500, color: ink, align: "center" });
-        });
-        cx.restore();
-        if (!on(p.s, "switcher_enabled")) rounded(cx, 1, 1, w - 2, h - 2, 9, alpha(p.t.background, 0.5));
+      under={() => {
+        if (!on(p.s, "switcher_enabled") || !frosted(p.s)) return null;
+        return (
+          <View testID="switcher-frost" class="absolute inset-0">
+            <Frost {...switcherStrip(p.width())} image={wallpaperOf(p)} stage={{ width: p.width(), height: 190 }} />
+          </View>
+        );
       }}
+      draw={(cx, w, h) => drawSwitcher(cx, p, w, h)}
     />
   );
 }
