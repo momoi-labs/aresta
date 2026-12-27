@@ -297,9 +297,9 @@ export function AppPicker(props: { value: string; apps: DesktopApp[]; saved: App
                   props.onChoose();
                 }}
               >
-                <Text class="text-[12px] text-primary group-hover:underline">Choose File…</Text>
+                <Text class="text-[12px] text-link group-hover:underline">Choose File…</Text>
               </BaseButton>
-              <Text class="text-[11px] text-subtle-foreground">↑↓ move · ↵ pick · Esc closes</Text>
+              <Text class="text-[11px] text-muted-foreground">↑↓ move · ↵ pick · Esc closes</Text>
             </View>
           }
         />
@@ -473,7 +473,7 @@ export function ThemePicker(props: { value: string; themes: OmarchyTheme[]; curr
             <Text class="text-[12px] font-bold text-muted-foreground whitespace-nowrap">{pointed().name}</Text>
             <Text class="min-w-0 text-[12px] text-muted-foreground truncate">{props.footer(pointed())}</Text>
           </View>
-          {isPhoneViewport() ? null : <Text class="text-[11px] text-foreground/38 whitespace-nowrap">Arrows move, Return picks, Esc closes</Text>}
+          {isPhoneViewport() ? null : <Text class="text-[11px] text-muted-foreground whitespace-nowrap">Arrows move, Return picks, Esc closes</Text>}
         </View>
       </View>
     </Popover>
@@ -514,9 +514,9 @@ export function Recorder(props: { label: string; error?: string; onCommit: (v: s
         class={`h-7 rounded-[8px] border-2 px-2 flex-row items-center gap-[7px] ${props.error ? "border-danger" : "border-primary"}`}
       >
         <View class="w-2 h-2 rounded-full bg-[#ff5f57]" />
-        <Text class={`text-[13px] font-medium ${props.error ? "text-danger" : "text-primary"}`}>Type the new shortcut</Text>
+        <Text class={`text-[13px] font-medium ${props.error ? "text-danger" : "text-link"}`}>Type the new shortcut</Text>
       </View>
-      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-[26px] px-3 rounded-full bg-muted border border-foreground/[0.064] hover:bg-secondary items-center justify-center">
+      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-[26px] px-3 rounded-full bg-muted border border-foreground/[0.064] hover:bg-secondary items-center justify-center focus-visible:ring-2 focus-visible:ring-ring">
         <Text class="text-[13px] font-medium text-foreground">Cancel</Text>
       </BaseButton>
     </View>

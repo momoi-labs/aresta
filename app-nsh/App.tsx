@@ -12,13 +12,13 @@ import {
   setKisoAppearance,
   type NavItem,
 } from "kiso-nsh";
-import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
+import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Dependency, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
 import { activeTheme as liveTheme, bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, TOGGLES, type Scan } from "./doctor";
-import { alpha, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
+import { alpha, badgeInk, elevatedSurface, linkColor, mix, palette, svg, Wallpaper, type Draw } from "./drawing";
 import find from "./assets/find.svg";
 import markErr from "./assets/mark-err.svg";
 import markOk from "./assets/mark-ok.svg";
@@ -276,7 +276,8 @@ export function App() {
       "primary-foreground": look.accentText,
       border: look.separator,
       danger: "#ff5f57",
-      "elevated-surface": t.light ? "#ffffff" : mix(t.background, t.foreground, 0.16),
+      "elevated-surface": elevatedSurface(t),
+      link: linkColor(t, [t.background, light.card ?? t.background, elevatedSurface(t)], 4.5),
     };
     applyKisoTheme({ accent: "aresta", neutral: "aresta", overrides: { theme: { "font-sans": '"Noto Sans", sans-serif', "font-heading": '"Noto Sans", sans-serif', "font-mono": "monospace" }, light: vars, dark: vars } });
     setColorScheme(mode);
@@ -389,7 +390,8 @@ export function App() {
     set(key, value);
   }
 
-  const restorable = () => (section() !== "quake" || quakeActive()) && !current().groups.every((g) => typeof g.requires === "object" && g.requires.plugin !== undefined && !flag(g.requires.plugin));
+  const dependencyUnmet = (group: Group) => group.dependency !== undefined && !flag(group.dependency.plugin);
+  const restorable = () => (section() !== "quake" || quakeActive()) && !current().groups.some(dependencyUnmet);
 
   const restoring = () => ({ snap: snapshot(), live: activeTheme(), wallpaper: firstWallpaper() });
 
@@ -437,7 +439,7 @@ export function App() {
           }}
         </BaseButton>
         {() => modified() ? (
-          <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled()} onPress={() => resetShortcut(row, key)} class="h-5 w-5 rounded-full bg-secondary items-center justify-center">
+          <BaseButton accessibilityLabel={`Reset ${row.label}`} disabled={disabled()} onPress={() => resetShortcut(row, key)} class="h-5 w-5 rounded-full bg-secondary items-center justify-center focus-visible:ring-2 focus-visible:ring-ring">
             <Icon name="rotate-ccw" size={11} tone="muted" />
           </BaseButton>
         ) : null}
@@ -509,12 +511,12 @@ export function App() {
                 authorization() === "retry" ? (
                   <ActionButton label="Retry switch" disabled={disabled() || authorizing()} onPress={() => void switchAuthorization(false)} />
                 ) : (
-                  <Toggle accessibilityLabel={row.label} checked={flag(key)} disabled={disabled() || authorizing() || !["on", "off"].includes(authorization())} onChange={(on) => void switchAuthorization(on)} />
+                  <Toggle accessibilityLabel={row.accessibilityLabel ?? row.label} checked={flag(key)} disabled={disabled() || authorizing() || !["on", "off"].includes(authorization())} onChange={(on) => void switchAuthorization(on)} />
                 )
               }
             </View>
           );
-        return <Toggle accessibilityLabel={row.label} checked={effective(key) === true} disabled={disabled() || pluginMissing(snapshot(), key)} onChange={(v) => set(key, v)} />;
+        return <Toggle accessibilityLabel={row.accessibilityLabel ?? row.label} checked={effective(key) === true} disabled={disabled() || pluginMissing(snapshot(), key)} onChange={(v) => set(key, v)} />;
       case "slider":
         if (key === "quake_width") return <InlineSlider accessibilityLabel={row.label} value={Math.round(quakeWidth(num(key), screen().width, screen().consoleArea))} min={quakeMinWidth(screen().width)} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
         return <InlineSlider accessibilityLabel={row.label} value={Number(effective(key) ?? 0)} min={row.min} max={row.max} step={row.step} unit={row.unit} disabled={disabled()} onChange={(v) => set(key, v)} />;
@@ -557,7 +559,7 @@ export function App() {
       case "appearance":
         return (
           <Segmented
-            accessibilityLabel="Appearance"
+            accessibilityLabel={row.label}
             value={mode()}
             options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Auto" }]}
             onChange={(v) => {
@@ -609,28 +611,42 @@ export function App() {
       return found(row, <View>{() => preview(props) as JSX.Element}</View>);
     }
     const item = control(row, disabled);
-    return found(row, <Row title={row.label} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle" || row.type === "slider"} control={item} />);
+    return found(row, <Row title={row.label} accessibilityLabel={row.accessibilityLabel} hint={description(row)} hintDanger={row.type === "app" && saved().missing} disabled={disabled()} fadesItself={row.type === "toggle" || row.type === "slider"} control={item} />);
   }
 
   function found(row: RowSpec, item: JSX.Element): JSX.Element {
-    const marked = () => highlight() === `${section()}:${row.label}`;
+    const marked = () => highlight() === `${section()}:${row.key ?? row.label}`;
     let view: ViewRef | undefined;
     effect(() => {
-      if (target() !== `${section()}:${row.label}`) return;
+      if (target() !== `${section()}:${row.key ?? row.label}`) return;
       untracked(() => target.set(""));
       setTimeout(() => (view ? void reveal(view) : undefined), 0);
     });
-    return <View ref={(v: ViewRef) => void (view = v)} class={marked() ? "rounded-[12px] bg-accent-surface" : ""} accessibilityLabel={marked() ? `Found: ${row.label}` : undefined}>{item}</View>;
+    return <View ref={(v: ViewRef) => void (view = v)} class={marked() ? "rounded-[12px] bg-accent-surface" : ""} accessibilityLabel={marked() ? `Found: ${row.searchLabel ?? row.label}` : undefined}>{item}</View>;
   }
 
   function renderGroup(group: Group) {
-    const unmet = () => !requiresMet(group.requires);
+    const unmet = () => !requiresMet(group.requires) || dependencyUnmet(group);
     if (group.inline) return <View class="flex-row justify-end gap-2">{group.rows.map((row) => found(row, control(row, unmet)))}</View>;
-    const preview = group.rows.findIndex((row) => row.type in PREVIEWS);
+    if (group.rows[0]?.type === "wallpaper_gallery") return renderRow(group.rows[0], unmet);
+    const master = group.rows[0]?.key ?? "";
+    const items = group.rows.map((row) => {
+      const preview = row.type in PREVIEWS;
+      const blocked = preview && group.dependency ? () => unmet() && flag(master) : unmet;
+      return { shown: () => rowShown(row), render: () => renderRow(row, blocked), faded: () => blocked() || !available(row), undivided: preview };
+    });
+    const { dependency } = group;
+    if (dependency) items.splice(1, 0, { shown: () => dependencyUnmet(group), render: () => dependencyNotice(dependency), faded: () => false, undivided: false });
+    return <LiveCard title={group.title} note={group.note} items={items} />;
+  }
+
+  function dependencyNotice(dependency: Dependency) {
     return (
-      <View class="gap-2">
-        {group.rows[0]?.type === "wallpaper_gallery" ? renderRow(group.rows[0], unmet) : <LiveCard title={group.title} note={group.note} items={group.rows.map((row, i) => ({ shown: () => rowShown(row), render: () => renderRow(row, unmet), faded: () => unmet() || !available(row), undivided: i === preview }))} />}
-        {() => (group.warning && unmet() ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{group.warning}</Text> : null)}
+      <View class="min-h-[42px] py-[7px] px-3 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5">
+        <Text class="flex-1 min-w-[150px] text-[12px] leading-[17px] text-muted-foreground">{dependency.message}</Text>
+        <BaseButton accessibilityLabel={dependency.actionLabel} onPress={() => go(dependency.targetSection)} class="group h-[26px] px-1.5 rounded-[6px] justify-center focus-visible:ring-2 focus-visible:ring-ring">
+          <Text class="text-[12px] text-link group-hover:underline">{dependency.actionLabel}</Text>
+        </BaseButton>
       </View>
     );
   }
@@ -661,6 +677,8 @@ export function App() {
     set,
     motion,
     now,
+    quakeActive,
+    previewQuake: () => void backend.then((b) => b.previewQuake()),
     expanded: galleryExpanded,
     expand: (i: number) => galleryExpanded.set(galleryExpanded().includes(i) ? galleryExpanded().filter((n) => n !== i) : [...galleryExpanded(), i]),
     width: stageWidth,
@@ -816,7 +834,7 @@ export function App() {
             {c.affects.map((item) => (
               <View class="flex-row items-center gap-3">
                 <Text class="w-[176px] max-w-[34%] text-[12px] leading-[17px] text-foreground truncate">{item.label}</Text>
-                <Text class="flex-1 min-w-0 font-mono text-[11px] text-subtle-foreground truncate">{item.option}</Text>
+                <Text class="flex-1 min-w-0 font-mono text-[11px] text-muted-foreground truncate">{item.option}</Text>
                 <Text class="text-[12px] leading-[17px] text-muted-foreground tabular-nums whitespace-nowrap">{item.value}</Text>
               </View>
             ))}
@@ -855,7 +873,7 @@ export function App() {
         {issues().length ? <Card title="Issues" rows={issues().map(issue)} /> : null}
         <Card
           rows={[
-            <BaseButton accessibilityLabel={`${passed().length} checks passed`} expanded={showPassed()} onPress={() => showPassed.set(!showPassed())} class="h-10 px-3 flex-row items-center gap-2">
+            <BaseButton accessibilityLabel={`${passed().length} checks passed`} expanded={showPassed()} onPress={() => showPassed.set(!showPassed())} class="h-10 px-3 rounded-[12px] flex-row items-center gap-2 focus-visible:ring-2 focus-visible:ring-ring">
               <Text class={`text-[14px] text-muted-foreground ${showPassed() ? "rotate-90" : ""}`}>›</Text>
               {circle("ok", 18)}
               <Text class="text-[13px] text-muted-foreground">{`${passed().length} checks passed`}</Text>
@@ -868,7 +886,7 @@ export function App() {
                       {circle("ok", 18)}
                       <View class="flex-1 min-w-0 gap-px">
                         <Text class="text-[13px] leading-[18px] text-foreground truncate">{c.label}</Text>
-                        <Text class="font-mono text-[11px] text-subtle-foreground truncate">{option}</Text>
+                        <Text class="font-mono text-[11px] text-muted-foreground truncate">{option}</Text>
                       </View>
                       {value ? <Text class="text-[12px] text-muted-foreground tabular-nums">{value}</Text> : null}
                     </View>
@@ -921,18 +939,18 @@ export function App() {
     <View accessibilityLabel="Search results">
       {hits().map((h) => (
         <BaseButton
-          accessibilityLabel={`${h.label} in ${h.sectionName}`}
+          accessibilityLabel={`${h.displayLabel} in ${h.sectionName}`}
           onPress={() => {
             query.set("");
             go(h.section);
-            highlight.set(`${h.section}:${h.label}`);
-            target.set(`${h.section}:${h.label}`);
+            highlight.set(`${h.section}:${h.id}`);
+            target.set(`${h.section}:${h.id}`);
           }}
-          class="h-10 px-2 rounded-[10px] hover:bg-foreground/6 flex-row items-center gap-[9px]"
+          class="h-10 px-2 rounded-[10px] hover:bg-foreground/6 flex-row items-center gap-[9px] focus-visible:ring-2 focus-visible:ring-ring"
         >
           <SectionIcon id={h.section} />
           <View class="flex-1 min-w-0">
-            <Text class="text-[13px] leading-[18px] text-foreground truncate">{h.label}</Text>
+            <Text class="text-[13px] leading-[18px] text-foreground truncate">{h.displayLabel}</Text>
             <Text class="text-[11px] leading-[15px] text-muted-foreground truncate">{h.sectionName}</Text>
           </View>
         </BaseButton>
@@ -951,12 +969,12 @@ export function App() {
     const active = () => section() === s.id;
     const badge = () => s.id === "doctor" && issues().length > 0;
     return (
-      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] ${active() ? "bg-primary" : "hover:bg-foreground/6"}`}>
+      <BaseButton accessibilityLabel={s.name} selected={active()} onPress={() => go(s.id)} class={`h-[34px] rounded-[10px] px-2 flex-row items-center gap-[9px] focus-visible:ring-2 ${active() ? "bg-primary focus-visible:ring-primary-foreground" : "hover:bg-foreground/6 focus-visible:ring-ring"}`}>
         <SectionIcon id={s.id} />
         <Text class={`flex-1 text-[13px] truncate ${active() ? "text-primary-foreground" : "text-foreground"}`}>{s.name}</Text>
         {() => badge() ? (
           <View class={`h-[18px] min-w-[18px] px-[5px] rounded-full items-center justify-center ${active() ? "bg-primary-foreground" : ""}`} style={active() ? undefined : { backgroundColor: activeTheme().light ? "#c97400" : "#e08600" }}>
-            <Text class={`text-[11px] font-bold tabular-nums ${active() ? "text-primary" : "text-white"}`}>{String(issues().length)}</Text>
+            <Text class="text-[11px] font-bold tabular-nums" style={{ color: active() ? badgeInk(activeTheme()) : "#151411" }}>{String(issues().length)}</Text>
           </View>
         ) : null}
       </BaseButton>
@@ -968,7 +986,7 @@ export function App() {
       <View class="px-[9px] pb-3">{searchBox}</View>
       {() => (query().trim() && !hits().length ? noResults() : (
         <Scroll class="flex-1">
-          <View class="px-[9px] pb-3">
+          <View class="px-[9px] pt-0.5 pb-3">
             {query().trim() ? searchResults() : untracked(() => [1, 2, 3].map((block) => <View class={block > 1 ? "mt-4" : ""}>{SECTIONS.filter((s) => s.block === block).map(navButton)}</View>))}
           </View>
         </Scroll>
@@ -979,10 +997,10 @@ export function App() {
   const header = (
     <View class="flex-row items-center min-w-0">
       <View class="w-[72px] h-8 rounded-full bg-card border border-foreground/[0.052] flex-row items-center">
-        <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full hover:bg-foreground/6">
+        <BaseButton accessibilityLabel="Back" disabled={back().length === 0} onPress={goBack} class="flex-1 h-full items-center justify-center rounded-l-full hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring">
           <Image src={navBack} class={`w-2 h-[13px] ${back().length ? "tint-foreground" : "tint-subtle-foreground"}`} />
         </BaseButton>
-        <BaseButton accessibilityLabel="Forward" disabled={forward().length === 0} onPress={goForward} class="flex-1 h-full items-center justify-center rounded-r-full hover:bg-foreground/6">
+        <BaseButton accessibilityLabel="Forward" disabled={forward().length === 0} onPress={goForward} class="flex-1 h-full items-center justify-center rounded-r-full hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring">
           <Image src={navForward} class={`w-2 h-[13px] ${forward().length ? "tint-foreground" : "tint-subtle-foreground"}`} />
         </BaseButton>
       </View>
@@ -1009,15 +1027,14 @@ export function App() {
           <View class="flex-row items-center justify-center gap-1.5">
             <Canvas class="h-3.5 w-3.5" draw={drawWarning} />
             <Text class="text-[11px] text-muted-foreground">{warning()}</Text>
-            <BaseButton accessibilityLabel="Details" onPress={() => go("doctor")}>
-              <Text class="text-[11px] text-primary">Details…</Text>
+            <BaseButton accessibilityLabel="Details" onPress={() => go("doctor")} class="px-1 rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring">
+              <Text class="text-[11px] text-link">Details…</Text>
             </BaseButton>
           </View>
         ) : null}
         {(SECTIONS.find((s) => s.id === id) ?? SECTIONS[0]).groups.map((g) => renderGroup(g))}
         {() => (notice().key === "restore" ? <Text class="px-2.5 text-[12px] leading-[17px] text-danger">{notice().text}</Text> : null)}
         <View class="flex-row justify-end gap-2.5">
-          {id === "quake" ? <ActionButton label="Preview Quake" disabled={!quakeActive()} onPress={() => void backend.then((b) => b.previewQuake())} /> : null}
           <ActionButton label="Restore Defaults" disabled={atDefaults(settings(), section(), restoring()) || !restorable()} onPress={restoreSection} />
         </View>
       </View>

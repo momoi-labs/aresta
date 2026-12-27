@@ -30,6 +30,9 @@ export type Requires = string | { plugin?: string; flag?: string; authorization?
 export interface Row {
   type: string;
   label: string;
+  accessibilityLabel?: string;
+  searchLabel?: string;
+  searchTerms?: string[];
   hint?: string;
   key?: string;
   requires?: Requires;
@@ -44,10 +47,18 @@ export interface Row {
   unless?: [string, string];
 }
 
+export interface Dependency {
+  plugin: string;
+  message: string;
+  actionLabel: string;
+  targetSection: string;
+}
+
 export interface Group {
   title?: string;
   requires?: Requires;
-  warning?: string;
+  dependency?: Dependency;
+  searchTerms?: string[];
   note?: string;
   inline?: boolean;
   rows: Row[];
@@ -208,6 +219,8 @@ export function restorePage(settings: Settings, page: string): Settings {
   return restoreDefaults(settings, page).settings;
 }
 
+const NEEDS_MENU_BAR: Dependency = { plugin: "plugin_bar", message: "Needs the Aresta menu bar.", actionLabel: "Go to Menu Bar", targetSection: "menubar" };
+
 const titleAlignOptions: Option[] = [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }];
 const titleContentOptions: Option[] = [{ value: "title", label: "Title" }, { value: "icon", label: "App icon" }, { value: "both", label: "Both" }];
 const buttonPositionOptions: Option[] = [{ value: "left", label: "Left" }, { value: "right", label: "Right" }];
@@ -218,12 +231,14 @@ export const transitionStyles: Option[] = [{ value: "crossfade", label: "Crossfa
 
 export const SECTIONS: Section[] = [
   { id: "appearance", name: "Appearance", block: 1, groups: [
-    { title: "Appearance", note: "Each list shows only themes of its mode. \"Aresta Light\" and \"Aresta Dark\" are the defaults.", rows: [
+    { rows: [
       { type: "appearance_preview", label: "Appearance preview" },
-      { type: "appearance", label: "Appearance", hint: "Auto follows sunrise and sunset, or your own times" },
+      { type: "appearance", label: "Mode", hint: "Auto follows sunrise and sunset, or your own times" },
       { type: "schedule", key: "appearance_auto_schedule", label: "Schedule", options: [{ value: "solar", label: "Sunset to Sunrise" }, { value: "custom", label: "Custom" }] },
       { type: "time", key: "appearance_auto_light", label: "Light at" },
       { type: "time", key: "appearance_auto_dark", label: "Dark at" },
+    ] },
+    { title: "Themes", note: "Each list shows only themes of its mode. \"Aresta Light\" and \"Aresta Dark\" are the defaults.", rows: [
       { type: "theme", key: "light_theme", label: "Light theme" },
       { type: "theme", key: "dark_theme", label: "Dark theme" },
     ] },
@@ -240,22 +255,24 @@ export const SECTIONS: Section[] = [
       { type: "toggle", key: "wallpaper_keep", label: "Keep this wallpaper when the theme changes", hint: "Off: your light and dark themes show the matching wallpaper. Other themes show their own." },
     ] },
     { rows: [{ type: "wallpaper_gallery", label: "Wallpapers from the theme" }] },
-    { title: "Sources", inline: true, rows: [
+    { searchTerms: ["sources"], inline: true, rows: [
       { type: "button", label: "Add Folder", button: "Add Folder…", hint: "Shows the pictures of a folder next to the theme's wallpapers" },
       { type: "button", label: "Add Photo", button: "Add Photo…", hint: "Copies a picture into the theme's backgrounds folder" },
     ] },
   ] },
   { id: "menubar", name: "Menu Bar", block: 1, groups: [
-    { rows: [{ type: "toggle", key: "plugin_bar", label: "Use the Aresta menu bar", hint: "Off brings back the Omarchy bar" }] },
-    { title: "Desktops", requires: { plugin: "plugin_bar" }, note: "Desktops are the Hyprland workspaces of this monitor. In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.", rows: [
+    { rows: [
+      { type: "toggle", key: "plugin_bar", label: "Use the Aresta menu bar", hint: "Off brings back Omarchy's bar." },
       { type: "bar", label: "Menu bar preview" },
+    ] },
+    { title: "Desktops", requires: { plugin: "plugin_bar" }, note: "Desktops are the Hyprland workspaces of this monitor. In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.", rows: [
       { type: "toggle", key: "bar_desktops", label: "Show desktops in the menu bar", hint: "Click a desktop to go there. Scroll over the row to move to the next one." },
       { type: "segment", key: "bar_desktops_position", label: "Position", options: desktopPositions },
       { type: "segment", key: "bar_desktops_style", label: "Style", options: desktopStyles },
       { type: "toggle", key: "bar_desktops_occupied_only", label: "Only desktops with windows", hint: "The current desktop always shows" },
     ] },
-    { requires: { plugin: "plugin_bar" }, rows: [{ type: "slider", key: "bar_opacity", label: "Menu bar background opacity", hint: "Uses your theme background color", min: 0, max: 100, step: 5, unit: "%" }] },
-    { title: "Size", requires: { plugin: "plugin_bar" }, rows: [
+    { title: "Size and background", requires: { plugin: "plugin_bar" }, rows: [
+      { type: "slider", key: "bar_opacity", label: "Menu bar background opacity", hint: "Uses your theme background color", min: 0, max: 100, step: 5, unit: "%" },
       { type: "stepper", key: "bar_height", label: "Menu bar height", min: 20, max: 48, unit: "px" },
       { type: "slider", key: "status_icon_scale", label: "Status icon size", min: 100, max: 150, step: 5, unit: "%" },
       { type: "stepper", key: "status_item_space", label: "Space per status item", min: 20, max: 60, unit: "px" },
@@ -263,56 +280,74 @@ export const SECTIONS: Section[] = [
     { title: "Clock", requires: { plugin: "plugin_bar" }, rows: [{ type: "text", key: "clock_format", label: "Clock format", hint: "Qt date format, like ddd d MMM  HH:mm" }] },
   ] },
   { id: "dock", name: "Dock", block: 1, groups: [
-    { note: "Drag a pinned app to reorder it. Right-click an app to keep it in the Dock or remove it. Minimized windows show next to the Trash.", rows: [
-      { type: "toggle", key: "plugin_dock", label: "Use the Aresta Dock", hint: "Off brings back the Omarchy dock" },
+    { rows: [
+      { type: "toggle", key: "plugin_dock", label: "Use the Aresta Dock", hint: "Off brings back Omarchy's dock." },
       { type: "dock", label: "Dock preview" },
-      { type: "slider", requires: { plugin: "plugin_dock" }, key: "dock_size", label: "Size", min: 32, max: 80, step: 2, unit: "px" },
-      { type: "toggle", requires: { plugin: "plugin_dock" }, key: "dock_magnification", label: "Magnification", hint: "Icons grow under the pointer" },
-      { type: "toggle", requires: { plugin: "plugin_dock" }, key: "dock_autohide", label: "Automatically hide and show the Dock", hint: "Move the pointer to the bottom edge to show it" },
-      { type: "toggle", requires: { plugin: "plugin_dock" }, key: "dock_indicators", label: "Show indicators for open applications" },
-      { type: "toggle", requires: { plugin: "plugin_dock" }, key: "dock_recents", label: "Show recent apps in Dock", hint: "The last 3 apps that are not pinned" },
+    ] },
+    { title: "Icons", requires: { plugin: "plugin_dock" }, rows: [
+      { type: "slider", key: "dock_size", label: "Size", min: 32, max: 80, step: 2, unit: "px" },
+      { type: "toggle", key: "dock_magnification", label: "Magnification", hint: "Icons grow under the pointer" },
+    ] },
+    { title: "Behavior", requires: { plugin: "plugin_dock" }, note: "Drag a pinned app to reorder it. Right-click an app to keep it in the Dock or remove it. Minimized windows show next to the Trash.", rows: [
+      { type: "toggle", key: "dock_autohide", label: "Automatically hide and show the Dock", hint: "Move the pointer to the bottom edge to show it" },
+      { type: "toggle", key: "dock_indicators", label: "Show indicators for open applications" },
+      { type: "toggle", key: "dock_recents", label: "Show recent apps in Dock", hint: "The last 3 apps that are not pinned" },
     ] },
   ] },
   { id: "search", name: "Search", block: 1, groups: [
     { rows: [
-      { type: "toggle", key: "plugin_search", label: "Use Aresta Search" },
+      { type: "toggle", key: "plugin_search", label: "Use the Aresta Search", hint: "Off brings back Omarchy's menu." },
       { type: "search", label: "Search preview" },
-      { type: "slider", requires: { plugin: "plugin_search" }, key: "search_size", label: "Size", min: 80, max: 150, step: 10, unit: "%" },
-      { type: "segment", requires: { plugin: "plugin_search" }, key: "search_selection", label: "Selection color", options: selectionColors },
-      { type: "toggle", requires: { plugin: "plugin_search" }, key: "search_filters", label: "Show filters", hint: "Buttons under the search field. Ctrl+1 to Ctrl+9 work either way." },
-      { type: "toggle", requires: { plugin: "plugin_search" }, key: "search_menu_on_open", label: "Show menu on open", hint: "Off opens only the search field until you type" },
-      { type: "toggle", requires: { plugin: "plugin_search" }, key: "search_shortcuts", label: "Show shortcuts", hint: "Keyboard hints at the bottom of the card" },
-      { type: "toggle", requires: { plugin: "plugin_search" }, key: "search_movable", label: "Movable", hint: "Drag the card to move it, or its top or bottom edge to change its height. It opens that way next time." },
-      { type: "button", requires: { plugin: "plugin_search" }, label: "Position", hint: "Saved for each display", button: "Reset position" },
+    ] },
+    { title: "Look", requires: { plugin: "plugin_search" }, rows: [
+      { type: "slider", key: "search_size", label: "Size", min: 80, max: 150, step: 10, unit: "%" },
+      { type: "segment", key: "search_selection", label: "Selection color", options: selectionColors },
+      { type: "toggle", key: "search_filters", label: "Show filters", hint: "Buttons under the search field. Ctrl+1 to Ctrl+9 work either way." },
+      { type: "toggle", key: "search_shortcuts", label: "Show shortcuts", hint: "Keyboard hints at the bottom of the card" },
+    ] },
+    { title: "Behavior", requires: { plugin: "plugin_search" }, rows: [
+      { type: "toggle", key: "search_menu_on_open", label: "Show menu on open", hint: "Off opens only the search field until you type" },
+      { type: "toggle", key: "search_movable", label: "Movable", hint: "Drag the card to move it, or its top or bottom edge to change its height. It opens that way next time." },
+      { type: "button", label: "Position", hint: "Saved for each display", button: "Reset position" },
     ] },
   ] },
   { id: "titlebars", name: "Title Bars", block: 1, groups: [
-    { rows: [{ type: "toggle", key: "traffic_lights_enabled", label: "Use the Aresta title bars" }, { type: "titlebars", label: "Title bar preview" }] },
-    { title: "Windows", rows: [
-      { type: "toggle", key: "title_bars_always", requires: "traffic_lights_enabled", label: "Always show title bars", hint: "Show on tiled windows too, not only on floating workspaces" },
-      { type: "segment", key: "traffic_lights_position", requires: "traffic_lights_enabled", label: "Button position", options: buttonPositionOptions },
-      { type: "toggle", key: "traffic_lights_grey_inactive", requires: "traffic_lights_enabled", label: "Grey traffic lights on unfocused windows" },
-      { type: "toggle", key: "traffic_light_icons_on_hover", requires: "traffic_lights_enabled", label: "Show icons in traffic lights on hover" },
-      { type: "segment", key: "title_bar_content", requires: "traffic_lights_enabled", label: "Title bar shows", options: titleContentOptions },
-      { type: "select", key: "title_align", requires: "traffic_lights_enabled", label: "Window title alignment", options: titleAlignOptions },
-      { type: "toggle", key: "title_bar_tile_button", requires: "traffic_lights_enabled", label: "Show the tile button", hint: "A grey button after the traffic lights that tiles the window" },
-      { type: "stepper", key: "traffic_light_size", requires: "traffic_lights_enabled", label: "Traffic light size", min: 8, max: 24, unit: "px" },
+    { rows: [
+      { type: "toggle", key: "traffic_lights_enabled", label: "Use the Aresta title bars", hint: "Off brings back Omarchy's title bars." },
+      { type: "titlebars", label: "Title bar preview" },
+    ] },
+    { title: "Buttons", requires: "traffic_lights_enabled", searchTerms: ["windows"], rows: [
+      { type: "segment", key: "traffic_lights_position", label: "Button position", options: buttonPositionOptions },
+      { type: "stepper", key: "traffic_light_size", label: "Traffic light size", min: 8, max: 24, unit: "px" },
+      { type: "toggle", key: "traffic_lights_grey_inactive", label: "Grey traffic lights on unfocused windows" },
+      { type: "toggle", key: "traffic_light_icons_on_hover", label: "Show icons in traffic lights on hover" },
+      { type: "toggle", key: "title_bar_tile_button", label: "Show the tile button", hint: "A grey button after the traffic lights that tiles the window" },
+    ] },
+    { title: "Title", requires: "traffic_lights_enabled", searchTerms: ["windows"], rows: [
+      { type: "segment", key: "title_bar_content", label: "Title bar shows", options: titleContentOptions },
+      { type: "select", key: "title_align", label: "Title alignment", searchTerms: ["window title alignment"], options: titleAlignOptions },
+    ] },
+    { title: "Behavior", requires: "traffic_lights_enabled", searchTerms: ["windows"], rows: [
+      { type: "toggle", key: "title_bars_always", label: "Always show title bars", hint: "Show on tiled windows too, not only on floating workspaces" },
     ] },
   ] },
   { id: "windows", name: "Windows", block: 1, groups: [
-    { rows: [{ type: "toggle", key: "windows_enabled", label: "Use the Aresta window style", hint: "Off brings back Omarchy's windows" }, { type: "titlebars", label: "Window preview" }] },
-    { title: "Window Corners", requires: "windows_enabled", rows: [
-      { type: "toggle", key: "corners_enabled", label: "Rounded corners", hint: "Off brings back Omarchy's square corners" },
-      { type: "slider", key: "window_rounding", requires: "corners_enabled", label: "Window corner radius", min: 0, max: 24, step: 1, unit: "px" },
-      { type: "slider", key: "window_rounding_power", requires: "corners_enabled", label: "Window corner shape", hint: "2 is a circle arc, 4 is a squircle", min: 2, max: 5, step: 0.1 },
+    { rows: [
+      { type: "toggle", key: "windows_enabled", label: "Use the Aresta window style", hint: "Off brings back Omarchy's window style." },
+      { type: "windows", label: "Window preview" },
     ] },
-    { title: "Window Border", requires: "windows_enabled", rows: [
+    { title: "Corners", requires: "windows_enabled", rows: [
+      { type: "toggle", key: "corners_enabled", label: "Rounded corners", hint: "Off brings back Omarchy's square corners" },
+      { type: "slider", key: "window_rounding", requires: "corners_enabled", label: "Corner radius", searchTerms: ["window corner radius"], min: 0, max: 24, step: 1, unit: "px" },
+      { type: "slider", key: "window_rounding_power", requires: "corners_enabled", label: "Corner shape", searchTerms: ["window corner shape"], hint: "2 is a circle arc, 4 is a squircle", min: 2, max: 5, step: 0.1 },
+    ] },
+    { title: "Border", requires: "windows_enabled", rows: [
       { type: "toggle", key: "border_enabled", label: "Thin neutral border", hint: "Off brings back Omarchy's colored border" },
-      { type: "stepper", key: "border_size", requires: "border_enabled", label: "Window border width", min: 0, max: 8, unit: "px" },
+      { type: "stepper", key: "border_size", requires: "border_enabled", label: "Border width", searchTerms: ["window border width"], min: 0, max: 8, unit: "px" },
       { type: "slider", key: "border_light_opacity", requires: "border_enabled", label: "Border opacity, light themes", min: 0, max: 100, step: 1, unit: "%" },
       { type: "slider", key: "border_dark_opacity", requires: "border_enabled", label: "Border opacity, dark themes", min: 0, max: 100, step: 1, unit: "%" },
     ] },
-    { title: "Window Shadow", requires: "windows_enabled", rows: [
+    { title: "Shadow", requires: "windows_enabled", rows: [
       { type: "toggle", key: "shadow_enabled", label: "Show window shadows" },
       { type: "slider", key: "shadow_range", requires: "shadow_enabled", label: "Shadow size", min: 0, max: 60, step: 1, unit: "px" },
       { type: "stepper", key: "shadow_offset", requires: "shadow_enabled", label: "Shadow vertical offset", min: 0, max: 40, unit: "px" },
@@ -321,46 +356,55 @@ export const SECTIONS: Section[] = [
     ] },
   ] },
   { id: "controlcenter", name: "Control Center", block: 1, groups: [
-    { requires: { plugin: "plugin_bar" }, warning: "Control Center needs the Aresta menu bar. Turn on \"Use the Aresta menu bar\" in Menu Bar.", rows: [{ type: "toggle", key: "control_center_enabled", label: "Use Control Center" }] },
-    { title: "Panel", requires: { plugin: "plugin_bar" }, rows: [
+    { dependency: NEEDS_MENU_BAR, rows: [
+      { type: "toggle", key: "control_center_enabled", label: "Use the Aresta Control Center", hint: "Off shows Omarchy's individual bar icons." },
       { type: "cc", label: "Control Center preview" },
-      { type: "toggle", key: "control_center_halo", requires: "control_center_enabled", label: "Show panel frame", hint: "Subtle backdrop frame around the floating controls" },
-      { type: "toggle", key: "cc_wifi", requires: "control_center_enabled", label: "Wi-Fi" },
-      { type: "toggle", key: "cc_bluetooth", requires: "control_center_enabled", label: "Bluetooth" },
-      { type: "toggle", key: "cc_focus", requires: "control_center_enabled", label: "Focus" },
-      { type: "toggle", key: "cc_display", requires: "control_center_enabled", label: "Display" },
-      { type: "toggle", key: "cc_sound", requires: "control_center_enabled", label: "Sound" },
-      { type: "toggle", key: "cc_media", requires: "control_center_enabled", label: "Now Playing" },
     ] },
-    { title: "Also show in the menu bar", requires: { plugin: "plugin_bar" }, rows: [
-      { type: "toggle", key: "cc_bar_network", requires: "control_center_enabled", label: "Wi-Fi in the menu bar" },
-      { type: "toggle", key: "cc_bar_bluetooth", requires: "control_center_enabled", label: "Bluetooth in the menu bar" },
-      { type: "toggle", key: "cc_bar_audio", requires: "control_center_enabled", label: "Sound in the menu bar" },
-      { type: "toggle", key: "cc_bar_monitor", requires: "control_center_enabled", label: "System monitor in the menu bar" },
-      { type: "toggle", key: "cc_bar_power", requires: "control_center_enabled", label: "Battery in the menu bar" },
+    { title: "Controls", requires: { plugin: "plugin_bar", flag: "control_center_enabled" }, searchTerms: ["panel"], rows: [
+      { type: "toggle", key: "control_center_halo", label: "Show panel frame", hint: "Subtle backdrop frame around the floating controls" },
+      { type: "toggle", key: "cc_wifi", label: "Wi-Fi" },
+      { type: "toggle", key: "cc_bluetooth", label: "Bluetooth" },
+      { type: "toggle", key: "cc_focus", label: "Focus" },
+      { type: "toggle", key: "cc_display", label: "Display" },
+      { type: "toggle", key: "cc_sound", label: "Sound" },
+      { type: "toggle", key: "cc_media", label: "Now Playing" },
+    ] },
+    { title: "Also show in the menu bar", requires: { plugin: "plugin_bar", flag: "control_center_enabled" }, rows: [
+      { type: "toggle", key: "cc_bar_network", label: "Wi-Fi", accessibilityLabel: "Wi-Fi in the menu bar", searchLabel: "Wi-Fi in the menu bar" },
+      { type: "toggle", key: "cc_bar_bluetooth", label: "Bluetooth", accessibilityLabel: "Bluetooth in the menu bar", searchLabel: "Bluetooth in the menu bar" },
+      { type: "toggle", key: "cc_bar_audio", label: "Sound", accessibilityLabel: "Sound in the menu bar", searchLabel: "Sound in the menu bar" },
+      { type: "toggle", key: "cc_bar_monitor", label: "System monitor", accessibilityLabel: "System monitor in the menu bar", searchLabel: "System monitor in the menu bar" },
+      { type: "toggle", key: "cc_bar_power", label: "Battery", accessibilityLabel: "Battery in the menu bar", searchLabel: "Battery in the menu bar" },
     ] },
   ] },
   { id: "switcher", name: "App Switcher", block: 1, groups: [
-    { rows: [{ type: "toggle", key: "switcher_enabled", label: "Use the Aresta app switcher", hint: "Off brings back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace" }, { type: "switcher", label: "App switcher preview" }] },
-    { title: "Shortcuts", rows: [
-      { type: "shortcut", key: "shortcut_switcher_next", requires: "switcher_enabled", label: "Switch apps", hint: "Hold the first modifier to keep the switcher open" },
-      { type: "shortcut", key: "shortcut_switcher_previous", requires: "switcher_enabled", label: "Switch apps backwards" },
+    { rows: [
+      { type: "toggle", key: "switcher_enabled", label: "Use the Aresta app switcher", hint: "Off brings back Omarchy's workspace shortcuts." },
+      { type: "switcher", label: "App switcher preview" },
+    ] },
+    { title: "Keybindings", requires: "switcher_enabled", searchTerms: ["shortcuts"], rows: [
+      { type: "shortcut", key: "shortcut_switcher_next", label: "Switch apps", hint: "Hold the first modifier to keep the switcher open" },
+      { type: "shortcut", key: "shortcut_switcher_previous", label: "Switch apps backwards" },
     ] },
   ] },
   { id: "quake", name: "Quake Console", block: 1, groups: [
-    { requires: { plugin: "plugin_bar" }, warning: "Turn on the Aresta menu bar to expand the console from it.", rows: [
-      { type: "toggle", key: "quake_expand", label: "Use the Aresta Quake console", hint: "Off restores Omarchy's layout and slide. Cycle windows keeps its shortcut." },
-      { type: "app", key: "quake_app", requires: "quake_expand", label: "Default app", hint: "Opens when the Aresta Quake console starts empty. Supports desktop shortcuts (.desktop) or any executable file." },
-      { type: "segment", key: "quake_position", requires: "quake_expand", label: "Console position", options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }, { value: "free", label: "Free" }] },
-      { type: "quake_preview", key: "quake_center", requires: "quake_expand", label: "Quake preview" },
-      { type: "slider", key: "quake_width", requires: "quake_expand", label: "Width", min: 34, max: 96, step: 1, unit: "%" },
-      { type: "slider", key: "quake_height", requires: "quake_expand", label: "Height", min: 26, max: 94, step: 1, unit: "%" },
-      { type: "slider", key: "quake_radius", requires: "quake_expand", label: "Corner radius", min: 0, max: 36, step: 1, unit: "px" },
-      { type: "segment", key: "quake_style", requires: "quake_expand", label: "Animation", options: [{ value: "slide", label: "Slide" }, { value: "fade", label: "Fade" }, { value: "curtain", label: "Curtain" }, { value: "dynamic", label: "Dynamic" }, { value: "none", label: "None" }] },
-      { type: "slider", key: "quake_duration", requires: "quake_expand", unless: ["quake_style", "none"], label: "Duration", min: 160, max: 600, step: 20, unit: "ms" },
-      { type: "toggle", key: "quake_match_window", requires: "quake_expand", label: "Match the bar to the window", hint: "Paints the menu bar with the console window's color." },
+    { dependency: NEEDS_MENU_BAR, rows: [
+      { type: "toggle", key: "quake_expand", label: "Use the Aresta Quake console", hint: "Off brings back Omarchy's layout and slide." },
+      { type: "quake_preview", key: "quake_center", label: "Quake preview" },
     ] },
-    { title: "Shortcuts", requires: { plugin: "plugin_bar", flag: "quake_expand" }, rows: [
+    { title: "Layout", requires: { plugin: "plugin_bar", flag: "quake_expand" }, rows: [
+      { type: "app", key: "quake_app", label: "Default app", hint: "Opens when the Aresta Quake console starts empty. Supports desktop shortcuts (.desktop) or any executable file." },
+      { type: "segment", key: "quake_position", label: "Console position", options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }, { value: "free", label: "Free" }] },
+      { type: "slider", key: "quake_width", label: "Width", min: 34, max: 96, step: 1, unit: "%" },
+      { type: "slider", key: "quake_height", label: "Height", min: 26, max: 94, step: 1, unit: "%" },
+      { type: "slider", key: "quake_radius", label: "Corner radius", min: 0, max: 36, step: 1, unit: "px" },
+      { type: "toggle", key: "quake_match_window", label: "Match the bar to the window", hint: "Paints the menu bar with the console window's color." },
+    ] },
+    { title: "Motion", requires: { plugin: "plugin_bar", flag: "quake_expand" }, rows: [
+      { type: "segment", key: "quake_style", label: "Style", searchTerms: ["animation"], options: [{ value: "slide", label: "Slide" }, { value: "fade", label: "Fade" }, { value: "curtain", label: "Curtain" }, { value: "dynamic", label: "Dynamic" }, { value: "none", label: "None" }] },
+      { type: "slider", key: "quake_duration", unless: ["quake_style", "none"], label: "Duration", min: 160, max: 600, step: 20, unit: "ms" },
+    ] },
+    { title: "Keybindings", requires: { plugin: "plugin_bar", flag: "quake_expand" }, searchTerms: ["shortcuts"], rows: [
       { type: "toggle", key: "quake_enabled", label: "Use custom shortcuts", hint: "Off uses Super+` to toggle and Super+Shift+` to move when available. If Super+` is taken, Quake tries Super+Alt+`." },
       { type: "shortcut", key: "shortcut_quake_toggle", requires: "quake_enabled", label: "Toggle Quake console" },
       { type: "shortcut", key: "shortcut_quake_move", requires: "quake_enabled", label: "Move window to Quake console" },
@@ -368,13 +412,18 @@ export const SECTIONS: Section[] = [
   ] },
   { id: "animations", name: "Animations", block: 1, groups: [
     { rows: [
-      { type: "toggle", key: "transitions_enabled", label: "Use Aresta transitions", hint: "Plays the style below when the theme, the wallpaper or a window setting changes. Off brings back Omarchy's default transitions." },
+      { type: "toggle", key: "transitions_enabled", label: "Use the Aresta transitions", hint: "Off brings back Omarchy's transitions." },
       { type: "animation_preview", label: "Transition preview" },
-      { type: "segment", key: "transitions_style", requires: "transitions_enabled", label: "Style", options: transitionStyles },
+    ] },
+    { requires: "transitions_enabled", rows: [
+      { type: "segment", key: "transitions_style", label: "Style", hint: "Plays when the theme, wallpaper or window settings change.", options: transitionStyles },
     ] },
   ] },
   { id: "authorization", name: "Authorization", block: 2, groups: [
-    { rows: [{ type: "toggle", key: "authorization_enabled", label: "Use Aresta for authorization", hint: "Off brings back the Omarchy authorization dialog" }, { type: "authorization_preview", label: "Authorization preview" }] },
+    { rows: [
+      { type: "toggle", key: "authorization_enabled", label: "Use the Aresta authorization dialog", searchTerms: ["Use Aresta for authorization"], hint: "Off brings back Omarchy's dialog." },
+      { type: "authorization_preview", label: "Authorization preview" },
+    ] },
     { title: "Command details", requires: { authorization: true }, note: "Private or shortened requests are never sent to AI.", rows: [
       { type: "toggle", key: "authorization_original", label: "Show the original system message", hint: "Use Omarchy's heading instead of naming the target account." },
       { type: "toggle", key: "authorization_ai", label: "Offer AI explanations", hint: "Use Omarchy's default agent to explain commands. Ctrl+E toggles the explanation." },
@@ -382,13 +431,13 @@ export const SECTIONS: Section[] = [
     ] },
   ] },
   { id: "keyboard", name: "Shortcuts", block: 2, groups: [
-    { title: "Keyboard Shortcuts", rows: [
+    { title: "Apps", searchTerms: ["keyboard shortcuts"], rows: [
       { type: "toggle", key: "quit_enabled", label: "Use Quit app", hint: "Off brings back Omarchy's Super+Q, which closes only the window" },
       { type: "shortcut", key: "shortcut_quit", requires: "quit_enabled", label: "Quit app", hint: "Closes every window of the app, on all workspaces" },
       { type: "toggle", key: "cycle_enabled", label: "Use Cycle windows", hint: "Off frees the shortcut. Set the Quake keys in Quake Console." },
       { type: "shortcut", key: "shortcut_cycle", requires: "cycle_enabled", label: "Cycle windows of the same app", hint: "Skips minimized windows" },
     ] },
-    { title: "Windows", note: "Omarchy owns these two. Change them in the Omarchy keybindings.", rows: [
+    { title: "Managed by Omarchy", searchTerms: ["windows"], note: "Omarchy owns these two. Change them in the Omarchy keybindings.", rows: [
       { type: "omarchy", label: "Close window", keys: ["Super", "W"] },
       { type: "omarchy", label: "Minimize to the Dock", keys: ["Super", "M"] },
     ] },
@@ -760,40 +809,36 @@ export function pickerItems(apps: DesktopApp[], value: string, query: string, sa
 }
 
 export function rowText(row: Row): string {
-  return `${row.label} ${row.hint ?? ""}`;
+  return [row.label, row.searchLabel ?? "", row.hint ?? "", ...(row.searchTerms ?? [])].join(" ");
 }
 
 export interface SearchHit {
   section: string;
   sectionName: string;
+  id: string;
   label: string;
+  displayLabel: string;
 }
 
+function sectionHits(section: Section, words: string[], shown: (row: Row) => boolean): SearchHit[] {
+  const matches = (...parts: string[]) => {
+    const text = [...parts, section.name].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  const hit = (id: string, label: string, displayLabel: string): SearchHit => ({ section: section.id, sectionName: section.name, id, label, displayLabel });
+  const rows = section.groups.flatMap((g) => g.rows.filter((r) => shown(r) && matches(rowText(r), g.title ?? "", ...(g.searchTerms ?? []))));
+  const terms = (section.terms ?? []).filter((term) => matches(term));
+  return [...rows.map((r) => hit(r.key ?? r.label, r.label, r.searchLabel ?? r.label)), ...terms.map((term) => hit(term, term, term))];
+}
+
+const queryWords = (query: string): string[] => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
 export function searchHits(query: string, shown: (row: Row) => boolean): SearchHit[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const hits: SearchHit[] = [];
-  for (const section of SECTIONS) {
-    for (const g of section.groups) {
-      for (const r of g.rows) {
-        if (!shown(r)) continue;
-        if ([r.label, r.hint ?? "", g.title ?? "", section.name].join(" ").toLowerCase().includes(q)) hits.push({ section: section.id, sectionName: section.name, label: r.label });
-      }
-    }
-    for (const term of section.terms ?? []) {
-      if (`${term} ${section.name}`.toLowerCase().includes(q)) hits.push({ section: section.id, sectionName: section.name, label: term });
-    }
-  }
-  return hits;
+  const words = queryWords(query);
+  return words.length ? SECTIONS.flatMap((section) => sectionHits(section, words, shown)) : [];
 }
 
 export function sectionMatches(section: Section, query: string, shown: (row: Row) => boolean = () => true): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const words = [section.name, ...(section.terms ?? [])];
-  for (const g of section.groups) {
-    if (g.title) words.push(g.title);
-    for (const r of g.rows) if (shown(r)) words.push(rowText(r));
-  }
-  return words.some((w) => w.toLowerCase().includes(q));
+  const words = queryWords(query);
+  return !words.length || sectionHits(section, words, shown).length > 0;
 }
