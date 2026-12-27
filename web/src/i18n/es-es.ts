@@ -258,14 +258,16 @@ export const esES: SiteCopy = {
   },
   installSection: {
     heading: "Instala con un comando.",
-    intro: "Requiere Omarchy 4.6 o superior y mise. Repite el comando para actualizar a la última versión publicada en GitHub.",
+    intro: "Requiere Omarchy 4.6 o superior y mise. Instala aresta-update y hooks de Omarchy para mantener Aresta y aresta-windows actualizados.",
     copy: "Copiar",
     copied: "Copiado",
     copyFailed: "Error al copiar",
     fullTitle: "Instalación completa",
-    fullBody: "Los siete plugins, temas, el plugin de ventanas, temporizador de tema automático y Aresta Settings (binario listo en x86_64).",
+    fullBody: "Los siete plugins, temas, el plugin de ventanas, aresta-update, temporizador de tema automático y Aresta Settings (binario listo en x86_64).",
     minimalTitle: "Sin Settings",
     minimalBody: "Instala todo excepto Aresta Settings y el temporizador de cambio automático de tema.",
+    updateTitle: "Actualizar",
+    updateBody: "Descarga el último release de GitHub y recompila aresta-windows si cambió Hyprland. Se ejecuta automáticamente durante omarchy update.",
     sourceTitle: "Compilar desde el código fuente",
     sourceBody: "Compila Aresta Settings en tu equipo con GTK 4. mise instala nsh por ti.",
     uninstallTitle: "Desinstalar",
@@ -284,7 +286,7 @@ export const esES: SiteCopy = {
       },
       {
         question: "¿Qué pasa cuando se actualiza Hyprland?",
-        answer: "Vuelve a ejecutar ./install.sh desde la carpeta de Aresta para recompilar aresta-windows. Sin él, las esquinas bajo las barras de título siguen redondeadas y las sombras quedan sin desplazamiento."
+        answer: "Los hooks post-update y post-boot de Aresta en Omarchy recompilan aresta-windows automáticamente cuando se actualiza Hyprland. También puedes ejecutar aresta-update --windows-only manualmente."
       },
       {
         question: "¿Qué necesito para instalar Aresta?",

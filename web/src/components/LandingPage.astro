@@ -872,6 +872,17 @@ const clientData = {
         <div class="install-secondary">
           <div class="secondary-row">
             <div>
+              <h3>{copy.installSection.updateTitle}</h3>
+              <p>{copy.installSection.updateBody}</p>
+            </div>
+            <div class="mini-command">
+              <code>aresta-update</code>
+              <button type="button" class="mini-copy" data-copy="aresta-update" data-default-label={copy.installSection.copy}>{copy.installSection.copy}</button>
+            </div>
+          </div>
+
+          <div class="secondary-row">
+            <div>
               <h3>{copy.installSection.sourceTitle}</h3>
               <p>{copy.installSection.sourceBody}</p>
             </div>
