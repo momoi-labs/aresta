@@ -30,7 +30,7 @@ import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProp
 import { pluginMissing } from "./plugins";
 import { createPreviewMotion } from "./preview-motion";
 import { createRefresh, sameValue } from "./refresh";
-import { atDefaults, restorePlan, themeUndo, undoPlan, type UndoPlan } from "./restore";
+import { atDefaults, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -96,6 +96,8 @@ export function App() {
   };
   const actions = hostActions();
   const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert: (values) => settings.set({ ...settings(), ...values }) }));
+  let preferences = () => snapshot().settings;
+  void backend.then((b) => (preferences = b.preferences));
   const showAuthorization = (state: AuthorizationState) => {
     authorization.set(state);
     settings.set({ ...settings(), authorization_enabled: state === "on" || state === "external" });
@@ -107,26 +109,19 @@ export function App() {
     await authorizationStatus.refresh(() => b.authorization());
   };
   const switchAuthorization = async (on: boolean) => {
-    if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
     if (authorizing()) return;
     undo.set(null);
+    if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
     failure.set("");
     const b = await backend;
     await authorizationStatus.change(() => b.switchAuthorization(on), () => b.authorization());
   };
-  const persist = (before: Settings, next: Settings) =>
-    void backend.then((b) => {
-      const changed = Object.keys(next).filter((key) => !sameValue(before[key], next[key]));
-      const mode = changed.filter((key) => key === "appearance_auto" || key === "appearance_mode");
-      for (const key of changed) if (!mode.includes(key)) void b.change(next, key);
-      if (mode.length) void b.applyMode(next, before);
-    });
   const update = (next: Settings) => {
     const before = settings();
     if (Object.keys(next).some((key) => !sameValue(before[key], next[key]))) undo.set(null);
     failure.set("");
     settings.set(next);
-    persist(before, next);
+    void backend.then((b) => persistChanges(b, before, next));
   };
   const firstWallpaper = () => gallery().sources.find((source) => source.detail === "from the theme")?.items[0]?.id ?? gallery().current;
   const { loadGallery, recheck, rescan } = createRefresh({
@@ -405,22 +400,22 @@ export function App() {
   function restoreSection() {
     const r = restorePlan(settings(), section(), restoring());
     const retheme = r.retheme;
-    const plan = undoPlan(settings(), r.next, section(), activeTheme());
+    const plan = undoPlan(settings(), r.next, section(), activeTheme(), preferences(), undo());
     update(r.next);
     if (retheme) void backend.then((b) => b.change({ ...r.next, appearance_mode: retheme === "dark_theme" ? "dark" : "light" }, retheme));
     notice.set(r.held.length ? { key: "restore", text: `${r.held.map((b) => formatShortcutKeys(b).join("+")).join(", ")} ${r.held.length > 1 ? "are" : "is"} already in use, so ${r.held.length > 1 ? "those shortcuts were" : "that shortcut was"} not restored` } : { key: "", text: "" });
-    undo.set(retheme || Object.keys(plan.values).length ? plan : null);
+    undo.set(plan);
   }
 
   function undoRestore() {
     const last = undo();
     if (!last) return;
-    const next = { ...settings(), ...last.values };
-    const { theme } = last;
-    update(next);
+    const before = settings();
     undo.set(null);
+    failure.set("");
+    settings.set({ ...before, ...last.values });
+    void backend.then((b) => persistUndo(b, before, last));
     if (notice().key === "restore") notice.set({ key: "", text: "" });
-    if (theme) void backend.then((b) => b.applyMode(...themeUndo(next, theme)));
   }
 
   function shortcutControl(row: RowSpec, key: string, disabled: () => boolean) {

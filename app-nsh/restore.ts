@@ -1,3 +1,4 @@
+import type { Backend } from "./backend";
 import { DEFAULTS, PAGES, restoreDefaults, type OmarchyTheme, type Settings } from "./data";
 import type { HostSnapshot } from "./host";
 import { PLUGIN_KEYS, pluginMissing } from "./plugins";
@@ -32,16 +33,38 @@ export function restorePlan(settings: Settings, page: string, { snap, live, wall
 
 export interface UndoPlan {
   values: Settings;
-  theme: { key: "light_theme" | "dark_theme"; id: string } | null;
+  saves: Settings;
+  theme: string | null;
 }
 
-export function undoPlan(before: Settings, next: Settings, page: string, live: OmarchyTheme): UndoPlan {
-  const values: Settings = Object.fromEntries(Object.keys(next).filter((key) => !sameValue(before[key], next[key])).map((key) => [key, before[key]]));
-  const key = live.light ? "light_theme" : "dark_theme";
-  return { values, theme: page === "appearance" && before[key] !== live.id ? { key, id: live.id } : null };
+const THEME_KEYS = ["light_theme", "dark_theme"];
+const pick = (settings: Settings, keys: string[]): Settings => Object.fromEntries(keys.map((key) => [key, settings[key]]));
+
+export function undoPlan(before: Settings, next: Settings, page: string, live: OmarchyTheme, preferred: Settings, previous: UndoPlan | null = null): UndoPlan | null {
+  const changed = Object.keys(next).filter((key) => !sameValue(before[key], next[key]));
+  const active = live.light ? "light_theme" : "dark_theme";
+  const rethemed = page === "appearance" && next[active] !== live.id;
+  if (!changed.length && !rethemed) return previous;
+  const themes = THEME_KEYS.filter((key) => changed.includes(key) || (rethemed && key === active));
+  const unsaved = page === "appearance" && (before[active] !== live.id || (rethemed && preferred[active] !== live.id));
+  return {
+    values: { ...pick(before, changed), ...previous?.values },
+    saves: { ...pick(before, changed), ...pick(preferred, themes), ...previous?.saves },
+    theme: previous?.theme ?? (unsaved ? live.id : null),
+  };
 }
 
-export function themeUndo(settings: Settings, theme: NonNullable<UndoPlan["theme"]>): [Settings, Settings] {
-  const look: Settings = { ...settings, appearance_auto: false };
-  return [{ ...look, appearance_mode: theme.key === "dark_theme" ? "dark" : "light", [theme.key]: theme.id }, look];
+export function persistChanges(b: Backend, before: Settings, next: Settings): Promise<unknown> {
+  const changed = Object.keys(next).filter((key) => !sameValue(before[key], next[key]));
+  const mode = changed.filter((key) => key === "appearance_auto" || key === "appearance_mode");
+  const work: Promise<unknown>[] = changed.filter((key) => !mode.includes(key)).map((key) => b.change(next, key));
+  if (mode.length) work.push(b.applyMode(next, before));
+  return Promise.all(work);
+}
+
+export function persistUndo(b: Backend, current: Settings, { saves, theme }: UndoPlan): Promise<unknown> {
+  if (theme === null) return persistChanges(b, current, { ...current, ...saves });
+  const themes = THEME_KEYS.filter((key) => key in saves);
+  const work = persistChanges(b, current, { ...current, ...saves, ...pick(current, themes) });
+  return Promise.all([work, b.restoreTheme(pick(saves, themes), theme)]);
 }

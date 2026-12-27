@@ -19,7 +19,7 @@ import { SECTION_ICONS } from "./section-icons";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
-import { atDefaults, restorePlan, themeOff, themeUndo, undoPlan } from "./restore";
+import { atDefaults, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
 import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -3332,23 +3332,146 @@ describe("aresta-settings UX standard", () => {
     expect(app.texts().includes("Defaults restored")).toBe(false);
   });
 
-  test("Undo re-applies a live theme that differs from the saved one", async () => {
-    const live = { ...FIXTURE_THEMES[0], id: "tokyo", light: false };
-    const own: Settings = { ...DEFAULTS, appearance_mode: "light", panels_opacity: 20 };
-    const { next, retheme } = restorePlan(own, "appearance", { snap: HOST, live, wallpaper: "" });
-    expect(retheme).toBe("dark_theme");
-    const plan = undoPlan(own, next, "appearance", live);
-    expect(plan).toEqual({ values: { panels_opacity: 20 }, theme: { key: "dark_theme", id: "tokyo" } });
-    expect(undoPlan({ ...own, dark_theme: "tokyo" }, next, "appearance", live).theme).toBe(null);
-    expect(undoPlan(own, next, "dock", live).theme).toBe(null);
-    for (const appearance_auto of [false, true]) {
-      const saves = { ...own, appearance_auto };
-      const { b, commands, saved, reverts } = backendOn({ [SETTINGS_FILE]: serialize(saves), [`${THEMES}/tokyo/colors.toml`]: "" });
-      const before = saved();
-      await b.applyMode(...themeUndo(saves, plan.theme!));
-      expect(commands().filter((line) => line.startsWith("omarchy-theme-set"))).toEqual(["omarchy-theme-set tokyo"]);
-      expect([saved(), reverts]).toEqual([before, []]);
+  describe("Undo on the host", () => {
+    const [nosferatu, tokyo] = ["nosferatu-light", "tokyo-light"].map((id) => ({ ...FIXTURE_THEMES[0], id, name: id, light: true }));
+    const snapOf = (own: Settings) => ({ ...HOST, settings: own, themes: [...FIXTURE_THEMES.filter((t) => t.id !== nosferatu.id), nosferatu, tokyo], current: nosferatu, currentName: nosferatu.id });
+    const hostOf = (own: Settings) => {
+      const host = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: `${nosferatu.id}\n`, [`${THEMES}/${nosferatu.id}/colors.toml`]: "", [`${THEMES}/${tokyo.id}/colors.toml`]: "" });
+      host.b.confirm(own);
+      return { ...host, applied: () => host.commands().filter((line) => line.startsWith("omarchy-theme-set")).map((line) => line.split(" ")[1]), read: () => ({ ...DEFAULTS, ...readSettings(host.saved()) }) };
+    };
+    const restoreOn = (b: Backend, before: Settings, snap: HostSnapshot) => {
+      const { next, retheme } = restorePlan(before, "appearance", { snap, live: nosferatu, wallpaper: "" });
+      const plan = undoPlan(before, next, "appearance", nosferatu, b.preferences())!;
+      return { next, retheme, plan, work: persistChanges(b, before, next) };
+    };
+
+    test("a live theme that was never saved comes back without becoming the preference", async () => {
+      for (const light_theme of ["aresta-light", tokyo.id, ""]) {
+        for (const appearance_auto of light_theme ? [false, true] : [false]) {
+          const own: Settings = { ...DEFAULTS, light_theme, appearance_auto, panels_opacity: 20 };
+          const snap = snapOf(own);
+          const shown = bootState(snap, DEFAULTS).settings;
+          expect(shown.light_theme).toBe(nosferatu.id);
+          const { b, a, applied, read, said, reverts } = hostOf(own);
+          const { next, plan, work } = restoreOn(b, shown, snap);
+          expect([plan.values.light_theme, plan.saves.light_theme, plan.theme]).toEqual([nosferatu.id, light_theme, nosferatu.id]);
+          await work;
+          await b.idle();
+          expect([read().light_theme, read().panels_opacity, read().appearance_auto]).toEqual(["aresta-light", 70, false]);
+          expect(a.files.get(THEME_NAME)).toBe("aresta-light\n");
+          await persistUndo(b, next, plan);
+          await b.idle();
+          expect([read().light_theme, read().panels_opacity, read().appearance_auto]).toEqual([light_theme || (appearance_auto ? "aresta-light" : ""), 20, appearance_auto]);
+          expect(applied()).toEqual(["aresta-light", nosferatu.id]);
+          expect([said.filter((message) => message.failed), reverts]).toEqual([[], []]);
+        }
+      }
+    });
+
+    test("a saved theme and a different live theme both come back", async () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id, panels_opacity: 20 };
+      for (const waits of [true, false]) {
+        const { b, a, applied, read } = hostOf(own);
+        const { next, plan, work } = restoreOn(b, own, snapOf(own));
+        if (waits) await work;
+        await persistUndo(b, next, plan);
+        await Promise.all([work, b.idle()]);
+        expect([read().light_theme, read().panels_opacity]).toEqual([tokyo.id, 20]);
+        expect(a.files.get(THEME_NAME)).toBe(`${nosferatu.id}\n`);
+        expect(applied().includes(tokyo.id)).toBe(false);
+      }
+    });
+
+    test("a theme picked right after Undo wins", async () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id };
+      const { b, a, read } = hostOf(own);
+      const { next, plan, work } = restoreOn(b, own, snapOf(own));
+      await work;
+      const undone = persistUndo(b, next, plan);
+      await Promise.all([undone, b.change({ ...own, light_theme: "aresta-light" }, "light_theme")]);
+      await b.idle();
+      expect([read().light_theme, a.files.get(THEME_NAME)]).toEqual(["aresta-light", "aresta-light\n"]);
+    });
+
+    test("restoring only the live theme can be undone", async () => {
+      const own: Settings = { ...DEFAULTS };
+      const { b, a, read } = hostOf(own);
+      const { next, retheme, plan } = restoreOn(b, own, snapOf(own));
+      expect([retheme, plan]).toEqual(["light_theme", { values: {}, saves: { light_theme: "aresta-light" }, theme: nosferatu.id }]);
+      await b.change(next, retheme!);
+      await persistUndo(b, next, plan);
+      expect([read().light_theme, a.files.get(THEME_NAME)]).toEqual(["aresta-light", `${nosferatu.id}\n`]);
+    });
+
+    test("preferences include saves that have not reached the file", async () => {
+      const { b, a, read } = hostOf(DEFAULTS);
+      const write = a.fs.write;
+      const during: unknown[] = [];
+      a.fs.write = async (path, data) => {
+        during.push(b.preferences().light_theme);
+        return write(path, data);
+      };
+      const saving = b.save({ light_theme: tokyo.id });
+      expect(b.preferences().light_theme).toBe(tokyo.id);
+      await saving;
+      expect(during).toEqual([tokyo.id]);
+      expect([b.preferences().light_theme, read().light_theme]).toEqual([tokyo.id, tokyo.id]);
+    });
+
+    test("a repeated Restore Defaults keeps the first values", () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id, panels_opacity: 20 };
+      const first = undoPlan(own, DEFAULTS, "appearance", nosferatu, own)!;
+      expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", nosferatu, DEFAULTS, first)).toEqual(first);
+      expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", FIXTURE_THEMES.find((t) => t.id === "aresta-light")!, DEFAULTS, first)).toBe(first);
+      expect(undoPlan(DEFAULTS, DEFAULTS, "dock", nosferatu, DEFAULTS)).toBe(null);
+    });
+  });
+
+  test("Restore Defaults twice with a held shortcut keeps Undo for the first click", async () => {
+    const app = await open("App.tsx", { ...DESKTOP, platform: "linux" });
+    const record = async (label: string, keys: string) => {
+      await app.press(`label:Edit ${label}`);
+      await app.waitFor(`label:${label} shortcut`);
+      for (let tries = 0; tries < 20 && !app.shows(`label:Edit ${label}`); tries++) {
+        await wait(50);
+        await app.keyboard.press(keys);
+      }
+      await app.waitFor(`label:Edit ${label}`);
+    };
+    await app.press("text:Shortcuts");
+    await app.waitFor("label:Edit Quit app");
+    await record("Quit app", "ctrl+alt+x");
+    await app.press("text:App Switcher");
+    await app.waitFor("label:Edit Switch apps");
+    await record("Switch apps", "cmd+q");
+    await app.press("text:Shortcuts");
+    await app.waitFor("label:Edit Quit app");
+    await app.press("role:switch[Use Cycle windows]");
+    await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "false");
+    for (let click = 0; click < 2; click++) {
+      await app.press("role:button[Restore Defaults]");
+      await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "true");
+      await app.waitFor("text:Defaults restored");
+      expect(app.texts().some((text) => text.includes("already in use"))).toBe(true);
+      expect(app.enabled("role:button[Restore Defaults]")).toBe(true);
     }
+    await app.press("role:button[Undo]");
+    await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+  });
+
+  test("switching authorization dismisses Undo", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Authorization");
+    await app.waitFor("text:Command details");
+    await app.press("role:switch[Show the original system message]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    await app.press("role:button[Restore Defaults]");
+    await app.waitFor("text:Defaults restored");
+    await app.press("role:switch[Use the Aresta authorization dialog]");
+    await app.waitUntil(() => node(app, "switch", "Use the Aresta authorization dialog")?.checked === "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
   });
 
   test("the Desktops note describes the preview only while it shows desktops", async () => {
