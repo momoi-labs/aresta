@@ -79,7 +79,7 @@ export const ptBR: SiteCopy = {
         heading: "Uma barra superior discreta",
         body: "Substitui a barra do Omarchy pelo botão de menu, nome do app ativo, relógio e seus widgets de status.",
         points: [
-          "Workspaces opcionais em números ou pontos",
+          "Desktops opcionais em números ou pontos",
           "Usa a cor de texto do tema e desfoca o fundo por padrão",
           "Usa SF Pro se disponível. Caso contrário, usa Inter ou Noto Sans"
         ],

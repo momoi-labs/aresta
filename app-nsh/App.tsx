@@ -12,7 +12,7 @@ import {
   setKisoAppearance,
   type NavItem,
 } from "kiso-nsh";
-import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Dependency, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
+import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, FIXTURE_NOW, formatShortcutKeys, fullAnsi, themeCount, luminance, PAGES, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, savedApp, screenSize, shortcutConflict, uiSwatches, searchHits, SECTIONS, sectionMatches, themeName, validTime, type AppSummary, type DesktopApp, type DoctorCheck, type Dependency, type Group, type OmarchyTheme, type Requires, type Row as RowSpec, type Settings, type Value } from "./data";
 import { activeTheme as liveTheme, bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, createAuthorizationStatus, type AuthorizationState } from "./authorization";
@@ -30,7 +30,7 @@ import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProp
 import { pluginMissing } from "./plugins";
 import { createPreviewMotion } from "./preview-motion";
 import { createRefresh, sameValue } from "./refresh";
-import { atDefaults, restorePlan } from "./restore";
+import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -54,6 +54,7 @@ export function App() {
   const rootWidth = signal(1040);
   const shortcutError = signal("");
   const notice = signal<{ key: string; text: string }>({ key: "", text: "" });
+  const undo = signal<UndoPlan | null>(null);
   const now = signal(clock());
   const checkedAt = signal(clock());
   const showPassed = signal(false);
@@ -94,7 +95,13 @@ export function App() {
     if (!transferring) failure.set(message.text);
   };
   const actions = hostActions();
-  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert: (values) => settings.set({ ...settings(), ...values }) }));
+  const revert = (values: Settings) => {
+    settings.set({ ...settings(), ...values });
+    undo.set(dropReverted(undo(), values));
+  };
+  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert }));
+  let preferences = () => snapshot().settings;
+  void backend.then((b) => (preferences = b.preferences));
   const showAuthorization = (state: AuthorizationState) => {
     authorization.set(state);
     settings.set({ ...settings(), authorization_enabled: state === "on" || state === "external" });
@@ -106,24 +113,19 @@ export function App() {
     await authorizationStatus.refresh(() => b.authorization());
   };
   const switchAuthorization = async (on: boolean) => {
-    if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
     if (authorizing()) return;
+    undo.set(null);
+    if (snapshot().source !== "host") return showAuthorization(on ? "on" : "off");
     failure.set("");
     const b = await backend;
     await authorizationStatus.change(() => b.switchAuthorization(on), () => b.authorization());
   };
-  const persist = (before: Settings, next: Settings) =>
-    void backend.then((b) => {
-      const changed = Object.keys(next).filter((key) => !sameValue(before[key], next[key]));
-      const mode = changed.filter((key) => key === "appearance_auto" || key === "appearance_mode");
-      for (const key of changed) if (!mode.includes(key)) void b.change(next, key);
-      if (mode.length) void b.applyMode(next, before);
-    });
   const update = (next: Settings) => {
     const before = settings();
+    if (Object.keys(next).some((key) => !sameValue(before[key], next[key]))) undo.set(null);
     failure.set("");
     settings.set(next);
-    persist(before, next);
+    void backend.then((b) => persistChanges(b, before, next));
   };
   const firstWallpaper = () => gallery().sources.find((source) => source.detail === "from the theme")?.items[0]?.id ?? gallery().current;
   const { loadGallery, recheck, rescan } = createRefresh({
@@ -249,6 +251,10 @@ export function App() {
   effect(() => {
     section();
     untracked(() => galleryExpanded.set([]));
+  });
+  effect(() => {
+    section();
+    untracked(() => undo.set(null));
   });
   effect(() => {
     section();
@@ -398,9 +404,22 @@ export function App() {
   function restoreSection() {
     const r = restorePlan(settings(), section(), restoring());
     const retheme = r.retheme;
+    const plan = undoPlan(settings(), r.next, section(), activeTheme(), preferences(), undo());
     update(r.next);
     if (retheme) void backend.then((b) => b.change({ ...r.next, appearance_mode: retheme === "dark_theme" ? "dark" : "light" }, retheme));
     notice.set(r.held.length ? { key: "restore", text: `${r.held.map((b) => formatShortcutKeys(b).join("+")).join(", ")} ${r.held.length > 1 ? "are" : "is"} already in use, so ${r.held.length > 1 ? "those shortcuts were" : "that shortcut was"} not restored` } : { key: "", text: "" });
+    undo.set(plan);
+  }
+
+  function undoRestore() {
+    const last = undo();
+    if (!last) return;
+    const before = settings();
+    undo.set(null);
+    failure.set("");
+    settings.set({ ...before, ...last.values });
+    void backend.then((b) => persistUndo(b, before, last));
+    if (notice().key === "restore") notice.set({ key: "", text: "" });
   }
 
   function shortcutControl(row: RowSpec, key: string, disabled: () => boolean) {
@@ -455,7 +474,10 @@ export function App() {
       await b.addPhoto();
     } else {
       const folders = await b.addFolder();
-      if (folders) settings.set({ ...settings(), wallpaper_folders: folders });
+      if (folders) {
+        undo.set(null);
+        settings.set({ ...settings(), wallpaper_folders: folders });
+      }
     }
     await loadGallery();
   }
@@ -588,9 +610,8 @@ export function App() {
     if (row.type === "appearance") return appearanceHint();
     if (row.type === "theme") {
       const dark = row.key === "dark_theme";
-      const n = themes().filter((t) => t.light !== dark).length;
       const missing = !themes().some((t) => t.id === str(row.key ?? ""));
-      return missing ? `${themeName(str(row.key ?? ""))} is saved but its files are not readable here` : `${n} ${dark ? "dark" : "light"} theme(s) installed`;
+      return missing ? `${themeName(str(row.key ?? ""))} is saved but its files are not readable here` : themeCount(themes(), dark);
     }
     if (row.type === "time" && !validTime(str(row.key ?? ""))) return "Use 24-hour HH:mm, like 07:00";
     if (row.type === "shortcut" && editing() === row.key) return shortcutError() || "Esc cancels. Backspace removes the shortcut.";
@@ -637,7 +658,7 @@ export function App() {
     });
     const { dependency } = group;
     if (dependency) items.splice(1, 0, { shown: () => dependencyUnmet(group), render: () => dependencyNotice(dependency), faded: () => false, undivided: false });
-    return <LiveCard title={group.title} note={group.note} items={items} />;
+    return <LiveCard title={group.title} note={typeof group.note === "function" ? group.note(shown) : group.note} items={items} />;
   }
 
   function dependencyNotice(dependency: Dependency) {
@@ -802,19 +823,13 @@ export function App() {
         </View>
       );
     };
-    const button = (label: string, size: string, onPress: () => void, name = label) => (
-      <BaseButton accessibilityLabel={name} onPress={onPress} class={`shrink-0 items-center justify-center border hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring ${size}`}>
-        <Text class="mb-px text-[12px] text-foreground whitespace-nowrap">{label}</Text>
-      </BaseButton>
-    );
-    const large = "h-7 px-2.5 rounded-[7px] bg-muted border-foreground/[0.064]";
     const revertedRow = (entry: RevertedToggle) => (
       <View class="min-h-12 py-2 px-3 flex-row items-center gap-3.5">
         <View class="flex-1 min-w-0 gap-0.5">
           <Text class="text-[13px] leading-[18px] text-foreground truncate">{`${TOGGLES[entry.toggle].label} turned off`}</Text>
           <Text class="text-[11px] leading-[15px] text-muted-foreground" numberOfLines={1} style={{ textOverflow: "ellipsis-middle" }}>{`Backup: ${entry.shown}`}</Text>
         </View>
-        {button("Undo", "h-[26px] px-[11px] rounded-[7px] bg-muted border-foreground/[0.064]", () => void undoTurnOff(entry), `Undo ${TOGGLES[entry.toggle].label}`)}
+        <ActionButton label="Undo" accessibilityLabel={`Undo ${TOGGLES[entry.toggle].label}`} onPress={() => void undoTurnOff(entry)} />
       </View>
     );
     const issue = (c: DoctorCheck) => (
@@ -827,7 +842,7 @@ export function App() {
               <Text class="text-[12px] leading-[17px] text-muted-foreground">{c.detail}</Text>
             </View>
           </View>
-          {c.toggle ? button(`Turn Off ${TOGGLES[c.toggle].label}`, "h-[26px] px-2 rounded-[7px] bg-muted border-foreground/[0.064]", () => void turnOff(c.toggle ?? "")) : null}
+          {c.toggle ? <ActionButton label={`Turn Off ${TOGGLES[c.toggle].label}`} onPress={() => void turnOff(c.toggle ?? "")} /> : null}
         </View>
         {c.affects?.length ? (
           <View class="pl-7 gap-1">
@@ -843,7 +858,7 @@ export function App() {
         {c.command && !c.toggle ? (
           <View class="ml-7 min-h-[34px] pl-[9px] pr-1 py-1 rounded-[6px] bg-muted border border-foreground/[0.064] flex-row items-center gap-2.5">
             <Text class="flex-1 min-w-0 mb-px font-mono text-[12px] text-foreground">{c.command}</Text>
-            {button("Copy", "h-6 px-2 rounded-[6px] bg-secondary border-foreground/[0.046]", () => void copyCommand(c.command ?? ""), `Copy ${c.command}`)}
+            <ActionButton label="Copy" accessibilityLabel={`Copy ${c.command}`} onPress={() => void copyCommand(c.command ?? "")} />
           </View>
         ) : null}
       </View>
@@ -863,8 +878,8 @@ export function App() {
                 </View>
               </View>
               <View class="flex-row flex-wrap gap-2 justify-end">
-                {button("Copy Report", large, () => void copyReport())}
-                {button("Check Again", large, () => void rescan())}
+                <ActionButton label="Copy Report" onPress={() => void copyReport()} />
+                <ActionButton label="Check Again" onPress={() => void rescan()} />
               </View>
             </View>,
           ]}
@@ -905,8 +920,8 @@ export function App() {
                   <Text class="text-[12px] leading-[17px] text-muted-foreground">Export your Aresta settings and plugin choices to a file, or import them from one. Import keeps a copy of your current settings first.</Text>
                 </View>
                 <View class="flex-row gap-2">
-                  {button("Export…", large, () => void backend.then((b) => moveSettings(() => b.exportSettings())))}
-                  {button("Import…", large, () => void importSettings())}
+                  <ActionButton label="Export…" onPress={() => void backend.then((b) => moveSettings(() => b.exportSettings()))} />
+                  <ActionButton label="Import…" onPress={() => void importSettings()} />
                 </View>
               </View>
               {() => {
@@ -1034,7 +1049,15 @@ export function App() {
         ) : null}
         {(SECTIONS.find((s) => s.id === id) ?? SECTIONS[0]).groups.map((g) => renderGroup(g))}
         {() => (notice().key === "restore" ? <Text class="px-2.5 text-[12px] leading-[17px] text-danger">{notice().text}</Text> : null)}
-        <View class="flex-row justify-end gap-2.5">
+        <View class="flex-row flex-wrap items-center justify-end gap-2.5">
+          {() =>
+            undo() ? (
+              <View class="flex-row items-center gap-2.5" accessibilityLabel="Defaults restored">
+                <Text class="text-[13px] leading-[18px] text-muted-foreground">Defaults restored</Text>
+                <ActionButton label="Undo" onPress={undoRestore} />
+              </View>
+            ) : null
+          }
           <ActionButton label="Restore Defaults" disabled={atDefaults(settings(), section(), restoring()) || !restorable()} onPress={restoreSection} />
         </View>
       </View>

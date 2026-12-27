@@ -291,6 +291,8 @@ function drawStockDock(cx: Draw, p: PreviewProps, w: number, h: number) {
   });
 }
 
+const DOCK_HANDLE = 128;
+
 export function drawDock(cx: Draw, p: PreviewProps, w: number, h: number) {
   if (!on(p.s, "plugin_dock")) return drawStockDock(cx, p, w, h);
   const dark = lightness(p.t.background) < 0.5;
@@ -318,7 +320,14 @@ export function drawDock(cx: Draw, p: PreviewProps, w: number, h: number) {
     } else rounded(cx, at, y + 3 + tile * 0.08, 1, tile * 0.84, 0, dark ? white(0.24) : black(0.2));
     at += size + gap;
   });
+  const hidden = on(p.s, "dock_autohide") ? p.motion.dockHidden() : 0;
+  if (hidden > 0) rounded(cx, (w - DOCK_HANDLE) / 2, h - 11, DOCK_HANDLE, 6, 3, dark ? white(0.45 * hidden) : white(0.7 * hidden), dark ? black(0.35 * hidden) : black(0.3 * hidden));
   cx.restore();
+}
+
+export function dockCaption(s: Settings) {
+  if (!on(s, "plugin_dock")) return "Omarchy's dock";
+  return on(s, "dock_autohide") ? "Hover the preview to show the hidden Dock" : "";
 }
 
 export function dockHover(p: PreviewProps) {
@@ -328,7 +337,7 @@ export function dockHover(p: PreviewProps) {
 
 export function DockPreview(p: PreviewProps) {
   cleanup(() => p.motion.moveDock(on(p.s, "dock_autohide"), false));
-  return <Stage {...stageProps(p)} {...dockHover(p)} label="Dock preview" height={150} caption={stockCaption(p, "plugin_dock", "Omarchy's dock")} draw={(cx, w, h) => drawDock(cx, p, w, h)} />;
+  return <Stage {...stageProps(p)} {...dockHover(p)} label="Dock preview" height={150} caption={() => dockCaption(p.s)} draw={(cx, w, h) => drawDock(cx, p, w, h)} />;
 }
 
 const MENU: { icon: Glyph; label: string; menu: boolean }[] = [

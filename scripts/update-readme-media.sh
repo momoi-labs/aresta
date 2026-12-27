@@ -579,7 +579,7 @@ target_menu_bar() {
   focus "$SETTINGS"
   click 316 217
   hypr "hl.dsp.cursor.move({ x = 620, y = 290 })"
-  sleep 0.6
+  sleep 1.4
   record
   sleep 0.6
   glide 620 290 935 148 280
@@ -807,6 +807,9 @@ target_themes() {
   sleep 1
   shot "$WORK/light.ppm"
   set_theme aresta-dark
+  focus "$WRITER"
+  sleep 0.3
+  focus "$SETTINGS"
   sleep 2.5
   shot "$WORK/dark.ppm"
   magick "$WORK/light.ppm" \

@@ -324,7 +324,7 @@ The optional Linux app uses GTK 4, nsh and kiso-nsh.
 
 Turning a part off restores Omarchy's own behavior. **Restore Defaults** resets
 a page's settings and is active when a resettable setting differs from its
-default.
+default. An **Undo** button lets you revert the reset.
 
 Changes apply at once. The app saves them to
 `~/.config/aresta/settings.toml`, which the Hyprland config and shell plugins

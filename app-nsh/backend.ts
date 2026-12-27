@@ -162,6 +162,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   const known = () => saved().catch(() => confirmed);
 
   let batch: { changes: Settings; requests: number[]; edits: Settings | null } | null = null;
+  let flushing: Settings = {};
+  const preferences = (): Settings => ({ ...confirmed, ...flushing, ...batch?.changes });
   let importing: { edits: Settings; since: number } | null = null;
   let settled = 0;
   const settledAt: Record<string, number> = {};
@@ -222,6 +224,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const wait = lastSave + SAVE_GAP - Date.now();
     if (wait > 0) await gap(wait);
     if (batch === mine) batch = null;
+    flushing = changes;
     try {
       const next = withAutoThemes({ ...(await saved()), ...changes });
       await writeAtomic(a, settingsPath, serialize(next));
@@ -233,6 +236,7 @@ export function createBackend(a: HostActions, events: BackendEvents) {
       events.revert?.(Object.fromEntries(Object.keys(changes).filter((key) => !(key in (batch?.changes ?? {}))).map((key) => [key, kept[key]])));
       throw failedAt("save", settingsPath, error);
     } finally {
+      flushing = {};
       settleKeys(Object.keys(changes));
     }
     lastSave = Date.now();
@@ -398,6 +402,11 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const target = () => String(((settledAt[key] ?? 0) > since ? confirmed : next)[key]);
     const done = kept && (await track(auto ? runAuto(mine) : applyTheme(target, mine)));
     if (!done && !replaced(mine)) events.revert?.({ appearance_mode: before.appearance_mode });
+  };
+
+  const restoreTheme = async (preferred: Settings, slug: string) => {
+    const mine = claim();
+    if (await save(preferred, mine)) await track(applyTheme(() => slug, mine));
   };
 
   let plugins: Promise<unknown> = Promise.resolve();
@@ -632,7 +641,9 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     save,
     record,
     gallery,
+    preferences,
     applyMode: (next: Settings, before: Settings) => hold(applyMode(next, before)),
+    restoreTheme: (preferred: Settings, slug: string) => hold(restoreTheme(preferred, slug)),
     change: (settings: Settings, key: string) => hold(change(settings, key)),
     addPhoto: () =>
       ask(a.openFile("image"), async (photo) => {

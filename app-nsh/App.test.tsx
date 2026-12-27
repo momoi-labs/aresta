@@ -1,8 +1,8 @@
 import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides, KISO_NSH_THEMES } from "kiso-nsh";
-import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
+import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeCount, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
+import { dockCaption, dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
 import { badgeInk, contrast, drawCorner, drawWindow, elevatedSurface, inkOn, lightsRow, linkColor, mutedColor, palette, softShadow } from "./drawing";
@@ -14,11 +14,12 @@ import { failedRun, memoryActions, xdgRoot, type MemoryActions } from "./actions
 import { authorizationStatus, createAuthorizationStatus, type AuthorizationState } from "./authorization";
 import { chooseMode, createBackend, writeAtomic, type Backend, type Gallery, type Message } from "./backend";
 import { createRefresh } from "./refresh";
-import { chordFromKey, gridKeyIndex } from "./ui";
+import { chordFromKey, gridKeyIndex, rangeText } from "./ui";
+import { SECTION_ICONS } from "./section-icons";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
-import { atDefaults, restorePlan, themeOff } from "./restore";
+import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
 import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -3278,5 +3279,379 @@ describe("aresta-settings UX standard", () => {
     await app.press("role:button[Restore Defaults]");
     await app.waitUntil(() => node(app, "switch", "Show window shadows")?.checked === "true");
     expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
+  });
+
+  test("Undo after Restore Defaults brings back the section's values", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    const switched = (name: string, value: string) => app.waitUntil(() => node(app, "switch", name)?.checked === value);
+    await app.press("text:Windows");
+    await app.waitFor("text:Corners");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    await app.press("role:switch[Show window shadows]");
+    await app.press("role:switch[Rounded corners]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    const restore = async () => {
+      await app.press("role:button[Restore Defaults]");
+      await app.waitFor("text:Defaults restored");
+      await switched("Show window shadows", "true");
+      await switched("Rounded corners", "true");
+    };
+    await restore();
+    await app.press("role:button[Undo]");
+    await switched("Show window shadows", "false");
+    await switched("Rounded corners", "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(true);
+
+    await restore();
+    await app.press("role:switch[Show window shadows]");
+    await switched("Show window shadows", "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+
+    await restore();
+    await app.press("text:Dock");
+    await app.waitFor("label:Dock preview");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    await app.press("text:Windows");
+    await app.waitFor("text:Corners");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+    expect(node(app, "switch", "Show window shadows")?.checked).toBe("true");
+  });
+
+  test("Undo after Restore Defaults brings back the Appearance theme", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("role:button[Light theme]");
+    await app.waitFor("label:Theme Nosferatu Light");
+    await app.press("label:Theme Nosferatu Light");
+    await app.waitFor("text:Nosferatu Light · L 0.88");
+    await app.press("role:button[Restore Defaults]");
+    await app.waitFor("text:Aresta Light · L 1.00");
+    await app.press("role:button[Undo]");
+    await app.waitFor("text:Nosferatu Light · L 0.88");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+  });
+
+  describe("Undo on the host", () => {
+    const [nosferatu, tokyo] = ["nosferatu-light", "tokyo-light"].map((id) => ({ ...FIXTURE_THEMES[0], id, name: id, light: true }));
+    const snapOf = (own: Settings) => ({ ...HOST, settings: own, themes: [...FIXTURE_THEMES.filter((t) => t.id !== nosferatu.id), nosferatu, tokyo], current: nosferatu, currentName: nosferatu.id });
+    const hostOf = (own: Settings) => {
+      const host = backendOn({ [SETTINGS_FILE]: serialize(own), [THEME_NAME]: `${nosferatu.id}\n`, [`${THEMES}/${nosferatu.id}/colors.toml`]: "", [`${THEMES}/${tokyo.id}/colors.toml`]: "" });
+      host.b.confirm(own);
+      return { ...host, applied: () => host.commands().filter((line) => line.startsWith("omarchy-theme-set")).map((line) => line.split(" ")[1]), read: () => ({ ...DEFAULTS, ...readSettings(host.saved()) }) };
+    };
+    const restoreOn = (b: Backend, before: Settings, snap: HostSnapshot) => {
+      const { next, retheme } = restorePlan(before, "appearance", { snap, live: nosferatu, wallpaper: "" });
+      const plan = undoPlan(before, next, "appearance", nosferatu, b.preferences())!;
+      return { next, retheme, plan, work: persistChanges(b, before, next) };
+    };
+
+    test("a live theme that was never saved comes back without becoming the preference", async () => {
+      for (const light_theme of ["aresta-light", tokyo.id, ""]) {
+        for (const appearance_auto of light_theme ? [false, true] : [false]) {
+          const own: Settings = { ...DEFAULTS, light_theme, appearance_auto, panels_opacity: 20 };
+          const snap = snapOf(own);
+          const shown = bootState(snap, DEFAULTS).settings;
+          expect(shown.light_theme).toBe(nosferatu.id);
+          const { b, a, applied, read, said, reverts } = hostOf(own);
+          const { next, plan, work } = restoreOn(b, shown, snap);
+          expect([plan.values.light_theme, plan.saves.light_theme, plan.theme]).toEqual([nosferatu.id, light_theme, nosferatu.id]);
+          await work;
+          await b.idle();
+          expect([read().light_theme, read().panels_opacity, read().appearance_auto]).toEqual(["aresta-light", 70, false]);
+          expect(a.files.get(THEME_NAME)).toBe("aresta-light\n");
+          await persistUndo(b, next, plan);
+          await b.idle();
+          expect([read().light_theme, read().panels_opacity, read().appearance_auto]).toEqual([light_theme || (appearance_auto ? "aresta-light" : ""), 20, appearance_auto]);
+          expect(applied()).toEqual(["aresta-light", nosferatu.id]);
+          expect([said.filter((message) => message.failed), reverts]).toEqual([[], []]);
+        }
+      }
+    });
+
+    test("a saved theme and a different live theme both come back", async () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id, panels_opacity: 20 };
+      for (const waits of [true, false]) {
+        const { b, a, applied, read } = hostOf(own);
+        const { next, plan, work } = restoreOn(b, own, snapOf(own));
+        if (waits) await work;
+        await persistUndo(b, next, plan);
+        await Promise.all([work, b.idle()]);
+        expect([read().light_theme, read().panels_opacity]).toEqual([tokyo.id, 20]);
+        expect(a.files.get(THEME_NAME)).toBe(`${nosferatu.id}\n`);
+        expect(applied().includes(tokyo.id)).toBe(false);
+      }
+    });
+
+    test("a theme picked right after Undo wins", async () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id };
+      const { b, a, read } = hostOf(own);
+      const { next, plan, work } = restoreOn(b, own, snapOf(own));
+      await work;
+      const undone = persistUndo(b, next, plan);
+      await Promise.all([undone, b.change({ ...own, light_theme: "aresta-light" }, "light_theme")]);
+      await b.idle();
+      expect([read().light_theme, a.files.get(THEME_NAME)]).toEqual(["aresta-light", "aresta-light\n"]);
+    });
+
+    test("restoring only the live theme can be undone", async () => {
+      const own: Settings = { ...DEFAULTS };
+      const { b, a, read } = hostOf(own);
+      const { next, retheme, plan } = restoreOn(b, own, snapOf(own));
+      expect([retheme, plan]).toEqual(["light_theme", { values: {}, saves: { light_theme: "aresta-light" }, theme: nosferatu.id }]);
+      await b.change(next, retheme!);
+      await persistUndo(b, next, plan);
+      expect([read().light_theme, a.files.get(THEME_NAME)]).toEqual(["aresta-light", `${nosferatu.id}\n`]);
+    });
+
+    test("preferences include saves that have not reached the file", async () => {
+      const { b, a, read } = hostOf(DEFAULTS);
+      const write = a.fs.write;
+      const during: unknown[] = [];
+      a.fs.write = async (path, data) => {
+        during.push(b.preferences().light_theme);
+        return write(path, data);
+      };
+      const saving = b.save({ light_theme: tokyo.id });
+      expect(b.preferences().light_theme).toBe(tokyo.id);
+      await saving;
+      expect(during).toEqual([tokyo.id]);
+      expect([b.preferences().light_theme, read().light_theme]).toEqual([tokyo.id, tokyo.id]);
+    });
+
+    test("a repeated Restore Defaults keeps the first values", () => {
+      const own: Settings = { ...DEFAULTS, light_theme: tokyo.id, panels_opacity: 20 };
+      const first = undoPlan(own, DEFAULTS, "appearance", nosferatu, own)!;
+      expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", nosferatu, DEFAULTS, first)).toEqual(first);
+      expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", FIXTURE_THEMES.find((t) => t.id === "aresta-light")!, DEFAULTS, first)).toBe(first);
+      expect(undoPlan(DEFAULTS, DEFAULTS, "dock", nosferatu, DEFAULTS)).toBe(null);
+    });
+  });
+
+  describe("Undo with settings.toml", () => {
+    const own: Settings = { ...DEFAULTS, appearance_auto: true, appearance_auto_schedule: "custom", appearance_auto_light: "08:30", panels_opacity: 20 };
+    const home = "/aresta-test";
+    const file = `${home}/.config/aresta/settings.toml`;
+    const disk = (a: MemoryActions) => readSettings(String(a.files.get(file)));
+    const openSaved = async (settings: Settings) => {
+      const a = memoryActions(home, { [file]: serialize(settings) });
+      const app = await open("./App.tsx", {
+        width: 1280,
+        height: 860,
+        platform: "linux",
+        modules: {
+          os: { homedir: home },
+          "fs/promises": {
+            readFile: (path: string) => a.fs.text(path),
+            readdir: (path: string) => a.fs.list(path),
+            writeFile: (path: string, data: string) => a.fs.write(path, data),
+            rename: (from: string, to: string) => a.fs.rename(from, to),
+            mkdir: async () => undefined,
+            unlink: (path: string) => a.fs.remove(path),
+          },
+        },
+      });
+      return { app, a };
+    };
+
+    test("a saved time comes back when an unfinished one was on screen", async () => {
+      const { app, a } = await openSaved(own);
+      const time = () => app.value("label:Light at");
+      await app.waitFor("label:Light at");
+      await app.waitUntil(() => time() === "08:30");
+      await app.clear("label:Light at");
+      await app.type("label:Light at", "08:");
+      await app.waitUntil(() => time() === "08:");
+      expect(disk(a).appearance_auto_light).toBe("08:30");
+      await app.press("role:button[Restore Defaults]");
+      await app.waitFor("text:Defaults restored");
+      await app.waitUntil(() => disk(a).appearance_auto_light === "07:00");
+      await app.press("role:button[Undo]");
+      await app.waitUntil(() => disk(a).appearance_auto_light === "08:30");
+      expect(time()).toBe("08:");
+      expect(app.texts().includes("Defaults restored")).toBe(false);
+    });
+
+    test("only an unfinished time falls back to the saved one", () => {
+      const live = FIXTURE_THEMES.find((t) => t.id === DEFAULTS.light_theme)!;
+      const saves = (light: string, dark: string, saved: Settings) => undoPlan({ ...DEFAULTS, appearance_auto_light: light, appearance_auto_dark: dark }, DEFAULTS, "appearance", live, { ...DEFAULTS, ...saved })?.saves;
+      expect(saves("06:15", "2", { appearance_auto_light: "08:30", appearance_auto_dark: "21:00" })).toEqual({ appearance_auto_light: "06:15", appearance_auto_dark: "21:00" });
+      expect(saves("08:", "19:00", {})).toEqual({});
+    });
+
+    test("a restore that could not be saved brings the values back and drops Undo", async () => {
+      const { app, a } = await openSaved({ ...DEFAULTS, shadow_enabled: false });
+      const switched = (value: string) => app.waitUntil(() => node(app, "switch", "Show window shadows")?.checked === value);
+      await app.press("text:Windows");
+      await app.waitFor("text:Corners");
+      await switched("false");
+      let refused = 0;
+      a.fs.rename = async () => {
+        refused++;
+        throw new Error("disk full");
+      };
+      await app.press("role:button[Restore Defaults]");
+      await app.waitUntil(() => refused === 1);
+      await switched("false");
+      await app.waitUntil(() => !app.shows("text:Defaults restored"));
+      expect(app.shows("role:button[Undo]")).toBe(false);
+      expect(disk(a).shadow_enabled).toBe(false);
+    });
+
+    test("Undo keeps the settings that a failed save did not revert", () => {
+      const plan = { values: { panels_opacity: 20, light_theme: "tokyo-light" }, saves: { panels_opacity: 20, light_theme: "aresta-light" }, theme: "tokyo-light" };
+      const rest = dropReverted(plan, { light_theme: "aresta-light" });
+      expect(rest).toEqual({ values: { panels_opacity: 20 }, saves: { panels_opacity: 20 }, theme: null });
+      expect(dropReverted(plan, { appearance_mode: "light" })).toEqual(plan);
+      expect(dropReverted(rest, { panels_opacity: 20 })).toBe(null);
+      expect(dropReverted(null, { panels_opacity: 20 })).toBe(null);
+    });
+  });
+
+  test("Restore Defaults twice with a held shortcut keeps Undo for the first click", async () => {
+    const app = await open("App.tsx", { ...DESKTOP, platform: "linux" });
+    const record = async (label: string, keys: string) => {
+      await app.press(`label:Edit ${label}`);
+      await app.waitFor(`label:${label} shortcut`);
+      for (let tries = 0; tries < 20 && !app.shows(`label:Edit ${label}`); tries++) {
+        await wait(50);
+        await app.keyboard.press(keys);
+      }
+      await app.waitFor(`label:Edit ${label}`);
+    };
+    await app.press("text:Shortcuts");
+    await app.waitFor("label:Edit Quit app");
+    await record("Quit app", "ctrl+alt+x");
+    await app.press("text:App Switcher");
+    await app.waitFor("label:Edit Switch apps");
+    await record("Switch apps", "cmd+q");
+    await app.press("text:Shortcuts");
+    await app.waitFor("label:Edit Quit app");
+    await app.press("role:switch[Use Cycle windows]");
+    await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "false");
+    for (let click = 0; click < 2; click++) {
+      await app.press("role:button[Restore Defaults]");
+      await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "true");
+      await app.waitFor("text:Defaults restored");
+      expect(app.texts().some((text) => text.includes("already in use"))).toBe(true);
+      expect(app.enabled("role:button[Restore Defaults]")).toBe(true);
+    }
+    await app.press("role:button[Undo]");
+    await app.waitUntil(() => node(app, "switch", "Use Cycle windows")?.checked === "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+  });
+
+  test("switching authorization dismisses Undo", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Authorization");
+    await app.waitFor("text:Command details");
+    await app.press("role:switch[Show the original system message]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    await app.press("role:button[Restore Defaults]");
+    await app.waitFor("text:Defaults restored");
+    await app.press("role:switch[Use the Aresta authorization dialog]");
+    await app.waitUntil(() => node(app, "switch", "Use the Aresta authorization dialog")?.checked === "false");
+    expect(app.texts().includes("Defaults restored")).toBe(false);
+  });
+
+  test("the Desktops note describes the preview only while it shows desktops", async () => {
+    const plain = "Desktops are the Hyprland workspaces of this monitor.";
+    const full = `${plain} In the preview: desktop 2 is current, 1 and 4 have windows, 3 and 5 are empty.`;
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Menu Bar");
+    await app.waitFor("text:Desktops");
+    const shows = (text: string) => app.waitUntil(() => app.texts().includes(text));
+    await shows(plain);
+    expect(app.texts().includes(full)).toBe(false);
+    await app.press("role:switch[Show desktops in the menu bar]");
+    await shows(full);
+    expect(app.texts().includes(plain)).toBe(false);
+    await app.press("role:switch[Show desktops in the menu bar]");
+    await shows(plain);
+    expect(app.texts().includes(full)).toBe(false);
+  });
+
+  test("an auto-hidden Dock leaves a handle and a caption in the preview", async () => {
+    const [w, h] = [680, 150];
+    const handles = (s: Settings, motion: object) => {
+      const found: number[][] = [];
+      const colors: string[] = [];
+      const cx = new Proxy({} as Record<string, unknown>, {
+        get: (target, key: string) => (key === "roundRect" ? (x: number, y: number, width: number, height: number) => (y > h - 12 && height < 8 && width > 100 ? found.push([x, y, width, height]) : undefined) : key in target ? target[key] : () => undefined),
+        set: (target, key: string, value) => {
+          if (key === "strokeStyle" && found.length) colors.push(value);
+          target[key] = value;
+          return true;
+        },
+      });
+      drawDock(cx as never, previewProps({ s, motion }), w, h);
+      for (const [x, y, width, height] of found) expect([x >= 1, x + width <= w - 1, y + height <= h - 1]).toEqual([true, true, true]);
+      return { count: found.length, color: colors[0] };
+    };
+    const auto = { ...DEFAULTS, dock_autohide: true };
+    const at = (hidden: number) => ({ dockHidden: () => hidden });
+    expect(handles(auto, at(1)).count).toBe(2);
+    expect(handles(auto, at(0)).count).toBe(0);
+    expect(handles(DEFAULTS, at(1)).count).toBe(0);
+    expect(handles({ ...auto, plugin_dock: false }, at(1)).count).toBe(0);
+    expect(handles(auto, at(0.5)).color === handles(auto, at(1)).color).toBe(false);
+    const motion = createPreviewMotion(() => auto);
+    motion.moveDock(true, false);
+    const hover = dockHover(previewProps({ s: auto, motion }));
+    hover.onMouseEnter();
+    for (let i = 0; i < 400 && motion.dockHidden() > 0; i++) await wait(5);
+    expect(handles(auto, motion).count).toBe(0);
+    hover.onMouseLeave();
+    for (let i = 0; i < 400 && motion.dockHidden() < 1; i++) await wait(5);
+    expect(handles(auto, motion).count).toBe(2);
+
+    const caption = "Hover the preview to show the hidden Dock";
+    expect([dockCaption(auto), dockCaption(DEFAULTS), dockCaption({ ...auto, plugin_dock: false })]).toEqual([caption, "", "Omarchy's dock"]);
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Dock");
+    await app.waitFor("label:Dock preview");
+    expect(app.texts().includes(caption)).toBe(false);
+    await app.press("role:switch[Automatically hide and show the Dock]");
+    await app.waitFor(`text:${caption}`);
+    await app.press("role:switch[Use the Aresta Dock]");
+    await app.waitFor("text:Omarchy's dock");
+    expect(app.texts().includes(caption)).toBe(false);
+  });
+
+  test("the theme rows count installed themes in the right number", async () => {
+    const [light, dark] = [FIXTURE_THEMES.find((t) => t.light)!, FIXTURE_THEMES.find((t) => !t.light)!];
+    expect([themeCount([light], false), themeCount([light, light], false), themeCount([light], true), themeCount([light, dark], true)]).toEqual(["1 light theme installed", "2 light themes installed", "0 dark themes installed", "1 dark theme installed"]);
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor(`text:${themeCount(FIXTURE_THEMES, false)}`);
+    await app.waitFor(`text:${themeCount(FIXTURE_THEMES, true)}`);
+  });
+
+  test("every sidebar icon has its own colour and a readable white glyph", () => {
+    const order = SECTIONS.map((section) => SECTION_ICONS[section.id as keyof typeof SECTION_ICONS].color);
+    expect(new Set(order).size).toBe(order.length);
+    const channels = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+    order.forEach((color, i) => {
+      expect([color, contrast(color, "#ffffff") >= 3]).toEqual([color, true]);
+      if (i === 0) return;
+      const previous = channels(order[i - 1]);
+      expect([order[i - 1], color, Math.hypot(...channels(color).map((value, at) => value - previous[at])) >= 80]).toEqual([order[i - 1], color, true]);
+    });
+  });
+
+  test("values and units read the same in every control", async () => {
+    expect([rangeText(29, "px"), rangeText(24, "px"), rangeText(180, "ms"), rangeText(50, "%"), rangeText(3.1, undefined, 0.1), rangeText(4)]).toEqual(["29 px", "24 px", "180 ms", "50%", "3.1", "4"]);
+    const app = await open("App.tsx", DESKTOP);
+    const pages: [string, string, string[]][] = [
+      ["Menu Bar", "text:Desktops", ["29 px", "28 px", "50%", "120%"]],
+      ["Windows", "text:Corners", ["24 px", "1 px"]],
+      ["Quake Console", "text:Default app", ["24 px", "180 ms", "60%"]],
+    ];
+    for (const [page, ready, values] of pages) {
+      await app.press(`text:${page}`);
+      await app.waitFor(ready);
+      const texts = app.texts();
+      expect([page, ...values.filter((value) => !texts.includes(value))]).toEqual([page]);
+      expect([page, ...texts.filter((text) => /\d(px|ms)\b|\d %/.test(text))]).toEqual([page]);
+    }
   });
 });

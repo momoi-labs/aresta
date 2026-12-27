@@ -14,20 +14,20 @@ import search from "./assets/icons/search.svg";
 import windows from "./assets/icons/windows.svg";
 import doctor from "./assets/icons/doctor.svg";
 
-const SECTION_ICONS = {
+export const SECTION_ICONS = {
   appearance: { icon: appearance, color: "#1d1d1f" },
-  wallpaper: { icon: wallpaper, color: "#30a8c8" },
-  menubar: { icon: menubar, color: "#8e8e93" },
-  dock: { icon: dock, color: "#8e8e93" },
-  search: { icon: search, color: "#8e8e93" },
-  titlebars: { icon: titlebars, color: "#1d1d1f" },
+  wallpaper: { icon: wallpaper, color: "#0e87a5" },
+  menubar: { icon: menubar, color: "#5e5ce6" },
+  dock: { icon: dock, color: "#d2570a" },
+  search: { icon: search, color: "#c93a8f" },
+  titlebars: { icon: titlebars, color: "#55606e" },
   windows: { icon: windows, color: "#0a7aff" },
-  controlcenter: { icon: controlcenter, color: "#8e8e93" },
-  switcher: { icon: switcher, color: "#8e8e93" },
-  quake: { icon: quake, color: "#1d1d1f" },
-  animations: { icon: animations, color: "#5e5ce6" },
+  controlcenter: { icon: controlcenter, color: "#0f8a6d" },
+  switcher: { icon: switcher, color: "#9243c4" },
+  quake: { icon: quake, color: "#2e7d32" },
+  animations: { icon: animations, color: "#a8700a" },
   authorization: { icon: authorization, color: "#177dbe" },
-  keyboard: { icon: keyboard, color: "#8e8e93" },
+  keyboard: { icon: keyboard, color: "#8a5a44" },
   doctor: { icon: doctor, color: "#ff3b30" },
 };
 

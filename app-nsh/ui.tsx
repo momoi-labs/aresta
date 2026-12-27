@@ -8,8 +8,8 @@ import { pickerItems, type AppSummary, type DesktopApp, type OmarchyTheme, type 
 
 export function Card(props: { title?: string; note?: string; rows: JSX.Element[]; undivided?: number; class?: string }) {
   return (
-    <View class={`gap-2 ${props.class ?? ""}`}>
-      {props.title ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{props.title}</Text> : null}
+    <View class={`gap-2 ${props.title ? "pt-1.5" : ""} ${props.class ?? ""}`}>
+      {props.title ? <Text class="px-2.5 text-[14px] leading-[19px] font-bold text-foreground">{props.title}</Text> : null}
       {() => {
         const rows = props.rows.filter(Boolean);
         return rows.length ? (
@@ -39,8 +39,8 @@ export function LiveCard(props: { title?: string; note?: string; items: CardItem
   const visible = props.items.map((item) => computed(item.shown));
   const first = computed(() => visible.findIndex((shown) => shown()));
   return (
-    <View class="gap-2">
-      {props.title ? <Text class="px-2.5 text-[13px] leading-[18px] font-bold text-foreground">{props.title}</Text> : null}
+    <View class={`gap-2 ${props.title ? "pt-1.5" : ""}`}>
+      {props.title ? <Text class="px-2.5 text-[14px] leading-[19px] font-bold text-foreground">{props.title}</Text> : null}
       <View class="rounded-[12px] bg-card">
         {props.items.map((item, i) => (
           <View>
@@ -49,7 +49,7 @@ export function LiveCard(props: { title?: string; note?: string; items: CardItem
           </View>
         ))}
       </View>
-      {props.note ? <Text class="px-2.5 text-[12px] leading-[17px] text-muted-foreground">{props.note}</Text> : null}
+      {() => (props.note ? <Text class="px-2.5 text-[12px] leading-[17px] text-muted-foreground">{props.note}</Text> : null)}
     </View>
   );
 }
@@ -91,7 +91,7 @@ export function Toggle(props: { checked: boolean; disabled?: boolean; accessibil
       accessibilityLabel={props.accessibilityLabel}
       onChange={(e) => props.onChange(e.checked)}
       class="rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-      trackClass={`w-10 h-6 rounded-full p-[3px] justify-center ${props.disabled ? "bg-secondary/40 checked:bg-primary/40" : "bg-secondary checked:bg-primary"} transition-colors duration-150`}
+      trackClass={`w-10 h-6 rounded-full p-[2px] justify-center border checked:border-transparent ${props.disabled ? "bg-secondary/40 border-foreground/[0.08] checked:bg-primary/40" : "bg-secondary border-foreground/[0.16] checked:bg-primary"} transition-colors duration-150`}
       thumbClass={`rounded-full ${props.disabled ? "bg-white/40" : "bg-white"} w-[22px] h-[18px] ring-1 ${props.disabled ? "ring-black/6" : "ring-black/15"} checked:translate-x-3 transition-transform duration-150`}
     />
   );
@@ -165,7 +165,7 @@ export function InlineSlider(props: { value: number; min?: number; max?: number;
 export function InlineStepper(props: { value: number; min: number; max: number; unit?: string; disabled?: boolean; accessibilityLabel: string; onChange: (v: number) => void }) {
   const bounds = () => ({ min: props.min, max: props.max, step: 1 });
   const current = () => clampRangeValue(props.value, bounds());
-  const text = () => (props.unit ? `${current()} ${props.unit}` : String(current()));
+  const text = () => rangeText(current(), props.unit);
   const commit = (next: number | null) => {
     if (!props.disabled && next !== null && next !== current()) props.onChange(next);
   };
@@ -208,7 +208,7 @@ export function ActionButton(props: { label: string; accessibilityLabel?: string
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       disabled={props.disabled}
       onPress={() => props.onPress()}
-      class={`h-[26px] px-3 rounded-[7px] items-center justify-center border disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.primary ? "bg-primary border-primary" : "bg-muted border-foreground/[0.064] hover:bg-secondary"}`}
+      class={`shrink-0 h-[26px] px-3 rounded-[7px] items-center justify-center border disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.primary ? "bg-primary border-primary" : "bg-muted border-foreground/[0.064] hover:bg-secondary"}`}
     >
       <Text class={`text-[13px] whitespace-nowrap ${props.primary ? "text-primary-foreground font-medium" : "text-foreground"}`}>{props.label}</Text>
     </BaseButton>
@@ -516,9 +516,7 @@ export function Recorder(props: { label: string; error?: string; onCommit: (v: s
         <View class="w-2 h-2 rounded-full bg-[#ff5f57]" />
         <Text class={`text-[13px] font-medium ${props.error ? "text-danger" : "text-link"}`}>Type the new shortcut</Text>
       </View>
-      <BaseButton accessibilityLabel="Cancel" onPress={() => props.onCancel()} class="h-[26px] px-3 rounded-full bg-muted border border-foreground/[0.064] hover:bg-secondary items-center justify-center focus-visible:ring-2 focus-visible:ring-ring">
-        <Text class="text-[13px] font-medium text-foreground">Cancel</Text>
-      </BaseButton>
+      <ActionButton label="Cancel" onPress={() => props.onCancel()} />
     </View>
   );
 }
