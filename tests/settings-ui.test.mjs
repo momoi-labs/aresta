@@ -30,3 +30,22 @@ test("Settings buttons show a keyboard focus ring", () => {
 test("Settings text uses readable color tokens", () => {
   for (const name of ["App.tsx", "ui.tsx", "previews.tsx"]) assert.doesNotMatch(settingsSource(name), /text-subtle-foreground|text-foreground\/38|text-primary(?!-)/, name)
 })
+
+test("Settings group titles stand apart from row labels", () => {
+  const source = settingsSource("ui.tsx")
+  for (const name of ["Card", "LiveCard"]) {
+    const start = source.indexOf(`export function ${name}(`)
+    assert.notEqual(start, -1, name)
+    const card = source.slice(start, source.indexOf("\n}\n", start))
+    assert.match(card, /<View class=\{`gap-2 \$\{props\.title \? "pt-1\.5" : ""\}/, name)
+    assert.match(card, /props\.title \? <Text class="[^"]*text-\[14px\] leading-\[19px\] font-bold[^"]*">/, name)
+  }
+})
+
+test("Settings off switches outline their track", () => {
+  const track = settingsSource("ui.tsx").match(/trackClass=\{`([^\n]*)`\}/)?.[1]
+  assert.ok(track)
+  assert.match(track, /p-\[2px\] justify-center border checked:border-transparent/)
+  assert.match(track, /"bg-secondary\/40 border-foreground\/\[0\.08\] checked:bg-primary\/40"/)
+  assert.match(track, /"bg-secondary border-foreground\/\[0\.16\] checked:bg-primary"/)
+})
