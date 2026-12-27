@@ -30,6 +30,11 @@ SHELL_BACKUP="$BACKUP_DIR/shell.json.orig"
 THEMES_DIR="$HOME/.config/omarchy/themes"
 HOOK_SOURCE="$REPO/hooks/aresta-wallpaper"
 HOOK_LINK="$HOME/.config/omarchy/hooks/theme-set.d/aresta-wallpaper"
+POST_UPDATE_HOOK_SOURCE="$REPO/hooks/aresta-post-update"
+POST_UPDATE_HOOK_LINK="$HOME/.config/omarchy/hooks/post-update.d/aresta-update"
+POST_BOOT_HOOK_SOURCE="$REPO/hooks/aresta-post-boot"
+POST_BOOT_HOOK_LINK="$HOME/.config/omarchy/hooks/post-boot.d/aresta-windows"
+UPDATE_BIN="$HOME/.local/bin/aresta-update"
 LAST_THEME_FILE="$HOME/.local/state/omarchy/aresta-last-theme"
 source "$REPO/scripts/settings-files.sh"
 ICON_THEME="$HOME/.local/share/icons/hicolor"
@@ -37,6 +42,7 @@ APP_ICON="$ICON_THEME/scalable/apps/$PLUGIN_ID.svg"
 UNIT_DIR="$HOME/.config/systemd/user"
 WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
 WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
+WINDOWS_STAMP="$HOME/.local/lib/aresta/aresta-windows.hyprland"
 
 say() { echo -e "\e[32m==>\e[0m $*"; }
 
@@ -124,10 +130,17 @@ for theme in "$REPO"/themes/*/; do
   fi
 done
 
-if [[ -L $HOOK_LINK && $(readlink -m "$HOOK_LINK") == "$(readlink -m "$HOOK_SOURCE")" ]]; then
-  say "Removing $HOOK_LINK"
-  rm "$HOOK_LINK"
-fi
+unlink_file() {
+  local src=$1 dst=$2
+  if [[ -L $dst && $(readlink -m "$dst") == "$(readlink -m "$src")" ]]; then
+    say "Removing $dst"
+    rm "$dst"
+  fi
+}
+
+unlink_file "$HOOK_SOURCE" "$HOOK_LINK"
+unlink_file "$POST_UPDATE_HOOK_SOURCE" "$POST_UPDATE_HOOK_LINK"
+unlink_file "$POST_BOOT_HOOK_SOURCE" "$POST_BOOT_HOOK_LINK"
 rm -f "$LAST_THEME_FILE"
 
 UNITS_REMOVED=false
@@ -151,7 +164,7 @@ if managed_settings; then
 fi
 
 ICON_REMOVED=false
-for file in "$APP_BIN" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
+for file in "$APP_BIN" "$UPDATE_BIN" "$APP_ICON" "$WINDOWS_PLUGIN" "$WINDOWS_SHADER" "$WINDOWS_STAMP" "$UNIT_DIR/aresta-auto.timer" "$UNIT_DIR/aresta-auto.service"; do
   if [[ -f $file ]]; then
     say "Removing $file"
     rm "$file"

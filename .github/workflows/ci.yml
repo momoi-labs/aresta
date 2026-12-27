@@ -31,7 +31,7 @@ jobs:
 
       - name: Check shell and Python syntax
         run: |
-          for file in install.sh uninstall.sh scripts/*.sh scripts/aresta-settings plugins/control-center/*.sh hooks/aresta-wallpaper; do
+          for file in install.sh uninstall.sh scripts/*.sh scripts/aresta-settings scripts/aresta-update plugins/control-center/*.sh hooks/aresta-wallpaper hooks/aresta-post-update hooks/aresta-post-boot; do
             bash -n "$file"
           done
           python3 -m py_compile scripts/aresta-auto scripts/aresta-polkit

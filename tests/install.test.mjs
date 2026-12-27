@@ -118,6 +118,7 @@ function createFixture({
     "scripts/aresta-polkit",
     "scripts/aresta-auto",
     "scripts/aresta-settings",
+    "scripts/aresta-update",
     "scripts/package-settings.sh",
     "scripts/check-settings.sh",
     "scripts/settings-files.sh",
@@ -126,6 +127,8 @@ function createFixture({
     "hypr/windows/.gitignore",
     "hypr/windows/shaders/shadow.glsl",
     "hooks/aresta-wallpaper",
+    "hooks/aresta-post-update",
+    "hooks/aresta-post-boot",
     "assets/brand/icon.svg",
     "themes",
     "plugins",
@@ -250,6 +253,12 @@ exit 0
     `#!/bin/bash
 echo "hyprctl $*" >>"${log}"
 if [[ "$*" == "-j layers" ]]; then echo '{"display":{"levels":{}}}'; fi
+if [[ "$*" == "version -j" ]]; then
+  printf '{"commit":"%s"}\\n' "\${ARESTA_TEST_RUNNING_HYPRLAND:-1111111111111111111111111111111111111111}"
+fi
+if [[ "$*" == "plugin list" && \${ARESTA_TEST_WINDOWS_LOADED:-0} == 1 ]]; then
+  echo "Plugin aresta-windows by Aresta:"
+fi
 if [[ \${1:-} == plugin && \${2:-} == load ]]; then
   echo ok
 fi
@@ -423,10 +432,14 @@ cp "$src" "$out"
 
   }
 
+  const hyprHeader = join(root, "hyprland-version.h")
+  writeFileSync(hyprHeader, '#define GIT_COMMIT_HASH "1111111111111111111111111111111111111111"\n')
+
   const env = {
     HOME: home,
     PATH: `${bin}:${sysbin}`,
     ARESTA_BACKUP_DIR: backup,
+    ARESTA_HYPRLAND_VERSION_HEADER: hyprHeader,
     TMPDIR: tmp,
     TERM: "dumb",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -448,6 +461,7 @@ cp "$src" "$out"
     repo: realpathSync(repo),
     home,
     backup,
+    hyprHeader,
     tmp,
     bin,
     env,
@@ -519,11 +533,24 @@ test("fresh install links six plugins, activates Aresta authorization and instal
     assert.ok(shell.plugins.some(p => p.id === "dev.momoi-labs.aresta.polkit"))
     assert.ok(shell.disabledPlugins.includes("omarchy.polkit"))
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), true)
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-update")), true)
     assert.equal(existsSync(join(fx.home, settingsDesktop)), true)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), true)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), true)
     assert.equal(existsSync(join(fx.home, ".local/lib/aresta/aresta-windows.so")), true)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "1111111111111111111111111111111111111111",
+    )
+    assert.equal(
+      realpathSync(join(fx.home, ".config/omarchy/hooks/post-update.d/aresta-update")),
+      join(fx.repo, "hooks/aresta-post-update"),
+    )
+    assert.equal(
+      realpathSync(join(fx.home, ".config/omarchy/hooks/post-boot.d/aresta-windows")),
+      join(fx.repo, "hooks/aresta-post-boot"),
+    )
 
     const log = fx.calls()
     assert.ok(log.some(line => line.startsWith("nsh package --target linux")))
@@ -681,13 +708,17 @@ test("uninstall.sh cleans up cleanly after a full with-settings install", () => 
     assert.equal(existsSync(join(fx.home, ".config/omarchy/themes/aresta-light")), false)
     assert.equal(existsSync(join(fx.home, ".config/omarchy/themes/aresta-dark")), false)
     assert.equal(existsSync(join(fx.home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")), false)
+    assert.equal(existsSync(join(fx.home, ".config/omarchy/hooks/post-update.d/aresta-update")), false)
+    assert.equal(existsSync(join(fx.home, ".config/omarchy/hooks/post-boot.d/aresta-windows")), false)
     assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-update")), false)
     assert.equal(existsSync(join(fx.home, settingsDesktop)), false)
     assert.equal(existsSync(join(fx.home, settingsDir)), false)
     assert.equal(existsSync(join(fx.home, ".local/share/icons/hicolor/scalable/apps/dev.momoi-labs.aresta.svg")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.service")), false)
     assert.equal(existsSync(join(fx.home, ".config/systemd/user/aresta-auto.timer")), false)
     assert.equal(existsSync(join(fx.home, ".local/lib/aresta/aresta-windows.so")), false)
+    assert.equal(existsSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland")), false)
 
     const log = fx.calls()
     assert.ok(log.includes("omarchy-plugin-disable dev.momoi-labs.aresta.menu"))
@@ -1592,6 +1623,16 @@ function assertAllTenLinks(home, repoRoot) {
     realpathSync(join(home, ".config/omarchy/hooks/theme-set.d/aresta-wallpaper")),
     join(resolvedRoot, "hooks/aresta-wallpaper"),
   )
+  assert.equal(lstatSync(join(home, ".config/omarchy/hooks/post-update.d/aresta-update")).isSymbolicLink(), true)
+  assert.equal(
+    realpathSync(join(home, ".config/omarchy/hooks/post-update.d/aresta-update")),
+    join(resolvedRoot, "hooks/aresta-post-update"),
+  )
+  assert.equal(lstatSync(join(home, ".config/omarchy/hooks/post-boot.d/aresta-windows")).isSymbolicLink(), true)
+  assert.equal(
+    realpathSync(join(home, ".config/omarchy/hooks/post-boot.d/aresta-windows")),
+    join(resolvedRoot, "hooks/aresta-post-boot"),
+  )
 }
 
 function writeFakeGum(fx, { confirmExitCode, recordFile }) {
@@ -1995,6 +2036,317 @@ test("piped install refuses foreign symlink or regular file before cloning AREST
     assert.match(fileRun.stderr, /already exists and is not a link/)
     assert.equal(existsSync(expectedDir), false)
     assert.equal(readFileSync(regularTarget, "utf8"), "-- custom user file\n")
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("install.sh defers aresta-windows.so install until after hyprctl reload when Hyprland ABI is pending restart", () => {
+  const fx = createFixture()
+  try {
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "2222222222222222222222222222222222222222"\n')
+    const run = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: { ...fx.env, ARESTA_TEST_RUNNING_HYPRLAND: "1111111111111111111111111111111111111111" },
+      encoding: "utf8",
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /activates after Hyprland restart/)
+    assert.equal(existsSync(join(fx.home, ".local/lib/aresta/aresta-windows.so")), true)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "2222222222222222222222222222222222222222",
+    )
+    const log = fx.calls()
+    assert.equal(log.some(line => line.startsWith("hyprctl plugin unload")), false)
+    assert.equal(log.some(line => line.startsWith("hyprctl plugin load")), false)
+    assert.ok(log.includes("hyprctl reload"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("aresta-update is a fast no-op when already on the latest release and aresta-windows.so is current", () => {
+  const fx = createFixture()
+  try {
+    const { remoteDir } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const install = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_REPO_URL: remoteDir },
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+    fx.clearCalls()
+
+    const updater = join(fx.home, ".local/bin/aresta-update")
+    const update = spawnSync(updater, [], {
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_TEST_WINDOWS_LOADED: "1" },
+      encoding: "utf8",
+    })
+    assert.equal(update.status, 0, update.stderr)
+    assert.match(update.stdout, /Up to date\s+Aresta v0\.7\.0/)
+    const log = fx.calls()
+    assert.equal(log.some(line => line.startsWith("make ")), false)
+    assert.equal(log.includes("omarchy-restart-shell"), false)
+
+    fx.clearCalls()
+    const withSettings = spawnSync(updater, ["--with-settings"], {
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_TEST_WINDOWS_LOADED: "1" },
+      encoding: "utf8",
+    })
+    assert.equal(withSettings.status, 0, withSettings.stderr)
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), true)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("aresta-update upgrades checkout to a newer published release and runs install.sh", () => {
+  const fx = createFixture()
+  try {
+    const { remoteDir, runGit, pushCommit, publish } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const install = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_REPO_URL: remoteDir },
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+
+    const nextCommit = pushCommit("release-marker.txt", "v0.8.0\n", "release v0.8.0")
+    publish("v0.8.0")
+    fx.clearCalls()
+
+    const updater = join(fx.home, ".local/bin/aresta-update")
+    const update = spawnSync(updater, [], {
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_TEST_WINDOWS_LOADED: "1" },
+      encoding: "utf8",
+    })
+    assert.equal(update.status, 0, update.stderr)
+    assert.match(update.stdout, /Updating\s+Aresta -> v0\.8\.0/)
+    assert.equal(runGit(["rev-parse", "HEAD"], expectedDir), nextCommit)
+    assert.equal(readFileSync(join(expectedDir, "release-marker.txt"), "utf8"), "v0.8.0\n")
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
+    assert.ok(fx.calls().includes("omarchy-restart-shell"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("aresta-update restores previous checkout when install.sh fails so a retry runs again", () => {
+  const fx = createFixture()
+  try {
+    const { remoteDir, runGit, pushCommit, publish } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const install = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_REPO_URL: remoteDir },
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+    const prevCommit = runGit(["rev-parse", "HEAD"], expectedDir)
+
+    pushCommit("install.sh", "#!/bin/bash\nexit 1\n", "broken installer")
+    publish("v0.8.0")
+
+    const updater = join(fx.home, ".local/bin/aresta-update")
+    const failed = spawnSync(updater, [], {
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_TEST_WINDOWS_LOADED: "1" },
+      encoding: "utf8",
+    })
+    assert.notEqual(failed.status, 0)
+    assert.equal(runGit(["rev-parse", "HEAD"], expectedDir), prevCommit)
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("aresta-update --windows-only rebuilds aresta-windows.so and defers load when running Hyprland ABI differs", () => {
+  const fx = createFixture()
+  try {
+    const install = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "3333333333333333333333333333333333333333"\n')
+    fx.clearCalls()
+
+    const updater = join(fx.home, ".local/bin/aresta-update")
+    const deferred = spawnSync(updater, ["--windows-only"], {
+      env: { ...fx.env, ARESTA_TEST_RUNNING_HYPRLAND: "1111111111111111111111111111111111111111" },
+      encoding: "utf8",
+    })
+    assert.equal(deferred.status, 0, deferred.stderr)
+    assert.match(deferred.stdout, /activates after Hyprland restart/)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "3333333333333333333333333333333333333333",
+    )
+    const deferredCalls = fx.calls()
+    assert.ok(deferredCalls.some(line => line.startsWith("make ")))
+    assert.equal(deferredCalls.some(line => line.startsWith("hyprctl plugin load")), false)
+
+    fx.clearCalls()
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "4444444444444444444444444444444444444444"\n')
+    const immediate = spawnSync(updater, ["--windows-only"], {
+      env: { ...fx.env, ARESTA_TEST_RUNNING_HYPRLAND: "4444444444444444444444444444444444444444" },
+      encoding: "utf8",
+    })
+    assert.equal(immediate.status, 0, immediate.stderr)
+    assert.match(immediate.stdout, /Rebuilt\s+aresta-windows\.so/)
+    const immediateCalls = fx.calls()
+    assert.ok(immediateCalls.some(line => line.startsWith("make ")))
+    assert.ok(immediateCalls.some(line => line.startsWith("hyprctl plugin load")))
+    assert.ok(immediateCalls.includes("hyprctl reload"))
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("hooks/aresta-post-update rebuilds aresta-windows.so when offline or dirty and preserves --without-settings on upgrades", () => {
+  const fx = createFixture()
+  try {
+    const { remoteDir, pushCommit, publish } = createBareRemote(fx)
+    const xdgDataHome = join(fx.root, "xdg-data")
+    const expectedDir = join(xdgDataHome, "aresta")
+    const script = readFileSync(join(sourceRepo, "install.sh"), "utf8")
+    const install = spawnSync("bash", ["-s", "--", "--without-settings"], {
+      input: script,
+      env: { ...fx.env, XDG_DATA_HOME: xdgDataHome, ARESTA_REPO_URL: remoteDir },
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+
+    const hook = join(fx.home, ".config/omarchy/hooks/post-update.d/aresta-update")
+    writeExecutable(join(fx.bin, "curl"), "#!/bin/bash\nexit 6\n")
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "5555555555555555555555555555555555555555"\n')
+    fx.clearCalls()
+
+    const offline = spawnSync("bash", [hook], {
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_TEST_RUNNING_HYPRLAND: "1111111111111111111111111111111111111111",
+      },
+      encoding: "utf8",
+    })
+    assert.equal(offline.status, 0, offline.stderr)
+    assert.match(offline.stderr, /could not resolve the latest Aresta release/)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "5555555555555555555555555555555555555555",
+    )
+
+    writeFileSync(join(expectedDir, "local-edit.txt"), "dirty\n")
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "6666666666666666666666666666666666666666"\n')
+    const dirty = spawnSync("bash", [hook], {
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_TEST_RUNNING_HYPRLAND: "1111111111111111111111111111111111111111",
+      },
+      encoding: "utf8",
+    })
+    assert.equal(dirty.status, 0, dirty.stderr)
+    assert.match(dirty.stderr, /uncommitted changes/)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "6666666666666666666666666666666666666666",
+    )
+
+    rmSync(join(expectedDir, "local-edit.txt"))
+    pushCommit("post-update-marker.txt", "v0.8.0\n", "release v0.8.0")
+    publish("v0.8.0")
+    fx.clearCalls()
+
+    const online = spawnSync("bash", [hook], {
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_TEST_RUNNING_HYPRLAND: "6666666666666666666666666666666666666666",
+      },
+      encoding: "utf8",
+    })
+    assert.equal(online.status, 0, online.stderr)
+    assert.equal(existsSync(join(fx.home, ".local/bin/aresta-settings")), false)
+    assert.equal(existsSync(join(expectedDir, "post-update-marker.txt")), true)
+
+    const branchBefore = spawnSync("git", ["-C", expectedDir, "checkout", "-B", "main"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(branchBefore.status, 0, branchBefore.stderr)
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "8888888888888888888888888888888888888888"\n')
+    const mainHook = spawnSync("bash", [hook], {
+      env: {
+        ...fx.env,
+        XDG_DATA_HOME: xdgDataHome,
+        ARESTA_TEST_RUNNING_HYPRLAND: "6666666666666666666666666666666666666666",
+      },
+      encoding: "utf8",
+    })
+    assert.equal(mainHook.status, 0, mainHook.stderr)
+    assert.match(mainHook.stderr, /on branch main; skipping automatic release update/)
+    assert.equal(
+      spawnSync("git", ["-C", expectedDir, "symbolic-ref", "--short", "HEAD"], { env: fx.env, encoding: "utf8" }).stdout.trim(),
+      "main",
+    )
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "8888888888888888888888888888888888888888",
+    )
+  } finally {
+    fx.cleanup()
+  }
+})
+
+test("hooks/aresta-post-boot is a fast no-op when healthy and rebuilds+loads aresta-windows.so when stale even with windows_enabled off", () => {
+  const fx = createFixture()
+  try {
+    const install = spawnSync("bash", [join(fx.repo, "install.sh"), "--without-settings"], {
+      env: fx.env,
+      encoding: "utf8",
+    })
+    assert.equal(install.status, 0, install.stderr)
+    mkdirSync(join(fx.home, ".config/aresta"), { recursive: true })
+    writeFileSync(join(fx.home, ".config/aresta/settings.toml"), "windows_enabled = false\n")
+    const hook = join(fx.home, ".config/omarchy/hooks/post-boot.d/aresta-windows")
+    fx.clearCalls()
+
+    const healthy = spawnSync("bash", [hook], {
+      env: { ...fx.env, ARESTA_TEST_WINDOWS_LOADED: "1" },
+      encoding: "utf8",
+    })
+    assert.equal(healthy.status, 0, healthy.stderr)
+    assert.equal(healthy.stdout, "")
+    assert.equal(fx.calls().some(line => line.startsWith("make ")), false)
+
+    writeFileSync(fx.hyprHeader, '#define GIT_COMMIT_HASH "7777777777777777777777777777777777777777"\n')
+    fx.clearCalls()
+
+    const stale = spawnSync("bash", [hook], {
+      env: {
+        ...fx.env,
+        ARESTA_TEST_RUNNING_HYPRLAND: "7777777777777777777777777777777777777777",
+        ARESTA_TEST_WINDOWS_LOADED: "0",
+      },
+      encoding: "utf8",
+    })
+    assert.equal(stale.status, 0, stale.stderr)
+    assert.equal(
+      readFileSync(join(fx.home, ".local/lib/aresta/aresta-windows.hyprland"), "utf8").trim(),
+      "7777777777777777777777777777777777777777",
+    )
+    const log = fx.calls()
+    assert.ok(log.some(line => line.startsWith("make ")))
+    assert.ok(log.some(line => line.startsWith("hyprctl plugin load")))
+    assert.ok(log.includes("hyprctl reload"))
   } finally {
     fx.cleanup()
   }

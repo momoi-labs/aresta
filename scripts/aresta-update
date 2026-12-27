@@ -1,0 +1,463 @@
+#!/bin/bash
+
+set -euo pipefail
+
+USE_COLOR=false
+if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+  USE_COLOR=true
+fi
+
+if [[ $USE_COLOR == true ]]; then
+  C_RESET='\033[0m'
+  C_DIM='\033[2m'
+  C_GREEN='\033[1;32m'
+  C_YELLOW='\033[1;33m'
+  C_RED='\033[1;31m'
+  C_CYAN='\033[1;36m'
+else
+  C_RESET=''
+  C_DIM=''
+  C_GREEN=''
+  C_YELLOW=''
+  C_RED=''
+  C_CYAN=''
+fi
+
+status() { printf '%b%12s%b  %s\n' "$C_GREEN" "$1" "$C_RESET" "$2"; }
+warn() { printf '%b%12s%b  %s\n' "$C_YELLOW" "Warning" "$C_RESET" "$1" >&2; }
+hint() { printf '%b%12s%b  %s\n' "$C_DIM" "hint" "$C_RESET" "$1"; }
+err_hint() { printf '%b%12s%b  %s\n' "$C_CYAN" "hint:" "$C_RESET" "$1" >&2; }
+
+fail() {
+  local msg=$1 advice=${2:-}
+  printf '%b%12s%b  %s\n' "$C_RED" "error:" "$C_RESET" "$msg" >&2
+  if [[ -n $advice ]]; then
+    err_hint "$advice"
+  fi
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage: aresta-update [OPTIONS]
+
+Update Aresta to the latest published GitHub Release and keep aresta-windows.so
+rebuilt for the installed Hyprland version.
+
+Options:
+  --windows-only       Only check and rebuild aresta-windows.so for Hyprland.
+  --post-update        Non-interactive mode for Omarchy's post-update hook.
+  --post-boot          Fast startup check for Omarchy's post-boot hook.
+  --ref <REF>          Update to a specific Git tag or branch (same as ARESTA_REF).
+  --force              Re-run install.sh or rebuild even if already up to date.
+  --with-settings      Install or update Aresta Settings even if skipped before.
+  --without-settings   Skip installing or updating Aresta Settings.
+  --build-from-source  Build Aresta Settings from source instead of downloading.
+  -v, --verbose        Stream full build and installer output.
+  -h, --help           Show this help message and exit.
+EOF
+}
+
+resolve_repo() {
+  if [[ -n ${ARESTA_DIR:-} ]]; then
+    local explicit="${ARESTA_DIR%/}"
+    [[ -f "$explicit/install.sh" && -f "$explicit/hypr/aresta.lua" ]] && { printf '%s' "$explicit"; return 0; }
+  fi
+
+  local hypr_link="$HOME/.config/hypr/aresta.lua"
+  if [[ -L $hypr_link ]]; then
+    local resolved
+    resolved="$(readlink -m "$hypr_link")"
+    if [[ $resolved == */hypr/aresta.lua ]]; then
+      local root="${resolved%/hypr/aresta.lua}"
+      if [[ -f "$root/install.sh" && -f "$root/hypr/aresta.lua" ]]; then
+        printf '%s' "$root"
+        return 0
+      fi
+    fi
+  fi
+
+  local default_dir="${XDG_DATA_HOME:-$HOME/.local/share}/aresta"
+  default_dir="${default_dir%/}"
+  if [[ -f "$default_dir/install.sh" && -f "$default_dir/hypr/aresta.lua" ]]; then
+    printf '%s' "$default_dir"
+    return 0
+  fi
+
+  return 1
+}
+
+installed_hyprland_commit() {
+  local header="${ARESTA_HYPRLAND_VERSION_HEADER:-/usr/include/hyprland/src/version.h}"
+  local hash=""
+  if [[ -r $header ]]; then
+    hash="$(sed -nE '/^[[:space:]]*#[[:space:]]*define[[:space:]]+GIT_COMMIT_HASH[[:space:]]+"([^"]+)"/{ s//\1/; p; q; }' "$header")"
+  fi
+  if [[ -n $hash ]]; then
+    printf '%s' "$hash"
+    return 0
+  fi
+  if command -v pacman >/dev/null 2>&1; then
+    pacman -Q hyprland 2>/dev/null || true
+  fi
+}
+
+running_hyprland_commit() {
+  command -v hyprctl >/dev/null 2>&1 || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  hyprctl version -j 2>/dev/null | jq -r '.commit // empty' 2>/dev/null || true
+}
+
+hyprland_abi_pending() {
+  local installed=$1 running=$2
+  [[ -n $installed && -n $running && $installed != "$running" ]]
+}
+
+windows_plugin_loaded() {
+  command -v hyprctl >/dev/null 2>&1 || return 1
+  local list
+  list="$(hyprctl plugin list 2>/dev/null)" || return 1
+  grep -q '^Plugin aresta-windows ' <<<"$list"
+}
+
+windows_needs_rebuild() {
+  local installed=$1 running=$2
+  [[ -f $WINDOWS_PLUGIN ]] || return 0
+  local stamp=""
+  [[ -f $WINDOWS_STAMP ]] && stamp="$(cat "$WINDOWS_STAMP" 2>/dev/null || true)"
+  if [[ -n $installed && $stamp != "$installed" ]]; then
+    return 0
+  fi
+  if ! hyprland_abi_pending "$installed" "$running" && command -v hyprctl >/dev/null 2>&1; then
+    local list
+    if list="$(hyprctl plugin list 2>/dev/null)" && ! grep -q '^Plugin aresta-windows ' <<<"$list"; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+rebuild_windows() {
+  local repo=$1 installed=$2 running=$3
+  local windows_dir="$repo/hypr/windows"
+  local pending=false
+  hyprland_abi_pending "$installed" "$running" && pending=true
+
+  [[ -d $windows_dir ]] || fail "missing $windows_dir"
+
+  if [[ $FORCE == false && $pending == false && -f $WINDOWS_PLUGIN ]]; then
+    local stamp=""
+    [[ -f $WINDOWS_STAMP ]] && stamp="$(cat "$WINDOWS_STAMP" 2>/dev/null || true)"
+    if [[ -n $installed && $stamp == "$installed" ]] && ! windows_plugin_loaded; then
+      local reply
+      reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
+      if [[ $reply == ok ]]; then
+        hyprctl reload >/dev/null 2>&1 || true
+        status "Loaded" "aresta-windows.so"
+        return 0
+      fi
+    fi
+  fi
+
+  local out="" rc=0
+  if [[ $VERBOSE == true ]]; then
+    status "Building" "aresta-windows.so"
+    make -C "$windows_dir" -B || rc=$?
+  else
+    out="$(make -C "$windows_dir" -B 2>&1)" || rc=$?
+  fi
+  if (( rc != 0 )); then
+    warn "aresta-windows.so failed to build"
+    [[ -n $out ]] && printf '%s\n' "$out" >&2
+    return 1
+  fi
+
+  if [[ $pending == true ]]; then
+    install -Dm644 "$windows_dir/shaders/shadow.glsl" "$WINDOWS_SHADER" || return 1
+    install -Dm755 "$windows_dir/aresta-windows.so" "$WINDOWS_PLUGIN" || return 1
+    if [[ -n $installed ]]; then
+      printf '%s\n' "$installed" >"$WINDOWS_STAMP" || return 1
+    fi
+    status "Rebuilt" "aresta-windows.so (activates after Hyprland restart)"
+    return 0
+  fi
+
+  if ! cmp -s "$windows_dir/aresta-windows.so" "$WINDOWS_PLUGIN" ||
+    ! cmp -s "$windows_dir/shaders/shadow.glsl" "$WINDOWS_SHADER"; then
+    hyprctl plugin unload "$WINDOWS_PLUGIN" >/dev/null 2>&1 || true
+    install -Dm644 "$windows_dir/shaders/shadow.glsl" "$WINDOWS_SHADER" || return 1
+    install -Dm755 "$windows_dir/aresta-windows.so" "$WINDOWS_PLUGIN" || return 1
+  fi
+  if [[ -n $installed ]]; then
+    printf '%s\n' "$installed" >"$WINDOWS_STAMP" || return 1
+  fi
+
+  if command -v hyprctl >/dev/null 2>&1; then
+    if ! windows_plugin_loaded; then
+      local reply
+      reply="$(hyprctl plugin load "$WINDOWS_PLUGIN" 2>&1 || true)"
+      if [[ $reply == ok ]]; then
+        hyprctl reload >/dev/null 2>&1 || true
+      else
+        warn "Hyprland did not load aresta-windows.so: $reply"
+      fi
+    else
+      hyprctl reload >/dev/null 2>&1 || true
+    fi
+  fi
+  status "Rebuilt" "aresta-windows.so"
+}
+
+latest_release_tag() {
+  local url="${ARESTA_LATEST_RELEASE_URL:-https://github.com/momoi-labs/aresta/releases/latest}"
+  local redirect='^[[:blank:]]*(https://[^/?#[:space:]]+)?(/[^/?#[:space:]]+)*/releases/tag/([[:alnum:]_][[:alnum:]_.+-]*)[[:blank:]]*$'
+  local headers line tag
+  headers="$(curl -fsSI --proto '=https' --connect-timeout 15 "$url")" || return 1
+  while IFS= read -r line; do
+    [[ ${line,,} == location:* ]] || continue
+    line=${line%$'\r'}
+    [[ ${line#*:} =~ $redirect ]] || return 1
+    tag=${BASH_REMATCH[3]}
+    git check-ref-format "refs/tags/$tag" || return 1
+    printf '%s' "$tag"
+    return 0
+  done <<<"$headers"
+  return 1
+}
+
+run_git() {
+  if [[ $VERBOSE == true ]]; then
+    git "$@"
+    return $?
+  fi
+  local out rc=0
+  out="$(git "$@" 2>&1)" || rc=$?
+  if (( rc != 0 )) && [[ -n $out ]]; then
+    printf '%s\n' "$out" >&2
+  fi
+  return "$rc"
+}
+
+managed_settings_installed() {
+  local app_dir="$HOME/.local/lib/aresta/settings"
+  [[ -d $app_dir && ! -L $app_dir && -d $app_dir/nsh && ! -L $app_dir/nsh &&
+    -f $app_dir/nsh/app.json && ! -L $app_dir/nsh/app.json ]] &&
+    jq -e '.id == "dev.momoi-labs.aresta.settings"' "$app_dir/nsh/app.json" >/dev/null 2>&1
+}
+
+main() {
+  WINDOWS_ONLY=false
+  POST_UPDATE=false
+  POST_BOOT=false
+  FORCE=false
+  SETTINGS_MODE="auto"
+  BUILD_FROM_SOURCE=false
+  VERBOSE=false
+  REF="${ARESTA_REF:-}"
+
+  while (( $# > 0 )); do
+    case "$1" in
+      --windows-only)
+        WINDOWS_ONLY=true
+        ;;
+      --post-update)
+        POST_UPDATE=true
+        ;;
+      --post-boot)
+        POST_BOOT=true
+        WINDOWS_ONLY=true
+        ;;
+      --ref)
+        (( $# >= 2 )) || fail "--ref requires an argument"
+        REF=$2
+        shift
+        ;;
+      --ref=*)
+        REF=${1#--ref=}
+        ;;
+      --force)
+        FORCE=true
+        ;;
+      --with-settings)
+        SETTINGS_MODE="with"
+        ;;
+      --without-settings)
+        SETTINGS_MODE="without"
+        ;;
+      --build-from-source)
+        BUILD_FROM_SOURCE=true
+        ;;
+      -v | --verbose)
+        VERBOSE=true
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        fail "unknown option: $1 (see --help)"
+        ;;
+    esac
+    shift
+  done
+
+  WINDOWS_PLUGIN="$HOME/.local/lib/aresta/aresta-windows.so"
+  WINDOWS_SHADER="$HOME/.local/lib/aresta/shaders/shadow.glsl"
+  WINDOWS_STAMP="$HOME/.local/lib/aresta/aresta-windows.hyprland"
+
+  REPO="$(resolve_repo || true)"
+  if [[ -z $REPO ]]; then
+    if [[ $POST_BOOT == true || $POST_UPDATE == true ]]; then
+      exit 0
+    fi
+    fail "could not find an installed Aresta checkout" \
+      "run install.sh first or set ARESTA_DIR to your Aresta checkout"
+  fi
+
+  local installed running
+  installed="$(installed_hyprland_commit)"
+  running="$(running_hyprland_commit)"
+
+  if [[ $WINDOWS_ONLY == true ]]; then
+    if [[ $FORCE == true ]] || windows_needs_rebuild "$installed" "$running"; then
+      rebuild_windows "$REPO" "$installed" "$running" || {
+        [[ $POST_BOOT == true ]] && exit 0
+        exit 1
+      }
+    elif [[ $POST_BOOT == false ]]; then
+      status "Up to date" "aresta-windows.so"
+    fi
+    exit 0
+  fi
+
+  command -v git >/dev/null 2>&1 || fail "git is required to update Aresta"
+
+  if [[ ! -e $REPO/.git ]]; then
+    if [[ $POST_UPDATE == true ]]; then
+      warn "$REPO is not a git repository; checking aresta-windows.so only"
+      if windows_needs_rebuild "$installed" "$running"; then
+        rebuild_windows "$REPO" "$installed" "$running" || true
+      fi
+      exit 0
+    fi
+    fail "$REPO is not a git repository" "re-install Aresta or set ARESTA_DIR"
+  fi
+
+  local dirty
+  dirty="$(git -C "$REPO" status --porcelain)" || fail "failed to inspect $REPO"
+  if [[ -n $dirty ]]; then
+    if [[ $POST_UPDATE == true ]]; then
+      warn "$REPO has uncommitted changes; skipping Aresta update"
+      if windows_needs_rebuild "$installed" "$running"; then
+        rebuild_windows "$REPO" "$installed" "$running" || true
+      fi
+      exit 0
+    fi
+    fail "$REPO has uncommitted changes" "commit or stash your changes, or run $REPO/install.sh directly"
+  fi
+
+  local prev_ref
+  prev_ref="$(git -C "$REPO" symbolic-ref --short -q HEAD 2>/dev/null || true)"
+  if [[ $POST_UPDATE == true && -z $REF && -n $prev_ref ]]; then
+    warn "$REPO is on branch $prev_ref; skipping automatic release update"
+    if windows_needs_rebuild "$installed" "$running"; then
+      rebuild_windows "$REPO" "$installed" "$running" || true
+    fi
+    exit 0
+  fi
+
+  local tag="" label=""
+  if [[ -z $REF ]]; then
+    if ! command -v curl >/dev/null 2>&1; then
+      if [[ $POST_UPDATE == true ]]; then
+        warn "curl is missing; checking aresta-windows.so only"
+        if windows_needs_rebuild "$installed" "$running"; then
+          rebuild_windows "$REPO" "$installed" "$running" || true
+        fi
+        exit 0
+      fi
+      fail "curl is required to find the latest GitHub Release" "install curl or pass --ref main"
+    fi
+    if ! tag="$(latest_release_tag)"; then
+      if [[ $POST_UPDATE == true ]]; then
+        warn "could not resolve the latest Aresta release; checking aresta-windows.so only"
+        if windows_needs_rebuild "$installed" "$running"; then
+          rebuild_windows "$REPO" "$installed" "$running" || true
+        fi
+        exit 0
+      fi
+      fail "could not resolve the latest published GitHub Release" \
+        "try again later or pass --ref main"
+    fi
+    label="$tag"
+  else
+    label="$REF"
+  fi
+
+  if ! run_git -C "$REPO" fetch --tags origin; then
+    if [[ $POST_UPDATE == true ]]; then
+      warn "could not fetch Aresta updates; checking aresta-windows.so only"
+      if windows_needs_rebuild "$installed" "$running"; then
+        rebuild_windows "$REPO" "$installed" "$running" || true
+      fi
+      exit 0
+    fi
+    fail "failed to fetch updates in $REPO"
+  fi
+
+  local current_commit target_commit=""
+  current_commit="$(git -C "$REPO" rev-parse HEAD)"
+  if [[ -n $tag ]]; then
+    target_commit="$(git -C "$REPO" rev-parse --verify --quiet "refs/tags/$tag^{commit}" || true)"
+    [[ -n $target_commit ]] || fail "release tag $tag not found in $REPO"
+  else
+    target_commit="$(git -C "$REPO" rev-parse --verify --quiet "refs/remotes/origin/$REF^{commit}" ||
+      git -C "$REPO" rev-parse --verify --quiet "refs/tags/$REF^{commit}" ||
+      git -C "$REPO" rev-parse --verify --quiet "$REF^{commit}" || true)"
+    [[ -n $target_commit ]] || fail "ref $REF not found in $REPO"
+  fi
+
+  if [[ $FORCE == false && $SETTINGS_MODE != with && $BUILD_FROM_SOURCE == false && $current_commit == "$target_commit" ]]; then
+    if windows_needs_rebuild "$installed" "$running"; then
+      rebuild_windows "$REPO" "$installed" "$running"
+    else
+      status "Up to date" "Aresta $label"
+    fi
+    exit 0
+  fi
+
+  status "Updating" "Aresta -> $label"
+  if [[ -n $tag ]]; then
+    run_git -C "$REPO" checkout --detach "refs/tags/$tag" || fail "failed to check out release $tag in $REPO"
+  else
+    run_git -C "$REPO" checkout "$REF" || fail "failed to check out $REF in $REPO"
+    if git -C "$REPO" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+      run_git -C "$REPO" merge --ff-only '@{u}' || fail "failed to fast-forward $REPO"
+    fi
+  fi
+
+  local install_args=(--yes)
+  if [[ $SETTINGS_MODE == without ]]; then
+    install_args+=(--without-settings)
+  elif [[ $SETTINGS_MODE == auto && $BUILD_FROM_SOURCE == false ]] && ! managed_settings_installed; then
+    install_args+=(--without-settings)
+  fi
+  [[ $BUILD_FROM_SOURCE == true ]] && install_args+=(--build-from-source)
+  [[ $VERBOSE == true ]] && install_args+=(--verbose)
+
+  if ! bash "$REPO/install.sh" "${install_args[@]}"; then
+    local rolled_back=false
+    if [[ -n $prev_ref ]]; then
+      if git -C "$REPO" checkout "$prev_ref" >/dev/null 2>&1 &&
+        git -C "$REPO" reset --keep "$current_commit" >/dev/null 2>&1; then
+        rolled_back=true
+      fi
+    elif git -C "$REPO" checkout --detach "$current_commit" >/dev/null 2>&1; then
+      rolled_back=true
+    fi
+    [[ $rolled_back == true ]] || warn "could not restore $REPO to $current_commit"
+    exit 1
+  fi
+}
+
+main "$@"
