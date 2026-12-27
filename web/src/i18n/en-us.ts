@@ -79,7 +79,7 @@ export const enUS: SiteCopy = {
         heading: "A slim top bar",
         body: "Replaces the Omarchy bar with the menu button, active app name, clock and your status widgets.",
         points: [
-          "Optional workspaces as numbers or dots",
+          "Optional desktops as numbers or dots",
           "Uses your theme's bar text color and blurs the background by default",
           "SF Pro when installed, then Inter or Noto Sans"
         ],
@@ -153,7 +153,7 @@ export const enUS: SiteCopy = {
       },
       {
         key: "switcher",
-        label: "Switcher",
+        label: "App Switcher",
         heading: "App Switcher on Super+Tab",
         body: "A centered strip of open apps in most-recently-used order, like Cmd+Tab.",
         points: [
