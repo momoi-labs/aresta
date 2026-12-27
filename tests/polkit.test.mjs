@@ -53,6 +53,17 @@ test("the checking field is disabled and shows a fixed mask independent of the r
   assert.match(card, /function clearResponse\(\)\s*\{\s*input\.clear\(\)/)
 })
 
+test("the password focus ring matches the slimmer Settings preview", () => {
+  const card = readFileSync(new URL("../plugins/polkit/AuthorizationCard.qml", import.meta.url), "utf8")
+  const ring = card.match(/id: field\b[\s\S]*?Rectangle \{([^{}]*\{[^{}]*\}[^{}]*visible: input\.activeFocus)\s*\}/)?.[1]
+  assert.ok(ring)
+  assert.match(ring, /anchors \{ fill: parent; margins: -border\.width \}/)
+  assert.match(ring, /\bradius: field\.radius \+ border\.width\n/)
+  assert.match(ring, /border\.width: Style\.spaceReal\(1\.25\)\n/)
+  assert.match(ring, /border\.pixelAligned: false\n/)
+  assert.match(ring, /border\.color: Util\.alpha\(card\.accent, 0\.55\)\n/)
+})
+
 test("pkexec separates the target from the offered identity and keeps the full path", () => {
   assert.deepEqual(model.command(echo), { text: "/usr/bin/echo oi", path: "/usr/bin/echo", target: "root" })
   for (const target of ["user alice", "user Alice Test (alice)"])

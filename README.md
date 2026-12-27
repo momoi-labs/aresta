@@ -195,7 +195,7 @@ Set **Console position** to
 The preview follows the proportions of your monitor. In **Free** mode, drag
 the handle or use the arrow keys to move the console. The handle disappears
 at maximum width. Select **Center** under **Console position** to recenter it.
-Set **Animation** to **Slide**, **Fade**, **Curtain**, **Dynamic** or **None**.
+Set **Style** under **Motion** to **Slide**, **Fade**, **Curtain**, **Dynamic** or **None**.
 Slide moves the whole console down from the bar, Fade shows it in place,
 Curtain reveals it from the top, and Dynamic grows it out of the bar. None
 shows and hides the console, its dim and the bar color at once. An older
@@ -206,7 +206,7 @@ The preview plays the opening animation when you enable the console or
 change the style or the duration. With system animations off, the preview opens
 immediately and the duration slider is unavailable. The slider is also
 unavailable for None, and it keeps its value for the other styles. When the Aresta layout
-is available, **Preview Quake** briefly opens a closed console.
+is available, **Preview** under the preview briefly opens a closed console.
 
 Turn off **Use the Aresta Quake console** to restore Omarchy's slide and
 layout without reloading Hyprland. The preview shows the standard centered
@@ -236,7 +236,7 @@ Three transition styles are built in:
 - **Katana**: slices across the screen and splits the previous frame apart.
 
 Pick a style and preview it in Aresta Settings under Animations, or turn
-**Use Aresta transitions** off to go back to Omarchy's default transitions.
+**Use the Aresta transitions** off to go back to Omarchy's default transitions.
 Animations runs as its own shell plugin (`plugins/animations`), and uses
 compiled Qt 6 shaders for Omarchy wipe and Katana.
 
@@ -245,8 +245,8 @@ compiled Qt 6 shaders for Omarchy wipe and Katana.
 ![The Authorization preview in Aresta Settings shows a command and reveals its sample explanation](docs/media/authorization.gif)
 
 Aresta turns on its Polkit dialog at install time, including installs without
-Settings. Open **Aresta Settings > Authorization** and turn off **Use Aresta
-for authorization** to use the Omarchy dialog. Turn it back on to use Aresta.
+Settings. Open **Aresta Settings > Authorization** and turn off **Use the
+Aresta authorization dialog** to use the Omarchy dialog. Turn it back on to use Aresta.
 Finish any open requests first. Switching swaps the Polkit agent live without
 restarting the Omarchy shell, falling back to a shell restart only if needed.
 Updates keep your choice. Imports and Restore Defaults leave the agent alone.
@@ -309,15 +309,15 @@ The optional Linux app uses GTK 4, nsh and kiso-nsh.
 | --- | --- |
 | Appearance | Light, Dark or Auto, with live lists of installed themes. Auto follows sunrise and sunset or two times you set. Adjust panel transparency and opacity for Control Center, Search and App Switcher, or align Control Center and status panels to the top-right. **Blur behind panels** is on by default for the menu bar, Dock, app grid, Search, Control Center and App Switcher. It needs translucent panels and GPU rendering. |
 | Wallpaper | The current wallpaper and a switch that keeps it when the theme changes. It lists the pictures of the theme, of `~/.config/omarchy/backgrounds/<theme>` and of folders you add. Add Photo copies a picture into `~/.config/omarchy/backgrounds/<theme>`. |
-| Menu Bar | The menu bar itself (off gives back the Omarchy bar and dims the rest of the page); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
+| Menu Bar | The menu bar itself with a preview (off gives back the Omarchy bar and dims the settings); desktops in the bar (after the menus, in the center or before the status icons, as numbers or dots, optionally only desktops with windows); the bar background opacity; the bar height, status icon size and space per status item; the clock format. |
 | Dock | The dock itself, with a preview (off gives back the Omarchy dock); icon size; magnification under the pointer; autohide; the dots under open apps; recent apps. |
 | Search | Aresta Search itself (off gives back the Omarchy menu); size from 80% to 150%; a gray or theme accent selected row; the filter buttons; open with only the search field until you type; keyboard hints at the bottom of the card; lock the card's place and size; put it back at its default place and height. |
-| Title Bars | The title bars themselves, with a preview of two windows on your wallpaper; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title, app icon or both in the bar; title alignment; the tile button; traffic light size. Off gives back Omarchy's own title bars. |
-| Windows | The Aresta window style itself, with a preview of two windows on your wallpaper (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
+| Title Bars | The title bars themselves, with a preview of focused, hovered and unfocused bars; title bars on tiled windows too; button position (left or right); grey traffic lights on unfocused windows; icons in the traffic lights on hover; title, app icon or both in the bar; title alignment; the tile button; traffic light size. Off gives back Omarchy's own title bars. |
+| Windows | The Aresta window style itself, with a preview of focused and unfocused windows and an enlarged corner (off gives back Omarchy's windows); rounded corners and their radius and shape; the thin border and its light and dark opacity; the shadow size, vertical offset and focused or unfocused strength. |
 | Control Center | The Control Center itself (off gives back Omarchy's bar icons); the optional panel frame; the controls the panel shows; the Omarchy icons that also stay in the menu bar. |
 | App Switcher | The Aresta App Switcher itself, with a preview of the strip on your wallpaper (off gives back Omarchy's Super+Tab and Super+Shift+Tab, which go to the next and previous workspace); new shortcuts for Switch apps and Switch apps backwards. |
 | Quake Console | Choose the default app, preview the console and adjust its position, size, corners, timing and shortcuts. |
-| Animations | Use Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
+| Animations | Use the Aresta transitions on or off (off brings back Omarchy's default transitions); a live 1:1 preview with a Preview button; the transition style (**Crossfade**, **Omarchy wipe** or **Katana**). |
 | Authorization | Use the Aresta authorization dialog, preview a command, show the original system message, offer AI explanations and explain commands automatically. |
 | Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
 | Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file, back up current settings to `~/.config/aresta/backups/` and keep your local Quake default app unchanged. The selected authorization agent is managed on the Authorization page. |

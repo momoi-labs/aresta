@@ -2,10 +2,10 @@ import { describe, expect, open, test } from "nsh/test";
 import { createOmarchyThemeOverrides, KISO_NSH_THEMES } from "kiso-nsh";
 import { appName, autoHint, canonicalChord, clampQuakeCenter, currentDesktops, DEFAULTS, FIXTURE_APPS, FIXTURE_NOW, FIXTURE_THEMES, formatShortcutKeys, luminance, normalizeChord, PAGES, parseColors, parseDesktopEntry, pickerItems, quakeCenterBounds, quakeMinWidth, quakeWidth, recordShortcut, restoreDefaults, restorePage, savedApp, screenSize, searchHits, SECTIONS, sectionMatches, shortcutConflict, themeFromColors, uiSwatches, unavailableTheme, validTime, visibleInDesktop, type Settings } from "./data";
 import { createPreviewMotion } from "./preview-motion";
-import { dockHover, drawAuthorization, drawDock, drawFallback, drawTheme, formatClock, galleryColumns, wallpaperImage } from "./previews";
+import { dockHover, drawAuthorization, drawDock, drawFallback, drawStockBar, drawSwitcher, drawTheme, formatClock, galleryColumns, wallpaperImage, windowLayout } from "./previews";
 import { katanaPieces, katanaSlash, wipePieces } from "./shaders";
 import { quakeMotion, quakeOutline, quakePanel } from "./quake";
-import { drawWindow, lightsRow, softShadow } from "./drawing";
+import { badgeInk, contrast, drawCorner, drawWindow, elevatedSurface, inkOn, lightsRow, linkColor, mutedColor, palette, softShadow } from "./drawing";
 import { accountName, applicationDirs, bootState, describeApp, executableExists, emptySnapshot, FIXTURE_SNAPSHOT, pluginState, readDesktopApps, readHostSnapshot, refreshHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import manifest from "./nsh.json";
 import startTheme from "./theme.json";
@@ -248,15 +248,15 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Translucent panels");
     expect(app.enabled("role:button[Back]")).toBe(false);
     await app.press("text:Windows");
-    await app.waitFor("text:Window Corners");
+    await app.waitFor("text:Corners");
     await app.press("text:Shortcuts");
-    await app.waitFor("text:Keyboard Shortcuts");
+    await app.waitFor("text:Managed by Omarchy");
     await app.press("role:button[Back]");
-    await app.waitFor("text:Window Corners");
+    await app.waitFor("text:Corners");
     await app.press("role:button[Back]");
     await app.waitFor("text:Translucent panels");
     await app.press("role:button[Forward]");
-    await app.waitFor("text:Window Corners");
+    await app.waitFor("text:Corners");
   });
 
   test("Appearance segmented control, schedule, dependent rows and Restore Defaults", async () => {
@@ -280,9 +280,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.enabled("role:adjustable[Panel background opacity]")).toBe(false);
 
     await app.press("text:Windows");
-    await app.waitFor("text:Window Corners");
+    await app.waitFor("text:Corners");
     await app.press("role:switch[Rounded corners]");
-    await app.waitUntil(() => !app.enabled("role:adjustable[Window corner radius]"));
+    await app.waitUntil(() => !app.enabled("role:adjustable[Corner radius]"));
     await app.press("text:Appearance");
     await app.waitFor("text:Translucent panels");
 
@@ -291,9 +291,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(node(app, "switch", "Translucent panels")?.checked).toBe("true");
     expect(node(app, "radio", "Dark")?.checked).toBe("true");
     await app.press("text:Windows");
-    await app.waitFor("text:Window Corners");
+    await app.waitFor("text:Corners");
     expect(node(app, "switch", "Rounded corners")?.checked).toBe("false");
-    expect(app.enabled("role:adjustable[Window corner radius]")).toBe(false);
+    expect(app.enabled("role:adjustable[Corner radius]")).toBe(false);
   });
 
   test("Appearance Restore Defaults ignores dark mode and never leaves it", async () => {
@@ -335,11 +335,11 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
     await app.press("text:Windows");
-    await app.waitFor("text:Window Corners");
-    expect(app.enabled("role:adjustable[Window corner radius]")).toBe(true);
-    expect(app.shows("text:Window border width")).toBe(true);
+    await app.waitFor("text:Corners");
+    expect(app.enabled("role:adjustable[Corner radius]")).toBe(true);
+    expect(app.shows("text:Border width")).toBe(true);
     await app.press("role:switch[Rounded corners]");
-    await app.waitUntil(() => !app.enabled("role:adjustable[Window corner radius]"));
+    await app.waitUntil(() => !app.enabled("role:adjustable[Corner radius]"));
     await app.press("role:switch[Use the Aresta window style]");
     await app.waitUntil(() => !app.enabled("role:switch[Thin neutral border]"));
     expect(app.enabled("role:adjustable[Shadow size]")).toBe(false);
@@ -350,7 +350,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Translucent panels");
     expect(app.shows("text:3")).toBe(true);
     await app.press("text:Shortcuts");
-    await app.waitFor("text:Keyboard Shortcuts");
+    await app.waitFor("text:Managed by Omarchy");
     expect(app.shows("label:Quit app: Super+Q")).toBe(true);
     expect(app.shows("label:Close window: Super+W")).toBe(true);
     expect(app.shows("label:Cycle windows of the same app: Super+`")).toBe(true);
@@ -459,19 +459,19 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
 
   test("search lists visible rows, navigates and highlights the target", async () => {
     const hidden = searchHits("light at", (r) => r.type !== "time");
-    expect(hidden.length).toBe(0);
+    expect(hidden.some((hit) => hit.section === "appearance")).toBe(false);
     const appearance = SECTIONS.find((s) => s.id === "appearance")!;
     expect(sectionMatches(appearance, "light at", () => true)).toBe(true);
     expect(sectionMatches(appearance, "light at", (r) => r.type !== "time")).toBe(false);
     expect(searchHits("e", () => true).length > 8).toBe(true);
-    expect(searchHits("squircle", () => true)[0]?.label).toBe("Window corner shape");
+    expect(searchHits("squircle", () => true)[0]?.label).toBe("Corner shape");
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
     await app.type("label:Search", "squircle");
-    await app.waitFor("label:Window corner shape in Windows");
-    await app.press("label:Window corner shape in Windows");
-    await app.waitFor("text:Window Corners");
-    expect(app.shows("label:Found: Window corner shape")).toBe(true);
+    await app.waitFor("label:Corner shape in Windows");
+    await app.press("label:Corner shape in Windows");
+    await app.waitFor("text:Corners");
+    expect(app.shows("label:Found: Corner shape")).toBe(true);
     expect(node(app, "textbox", "Search")?.value ?? "").toBe("");
   });
 
@@ -479,7 +479,7 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     const app = await open("App.tsx", DESKTOP);
     await app.waitFor("text:Translucent panels");
     await app.press("text:Shortcuts");
-    await app.waitFor("text:Keyboard Shortcuts");
+    await app.waitFor("text:Managed by Omarchy");
     await app.press("role:button[Edit Quit app]");
     await app.waitFor("label:Quit app shortcut");
     await app.press("role:button[Cancel]");
@@ -512,8 +512,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     await app.waitFor("text:Next: Light to Dark");
     await app.press("role:button[Preview]");
     await app.waitFor("text:Next: Dark to Light");
-    await app.press("role:switch[Use Aresta transitions]");
-    await app.waitFor("text:Turn on Aresta transitions to preview them");
+    await app.press("role:switch[Use the Aresta transitions]");
+    await app.waitFor("text:Omarchy's default transitions");
     expect(app.enabled("role:button[Preview]")).toBe(false);
     await app.press("text:Wallpaper");
     await app.waitFor("label:Wallpaper gallery");
@@ -614,6 +614,32 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(offsets.every((offset) => offset === 0)).toBe(true);
   });
 
+  test("rows keep wide controls inside the card and wrap when the title does not fit", async () => {
+    for (const [page, title, option] of [["Quake Console", "Style", "None"], ["Menu Bar", "Position", "Before the status icons"]]) {
+      const app = await open("App.tsx", { ...DESKTOP, width: 760 });
+      await app.waitFor("text:Translucent panels");
+      await app.press(`text:${page}`);
+      await app.waitFor(`role:radio[${option}]`);
+      const flat = (nodes: any[]): any[] => nodes.flatMap((n) => [n, ...flat(n.children)]);
+      const row = () => {
+        const label = app.layout(`text:${title}`);
+        const last = app.layout(`role:radio[${option}]`);
+        const card = flat(app.layoutTree()).filter((n) => n.children.length === 2 && n.frame.height >= 42 && n.frame.y <= label.y && n.frame.y + n.frame.height >= last.y + last.height).pop().frame;
+        const group = app.layout(`label:${title}`);
+        return { label, last, card, group };
+      };
+      for (const width of [760, 1040, 390]) {
+        app.setViewport(width, 860);
+        await app.waitUntil(() => app.shows(`role:radio[${option}]`));
+        const { label, last, card, group } = row();
+        expect(card.width < width).toBe(true);
+        expect(last.x + last.width <= card.x + card.width - 12).toBe(true);
+        expect(group.x >= card.x + 12 && group.x + group.width <= card.x + card.width - 12).toBe(true);
+        expect(last.y >= label.y + label.height).toBe(width === 390);
+      }
+    }
+  });
+
   test("changing the transition style plays it, and turning transitions off stops playback", async () => {
     const app = await open("App.tsx", { ...DESKTOP, clock: {} });
     await app.waitFor("text:Translucent panels");
@@ -629,9 +655,9 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     expect(app.shows("label:Transition playing")).toBe(true);
     await app.clock!.runFor(200);
     expect(app.shows("label:Transition playing")).toBe(true);
-    await app.press("role:switch[Use Aresta transitions]");
+    await app.press("role:switch[Use the Aresta transitions]");
     expect(app.shows("label:Transition at rest")).toBe(true);
-    await app.press("role:switch[Use Aresta transitions]");
+    await app.press("role:switch[Use the Aresta transitions]");
     expect(app.shows("label:Transition at rest")).toBe(true);
     expect(app.shows("label:Transition playing")).toBe(false);
     await app.press("role:radio[Katana]");
@@ -926,8 +952,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
       return app.workCounts().ops - before;
     };
     await app.hover("text:Doctor");
-    expect((await redraws("id:lights-front")) > 0).toBe(true);
-    expect((await redraws("id:lights-back")) > 0).toBe(true);
+    expect((await redraws("id:lights-bar-focused")) > 0).toBe(true);
+    expect((await redraws("id:lights-bar-unfocused")) > 0).toBe(true);
   });
 
   test("Appearance draws without any host theme", () => {
@@ -958,7 +984,8 @@ describe("aresta-settings on nsh + kiso-nsh", () => {
     const opacity = (selector: string) => app.viewStyle(selector)?.opacity.toFixed(2);
     expect(opacity("label:Menu bar preview")).toBe("1.00");
     await app.press("role:switch[Use the Aresta menu bar]");
-    await app.waitUntil(() => opacity("label:Menu bar preview") === "0.40");
+    await app.waitFor("text:Omarchy's bar");
+    expect(opacity("label:Menu bar preview")).toBe("1.00");
     await app.press("text:Control Center");
     await app.waitFor("label:Control Center preview");
     expect(opacity("label:Control Center preview")).toBe("0.40");
@@ -2945,5 +2972,311 @@ describe("aresta-settings council round 1", () => {
     expect(gridKeyIndex("l", 0, names)).toBe(3);
     expect(gridKeyIndex("l", 3, names)).toBe(6);
     expect(gridKeyIndex("z", 2, names)).toBe(2);
+  });
+});
+
+const OMARCHY_THEMES: [string, string, string, string][] = [
+  ["anduril-bluechip", "#0a0b0c", "#d6d4cd", "#3d7bff"],
+  ["catppuccin", "#1e1e2e", "#cdd6f4", "#89b4fa"],
+  ["catppuccin-latte", "#eff1f5", "#4c4f69", "#1e66f5"],
+  ["ethereal", "#060B1E", "#ffcead", "#7d82d9"],
+  ["everforest", "#2d353b", "#d3c6aa", "#7fbbb3"],
+  ["flexoki-light", "#FFFCF0", "#100F0F", "#205EA6"],
+  ["gruvbox", "#282828", "#d4be98", "#7daea3"],
+  ["hackerman", "#0B0C16", "#ddf7ff", "#82FB9C"],
+  ["jade-horse", "#142620", "#dfede5", "#8bcbb1"],
+  ["kanagawa", "#1f1f28", "#dcd7ba", "#dcd7ba"],
+  ["last-horizon", "#0c0b0c", "#FAFCFB", "#b59790"],
+  ["lumon", "#16242d", "#d6e2ee", "#8bc9eb"],
+  ["lupine", "#fafafa", "#212121", "#3264eb"],
+  ["matte-black", "#121212", "#bebebe", "#e68e0d"],
+  ["miasma", "#222222", "#c2c2b0", "#78824b"],
+  ["nord", "#2e3440", "#d8dee9", "#81a1c1"],
+  ["retro-82", "#05182e", "#f6dcac", "#faa968"],
+  ["ristretto", "#2c2525", "#e6d9db", "#f38d70"],
+  ["rose-pine", "#faf4ed", "#575279", "#56949f"],
+  ["solitude", "#101315", "#cacccc", "#798186"],
+  ["starship", "#1c1c1e", "#f5f5f7", "#ff9f0a"],
+  ["tokyo-night", "#1a1b26", "#a9b1d6", "#7aa2f7"],
+  ["vantablack", "#000000", "#ffffff", "#8d8d8d"],
+  ["white", "#ffffff", "#000000", "#6e6e6e"],
+];
+
+function tracer() {
+  const texts: { text: string; x: number; y: number }[] = [];
+  const fills: string[] = [];
+  const strokes: string[] = [];
+  const state: Record<string, unknown> = {};
+  const moves: [number, number][] = [];
+  const stack: [number, number][] = [];
+  let [x, y] = [0, 0];
+  const calls: Record<string, unknown> = {
+    save: () => stack.push([x, y]),
+    restore: () => ([x, y] = stack.pop() ?? [0, 0]),
+    translate: (dx: number, dy: number) => moves.push(([x, y] = [x + dx, y + dy])),
+    measureText: (text: string) => ({ width: text.length * 7 }),
+    createLinearGradient: () => ({ addColorStop: () => undefined }),
+    fillText: (text: string, left: number, top: number) => texts.push({ text, x: x + left, y: y + top }),
+    fill: () => fills.push(String(state.fillStyle)),
+    stroke: () => strokes.push(String(state.strokeStyle)),
+  };
+  const cx = new Proxy(state, { get: (target, key: string) => calls[key] ?? (key in target ? target[key] : () => undefined) });
+  return { cx: cx as never, texts, fills, strokes, moves };
+}
+
+const hitIds = (query: string) => searchHits(query, () => true).map((hit) => `${hit.section}:${hit.id}`);
+const matchedSections = (query: string) => SECTIONS.filter((section) => sectionMatches(section, query)).map((section) => section.id);
+
+describe("aresta-settings UX standard", () => {
+  test("renamed labels stay searchable by their old words", () => {
+    const corners = ["windows:corners_enabled", "windows:window_rounding", "windows:window_rounding_power"];
+    const apps = ["keyboard:quit_enabled", "keyboard:shortcut_quit", "keyboard:cycle_enabled", "keyboard:shortcut_cycle"];
+    const expected: Record<string, string[]> = {
+      "window corner": corners,
+      "window corner radius": ["windows:window_rounding"],
+      "window border": ["windows:border_enabled", "windows:border_size", "windows:border_light_opacity", "windows:border_dark_opacity"],
+      "window border width": ["windows:border_size"],
+      "window title": ["traffic_lights_position", "traffic_light_size", "traffic_lights_grey_inactive", "traffic_light_icons_on_hover", "title_bar_tile_button", "title_bar_content", "title_align", "title_bars_always"].map((key) => `titlebars:${key}`),
+      "window title alignment": ["titlebars:title_align"],
+      "animation": ["quake:quake_style", "animations:transitions_enabled", "animations:Transition preview", "animations:transitions_style"],
+      "sources": ["wallpaper:Add Folder", "wallpaper:Add Photo"],
+      "keyboard": ["search:search_shortcuts", ...apps],
+      "keyboard shortcuts": ["search:search_shortcuts", ...apps],
+      "panel": [...["panels_translucent", "panels_blur", "panels_opacity", "panels_align_right"].map((key) => `appearance:${key}`), ...["control_center_halo", "cc_wifi", "cc_bluetooth", "cc_focus", "cc_display", "cc_sound", "cc_media"].map((key) => `controlcenter:${key}`)],
+      "wi-fi in the menu bar": ["controlcenter:cc_bar_network"],
+    };
+    for (const [query, ids] of Object.entries(expected)) {
+      expect([query, ...hitIds(query)]).toEqual([query, ...ids]);
+      expect([query, ...matchedSections(query)]).toEqual([query, ...new Set(ids.map((id) => id.split(":")[0]))]);
+    }
+    expect(hitIds("shortcut").filter((id) => id.startsWith("switcher:"))).toEqual(["switcher:switcher_enabled", "switcher:shortcut_switcher_next", "switcher:shortcut_switcher_previous"]);
+    expect(matchedSections("shortcut")).toEqual(["search", "switcher", "quake", "keyboard"]);
+  });
+
+  test("Control Center search tells the panel controls from the menu bar icons", async () => {
+    for (const [name, control, icon] of [["Wi-Fi", "cc_wifi", "cc_bar_network"], ["Bluetooth", "cc_bluetooth", "cc_bar_bluetooth"], ["Sound", "cc_sound", "cc_bar_audio"]]) {
+      const hits = searchHits(name, () => true).filter((hit) => hit.section === "controlcenter");
+      expect(hits.map((hit) => [hit.id, hit.displayLabel])).toEqual([[control, name], [icon, `${name} in the menu bar`]]);
+      for (const shown of [name, `${name} in the menu bar`]) {
+        const app = await open("App.tsx", DESKTOP);
+        await app.waitFor("text:Translucent panels");
+        await app.type("label:Search", name);
+        await app.press(`label:${shown} in Control Center`);
+        await app.waitFor(`label:Found: ${shown}`);
+        expect(app.shows(`role:switch[${name}]`) && app.shows(`role:switch[${name} in the menu bar]`)).toBe(true);
+        const found: string[] = [];
+        findNode(app.accessibility(), (n) => { if (String(n.name).startsWith("Found: ")) found.push(n.name); return false; });
+        expect(found).toEqual([`Found: ${shown}`]);
+      }
+    }
+  });
+
+  test("Control Center and Quake follow the menu bar and their own switch", async () => {
+    const pages = [
+      { page: "Control Center", master: "Use the Aresta Control Center", option: "role:switch[Show panel frame]", preview: "label:Control Center preview", stock: ["Omarchy's individual bar icons", "Omarchy's bar"] },
+      { page: "Quake Console", master: "Use the Aresta Quake console", option: "role:adjustable[Width]", preview: "label:Quake preview", stock: ["Omarchy's layout and slide", "Omarchy's layout and slide"] },
+    ];
+    for (const { page, master, option, preview, stock } of pages) {
+      for (const [bar, own] of [[true, true], [true, false], [false, true], [false, false]]) {
+        const app = await open("App.tsx", DESKTOP);
+        await app.waitFor("text:Translucent panels");
+        await app.press(`text:${page}`);
+        await app.waitFor(preview);
+        const free = page === "Quake Console";
+        if (free) await app.press("role:radio[Free]");
+        if (!own) await app.press(`role:switch[${master}]`);
+        if (!bar) {
+          await app.press("text:Menu Bar");
+          await app.press("role:switch[Use the Aresta menu bar]");
+          await app.press(`text:${page}`);
+          await app.waitFor(preview);
+        }
+        const notice = "text:Needs the Aresta menu bar.";
+        const go = "role:button[Go to Menu Bar]";
+        expect(app.shows(notice)).toBe(!bar);
+        expect(app.enabled(`role:switch[${master}]`)).toBe(bar);
+        expect(app.enabled(option)).toBe(bar && own);
+        expect(app.viewStyle(preview)?.opacity.toFixed(2)).toBe(!bar && own ? "0.40" : "1.00");
+        if (free) {
+          expect(app.enabled("role:button[Preview]")).toBe(bar && own);
+          expect(app.shows("label:Move Quake horizontally")).toBe(bar && own);
+        }
+        if (!own) expect(app.shows(`text:${stock[bar ? 0 : 1]}`)).toBe(true);
+        if (bar) continue;
+        expect(app.enabled(go)).toBe(true);
+        expect(app.viewStyle(go)?.opacity).toBe(1);
+        await app.press(go);
+        await app.waitFor("label:Menu bar preview");
+        await app.press("role:switch[Use the Aresta menu bar]");
+        await app.press(`text:${page}`);
+        await app.waitFor(preview);
+        expect(app.shows(notice)).toBe(false);
+      }
+    }
+  });
+
+  test("the title stays clear of the traffic lights in every arrangement", () => {
+    const width = 302;
+    for (const sample of ["Terminal", "Settings", "Files"]) {
+      for (const traffic_lights_position of ["left", "right"]) {
+        for (const title_align of ["left", "center", "right"]) {
+          for (const title_bar_content of ["title", "icon", "both"]) {
+            for (const large of [false, true]) {
+              const s = { ...DEFAULTS, traffic_lights_position, title_align, title_bar_content, ...(large ? { traffic_light_size: 24, title_bar_tile_button: true } : {}) };
+              const { cx, texts } = tracer();
+              drawWindow(cx, { ...WINDOW, s, title: sample, w: width, h: 56 });
+              const name = [sample, traffic_lights_position, title_align, title_bar_content, large].join();
+              const title = texts.find((entry) => entry.text.length > 1);
+              expect([name, title !== undefined]).toEqual([name, title_bar_content !== "icon"]);
+              if (!title) continue;
+              const lights = lightsRow(s, width);
+              const [left, right] = [title.x, title.x + title.text.length * 7];
+              const trailing = traffic_lights_position === "right";
+              const whole = title.text === sample;
+              expect([name, whole || (title.text.endsWith("…") && right - left >= 40)]).toEqual([name, true]);
+              expect([name, trailing ? right < lights.x : left > lights.x + lights.w]).toEqual([name, true]);
+              expect([name, left >= 0 && right <= width]).toEqual([name, true]);
+              if (title_align !== "right") continue;
+              const edge = trailing ? lights.x - 2 * (lights.y + DEFAULTS.border_size) : width - lights.x;
+              expect([name, whole ? right === edge : right <= edge && right > edge - 7]).toEqual([name, true]);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("Omarchy's bar keeps its workspaces, clock and status icons apart", () => {
+    for (const width of [334, 360, 420, 680]) {
+      for (const battery of [true, false]) {
+        const { cx, texts, moves } = tracer();
+        drawStockBar(cx, previewProps({ battery, now: () => new Date(2026, 11, 23, 23, 50) }), width);
+        const clock = texts.find((entry) => entry.text.includes(":"))!;
+        const half = (clock.text.length * 7) / 2;
+        const lastDesktop = texts.find((entry) => entry.text === "5")!;
+        const icons = moves.filter(([x]) => x > width / 2).map(([x]) => x);
+        const name = [width, battery].join();
+        expect([name, clock.x, icons.length]).toEqual([name, width / 2, battery ? 5 : 4]);
+        expect([name, clock.x - half >= lastDesktop.x + 4 + 8]).toEqual([name, true]);
+        expect([name, clock.x + half + 8 <= Math.min(...icons)]).toEqual([name, true]);
+        expect([name, Math.max(...icons) + 16 <= width]).toEqual([name, true]);
+        if (width === 680) expect(clock.text).toBe("Wednesday 23:50");
+      }
+    }
+  });
+
+  test("App Switcher off shows Omarchy's workspaces instead of a dimmed strip", async () => {
+    for (const t of FIXTURE_THEMES) {
+      const run = (switcher_enabled: boolean) => {
+        const trace = tracer();
+        drawSwitcher(trace.cx, previewProps({ t, s: { ...DEFAULTS, switcher_enabled } }), 334, 190);
+        return trace;
+      };
+      const [stock, aresta] = [run(false), run(true)];
+      expect(aresta.texts.map((entry) => entry.text)).toEqual(["Terminal"]);
+      expect(stock.texts.map((entry) => entry.text)).toEqual(["2", "3", "4", "5", "1", "3", "4", "5", "Super", "+", "Tab"]);
+      expect([...stock.fills, ...stock.strokes].filter((color) => !/^#[0-9a-f]{6}$/i.test(color))).toEqual([]);
+    }
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:App Switcher");
+    await app.waitFor("label:App switcher preview");
+    await app.waitFor("id:switcher-frost");
+    await app.press("role:switch[Use the Aresta app switcher]");
+    await app.waitFor("text:Omarchy's workspace shortcuts");
+    expect(app.shows("id:switcher-frost")).toBe(false);
+    expect(app.viewStyle("label:App switcher preview")?.opacity).toBe(1);
+  });
+
+  test("title bar states hover on their own and the theme preview keeps its windows", async () => {
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    expect(app.shows("id:lights-front") && app.shows("id:lights-back")).toBe(true);
+    await app.press("text:Title Bars");
+    await app.waitFor("label:Title bar preview");
+    const rows = ["bar-focused", "bar-hover", "bar-unfocused"].map((id) => app.layout(`id:lights-${id}`)!);
+    expect(rows.every((row, i) => i === 0 || row.y >= rows[i - 1].y + rows[i - 1].height)).toBe(true);
+    expect(rows.every((row) => row.x === rows[0].x)).toBe(true);
+    await app.press("role:switch[Use the Aresta title bars]");
+    await app.waitFor("text:Omarchy's title bars");
+    expect(app.shows("id:lights-bar-focused")).toBe(false);
+  });
+
+  test("the window preview shows both edges and a corner loupe that never clips", async () => {
+    for (const width of [300, 334, 519, 520, 680]) {
+      const { height, loupe, windows } = windowLayout(width);
+      for (const box of [{ ...loupe, w: loupe.size, h: loupe.size }, ...windows]) expect(box.x >= 0 && box.x + box.w <= width && box.y + box.h <= height).toBe(true);
+      const bottom = Math.max(...windows.map((o) => o.y + o.h));
+      const right = Math.max(...windows.map((o) => o.x + o.w));
+      expect(width < 520 ? loupe.y >= bottom : loupe.x >= right).toBe(true);
+    }
+    for (const t of FIXTURE_THEMES) {
+      const edges = (focused: boolean, s: Settings) => {
+        const { cx, fills } = tracer();
+        drawWindow(cx, { ...WINDOW, t, s, focused, bare: true });
+        return fills.at(-1);
+      };
+      const off = { ...DEFAULTS, windows_enabled: false };
+      expect(edges(true, off)).toBe(t.accent);
+      expect(edges(false, off)).toBe("rgba(89,89,89,0.667)");
+      expect(edges(true, DEFAULTS)).toBe(edges(false, DEFAULTS));
+      const loupe = (s: Settings) => {
+        const { cx, fills, strokes } = tracer();
+        drawCorner(cx, { s, t, x: 0, y: 0, size: 148, zoom: 4, ink: "#123456" });
+        return { edge: fills.at(-1), arc: strokes.includes(t.accent) };
+      };
+      expect(loupe(off)).toEqual({ edge: t.accent, arc: false });
+      expect(loupe(DEFAULTS)).toEqual({ edge: edges(true, DEFAULTS), arc: true });
+    }
+    for (const [size, height] of [[DESKTOP, 224], [PHONE, 412]] as const) {
+      const app = await open("App.tsx", size);
+      await app.waitFor("text:Translucent panels");
+      if (size === PHONE) await app.press("text:More");
+      await app.press("text:Windows");
+      await app.waitFor("label:Window preview");
+      expect(app.layout("label:Window preview")!.height).toBe(height + 24);
+      await app.press("role:switch[Use the Aresta window style]");
+      await app.waitFor("text:Omarchy's window style");
+      expect(app.viewStyle("label:Window preview")?.opacity).toBe(1);
+    }
+  });
+
+  test("links, muted text and the Doctor badge keep a 4.5 contrast on every theme", () => {
+    for (const vars of [startTheme.cssVars.light, startTheme.cssVars.dark]) {
+      for (const surface of [vars.background, vars.card, vars.popover]) expect(contrast(vars.link, surface) >= 4.5).toBe(true);
+      expect(contrast(vars.primary, vars["primary-foreground"]) >= 4.5).toBe(true);
+    }
+    const live = OMARCHY_THEMES.map(([id, background, foreground, accent]) => ({ ...FIXTURE_THEMES[0], id, background, foreground, accent, light: luminance(background) > 0.5 }));
+    for (const t of [...FIXTURE_THEMES, ...live]) {
+      const { light } = createOmarchyThemeOverrides({ background: t.background, foreground: t.foreground, accent: t.accent, mode: t.light ? "light" : "dark" });
+      const surfaces = [t.background, light.card ?? t.background, elevatedSurface(t)];
+      const link = linkColor(t, surfaces, 4.5);
+      for (const surface of surfaces) expect([t.id, contrast(link, surface) >= 4.5]).toEqual([t.id, true]);
+      const secondary = [...surfaces, light.sidebar ?? t.background];
+      const muted = mutedColor(t, secondary, 4.5);
+      for (const surface of secondary) expect([t.id, contrast(muted, surface) >= 4.5]).toEqual([t.id, true]);
+      expect([t.id, contrast(badgeInk(t), palette(t).accentText) >= 4.5]).toEqual([t.id, true]);
+    }
+    for (const amber of ["#c97400", "#e08600"]) expect(contrast("#151411", amber) >= 4.5).toBe(true);
+    expect([inkOn("#ffffff"), inkOn("#000000")]).toEqual(["#000000", "#ffffff"]);
+  });
+
+  test("every section still restores each of its settings after regrouping", async () => {
+    const rows = (id: string) => SECTIONS.find((section) => section.id === id)!.groups.flatMap((group) => group.rows);
+    for (const [id, keys] of Object.entries(PAGES)) {
+      const saved = rows(id).map((row) => row.key).filter((key) => key !== undefined && key in DEFAULTS);
+      expect([id, ...saved.filter((key) => !keys.includes(key!))]).toEqual(id === "authorization" ? [id, "authorization_enabled"] : [id]);
+      expect(restorePage(DEFAULTS, id)).toEqual(DEFAULTS);
+    }
+    expect(rows("search").find((row) => row.button === "Reset position")?.label).toBe("Position");
+    const app = await open("App.tsx", DESKTOP);
+    await app.waitFor("text:Translucent panels");
+    await app.press("text:Windows");
+    await app.waitFor("text:Corners");
+    await app.press("role:switch[Show window shadows]");
+    await app.waitUntil(() => app.enabled("role:button[Restore Defaults]"));
+    await app.press("role:button[Restore Defaults]");
+    await app.waitUntil(() => node(app, "switch", "Show window shadows")?.checked === "true");
+    expect(app.enabled("role:button[Restore Defaults]")).toBe(false);
   });
 });

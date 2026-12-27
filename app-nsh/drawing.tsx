@@ -36,6 +36,34 @@ export const palette = (t: OmarchyTheme) => ({
   textSecondary: mix(t.background, t.foreground, 0.62),
 });
 
+export const contrast = (a: string, b: string) => {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+
+export const inkOn = (surface: string) => (contrast("#ffffff", surface) >= contrast("#000000", surface) ? "#ffffff" : "#000000");
+
+export const elevatedSurface = (t: OmarchyTheme) => (t.light ? "#ffffff" : mix(t.background, t.foreground, 0.16));
+
+function readableColor(from: string, t: OmarchyTheme, surfaces: string[], minimum: number) {
+  const readable = (color: string) => surfaces.every((surface) => contrast(color, surface) >= minimum);
+  for (const end of [t.foreground, inkOn(t.background)]) {
+    for (let step = 0; step <= 10; step++) {
+      const color = mix(from, end, step / 10);
+      if (readable(color)) return color;
+    }
+  }
+  return inkOn(t.background);
+}
+
+export const linkColor = (t: OmarchyTheme, surfaces: string[] = [t.background], minimum = 5) => readableColor(t.accent, t, surfaces, minimum);
+export const mutedColor = (t: OmarchyTheme, surfaces: string[] = [t.background], minimum = 4.5) => readableColor(palette(t).textSecondary, t, surfaces, minimum);
+
+export function badgeInk(t: OmarchyTheme) {
+  const surface = palette(t).accentText;
+  return contrast(t.accent, surface) >= 4.5 ? t.accent : inkOn(surface);
+}
+
 export function rounded(cx: Draw, x: number, y: number, w: number, h: number, r: number | number[], fill?: string, border?: string, line = 1) {
   if (w <= 0 || h <= 0) return;
   const limit = Math.min(w, h) / 2;
@@ -139,12 +167,13 @@ export function Wallpaper(p: { src: unknown; class: string; style?: Record<strin
   return <View class={p.class} style={p.style}>{() => (p.src ? <Image src={p.src as string} class="w-full h-full" style={{ objectFit: "cover" }} /> : null)}</View>;
 }
 
-export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; onMouseEnter?: () => void; onMouseLeave?: () => void; children?: JSX.Element }) {
+export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; height: number | (() => number); caption?: () => string; top?: number; draw: (cx: Draw, w: number, h: number) => void; width: () => number; onWidth: (w: number) => void; disabled?: boolean; under?: () => JSX.Element; onMouseEnter?: () => void; onMouseLeave?: () => void; children?: JSX.Element }) {
   const look = palette(p.t);
   const lettered = signal(0);
+  const height = () => (typeof p.height === "function" ? p.height() : p.height);
   return (
     <View class="px-3 pb-3" style={{ paddingTop: p.top ?? 12, opacity: p.disabled ? 0.4 : 1 }} accessibilityLabel={p.label}>
-      <View class="relative overflow-hidden" style={{ height: p.height, borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)} onMouseEnter={p.onMouseEnter} onMouseLeave={p.onMouseLeave}>
+      <View class="relative overflow-hidden" style={{ height: height(), borderRadius: 10, backgroundColor: look.controlSoft }} onLayout={(e) => p.onWidth(e.bounds.size.width)} onMouseEnter={p.onMouseEnter} onMouseLeave={p.onMouseLeave}>
         {() => (p.image ? <Image src={p.image as string} class="absolute" style={{ left: 1, top: 1, right: 1, bottom: 1, borderRadius: 9, objectFit: "cover" }} /> : null)}
         {() => (p.under && p.width() > 0 ? p.under() : null)}
         <Text accessible={false} class="absolute text-[11px] opacity-0" onLayout={(e) => (e.bounds.size.width !== lettered() ? lettered.set(e.bounds.size.width) : undefined)}>Lettering</Text>
@@ -158,6 +187,7 @@ export function Stage(p: { label: string; t: OmarchyTheme; image: unknown; heigh
         />
         {p.children}
       </View>
+      {() => (p.caption?.() ? <Text class="mt-2 px-2.5 text-[12px] leading-[17px] text-muted-foreground">{p.caption()}</Text> : null)}
     </View>
   );
 }
@@ -244,21 +274,57 @@ export function lightsRow(s: Settings, w: number) {
   return { x: s.traffic_lights_position === "right" ? w - lightsWidth - side : side, y: inset, w: lightsWidth, h: size };
 }
 
-export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: number; y: number; w: number; h: number; focused: boolean; title: string; hovered?: boolean }) {
+const edgeColor = (s: Settings, t: OmarchyTheme, focused: boolean) => {
+  if (windowFrame(s).neutral) return black(Number(s[t.light ? "border_light_opacity" : "border_dark_opacity"] ?? 0) / 100);
+  return focused ? t.accent : "rgba(89,89,89,0.667)";
+};
+
+export function drawCorner(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: number; y: number; size: number; zoom: number; ink: string }) {
+  const { radius, border, power } = windowFrame(o.s);
+  const r = radius * o.zoom;
+  const edge = border * o.zoom;
+  const inset = 12;
+  const reach = inset + edge;
+  const far = o.size * 3;
+  const outer = r > 0 ? r + edge : 0;
+  const inner = superellipse(reach, reach, far, far, [r, r, r, r], power);
+  cx.save();
+  cx.translate(o.x, o.y);
+  cx.beginPath();
+  cx.roundRect(0, 0, o.size, o.size, 8);
+  cx.clip();
+  cx.fillStyle = o.t.background;
+  cx.fill(new Path2D(inner));
+  if (edge > 0) {
+    cx.fillStyle = edgeColor(o.s, o.t, true);
+    cx.fill(new Path2D(`${superellipse(inset, inset, far + edge, far + edge, [outer, outer, outer, outer], power)} ${inner}`), "evenodd");
+  }
+  if (r > 0) {
+    cx.beginPath();
+    cx.arc(reach + r, reach + r, r, Math.PI, Math.PI * 1.5);
+    cx.setLineDash([5, 4]);
+    cx.strokeStyle = o.t.accent;
+    cx.lineWidth = 1.5;
+    cx.stroke();
+  }
+  cx.restore();
+  rounded(cx, o.x, o.y, o.size, o.size, 8, undefined, o.ink);
+}
+
+export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: number; y: number; w: number; h: number; focused: boolean; title: string; hovered?: boolean; bare?: boolean }) {
   const { s, t, w, h, focused } = o;
   const flag = (key: string) => s[key] === true;
   const num = (key: string) => Number(s[key] ?? 0);
-  const { styled, power, radius, neutral, border, size, inset, side, gap, lights, lightsWidth } = windowFrame(s);
+  const { styled, power, radius, border, size, inset, side, gap, lights, lightsWidth } = windowFrame(s);
   const aresta = flag("traffic_lights_enabled");
   const content = String(s.title_bar_content);
-  const showTitle = aresta && content !== "icon";
+  const showTitle = !aresta || content !== "icon";
   const showIcon = !aresta || content !== "title";
   const right = s.traffic_lights_position === "right";
   const outer = styled ? radius + border : 0;
   const barRadius = Math.max(0, Math.floor(radius - 2));
   const bodyRadius = Math.max(0, Math.floor(radius) - 1);
   const barColor = t.lighter_background && t.lighter_background !== t.background ? t.lighter_background : t.selection || t.background;
-  const edgeColor = neutral ? black(num(t.light ? "border_light_opacity" : "border_dark_opacity") / 100) : focused ? t.accent : "rgba(89,89,89,0.667)";
 
   cx.save();
   cx.translate(o.x, o.y);
@@ -273,6 +339,7 @@ export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: numbe
   } else if (flag("shadow_enabled")) {
     const reach = Math.floor((Math.min(Math.floor(num("shadow_range")), 60) * 4) / 3 + 0.5);
     const corner = radius > 0 ? Math.floor(radius + border - border * (Math.SQRT2 - 1) * Math.max(2 - power, 0)) : 0;
+    const hollow = Math.ceil(radius);
     const strength = Math.floor((num(focused ? "shadow_active_opacity" : "shadow_inactive_opacity") * 255) / 100 + 0.5) / 255;
     softShadow(
       cx,
@@ -280,30 +347,34 @@ export function drawWindow(cx: Draw, o: { s: Settings; t: OmarchyTheme; x: numbe
       (reach * 2) / 3,
       2 * strength,
       Math.floor(num("shadow_offset")),
-      `M${radius} ${radius} H${w - radius} V${h - radius} H${radius} Z`,
+      `M${hollow} ${hollow} H${Math.floor(w) - hollow} V${Math.floor(h) - hollow} H${hollow} Z`,
     );
   }
-  cx.fillStyle = barColor;
+  cx.fillStyle = o.bare ? t.background : barColor;
   cx.fill(new Path2D(superellipse(0, 0, w, h, [barRadius, barRadius, bodyRadius, bodyRadius], power)));
   cx.fillStyle = t.background;
-  cx.fill(new Path2D(superellipse(0, TITLE_BAR, w, h, [0, 0, bodyRadius, bodyRadius], power)));
+  if (!o.bare) cx.fill(new Path2D(superellipse(0, TITLE_BAR, w, h, [0, 0, bodyRadius, bodyRadius], power)));
   if (border > 0) {
-    cx.fillStyle = edgeColor;
+    cx.fillStyle = edgeColor(s, t, focused);
     cx.fill(
       new Path2D(`${superellipse(-border, -border, w + border, h + border, [outer, outer, outer, outer], power)} ${superellipse(0, 0, w, h, [radius, radius, radius, radius], power)}`),
       "evenodd",
     );
   }
 
-  const centered = aresta && s.title_align !== "left";
-  const areaWidth = !aresta ? w - 140 : centered ? w - 2 * side - 4 * gap - 2 * lightsWidth : w - 2 * side - 2 * gap - lightsWidth;
-  const areaX = !aresta ? 10 : centered ? (w - areaWidth) / 2 : right ? side : side + 2 * gap + lightsWidth;
+  if (o.bare) return cx.restore();
+
   const icon = 18;
   const iconGap = Math.round((aresta ? side : 10) * 0.6);
+  const between = w - 2 * side - 4 * gap - 2 * lightsWidth;
+  const middle = aresta && s.title_align === "center" && between >= icon + iconGap + 40;
+  const areaWidth = !aresta ? w - 140 : middle ? between : w - 2 * side - 2 * gap - lightsWidth;
+  const areaX = !aresta ? 10 : middle ? (w - areaWidth) / 2 : right ? side : side + 2 * gap + lightsWidth;
   const lettering = { size: 12, face: "mono" as const, color: t.foreground };
   const titleWidth = showTitle ? Math.max(0, Math.min(textWidth(cx, o.title, lettering), areaWidth - (showIcon ? icon + iconGap : 0))) : 0;
   const total = (showIcon ? icon : 0) + (showIcon && showTitle ? iconGap : 0) + titleWidth;
-  let x = areaX + (centered ? Math.round((areaWidth - total) / 2) : 0);
+  const slack = !aresta || s.title_align === "left" ? 0 : areaWidth - total;
+  let x = areaX + Math.round(s.title_align === "center" ? slack / 2 : slack);
   if (showIcon) {
     rounded(cx, x, 6, icon, icon, 5, t.accent);
     textMiddle(cx, o.title.charAt(0), x + icon / 2, 15, { size: 11, weight: 700, face: "sans", color: t.background, align: "center" });

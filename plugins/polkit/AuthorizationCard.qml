@@ -519,11 +519,12 @@ AuthorizationFrame {
         color: card.fieldColor
         border.color: Util.alpha(card.ink, 0.16)
         Rectangle {
-          anchors { fill: parent; margins: -Style.space(3) }
+          anchors { fill: parent; margins: -border.width }
           color: "transparent"
-          radius: Style.space(8)
-          border.width: Style.space(3)
-          border.color: Util.alpha(card.accent, 0.58)
+          radius: field.radius + border.width
+          border.width: Style.spaceReal(1.25)
+          border.pixelAligned: false
+          border.color: Util.alpha(card.accent, 0.55)
           visible: input.activeFocus
         }
         Label {

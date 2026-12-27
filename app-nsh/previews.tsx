@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { isPhoneViewport } from "kiso-nsh";
 import { imageTitle, type Gallery, type WallpaperSource } from "./backend";
 import { fullAnsi, luminance, QUAKE_SCREEN, type OmarchyTheme, type Settings } from "./data";
-import { alpha, black, drawWindow, Frost, glyph, lighter, lightness, lightsRow, lineHeight, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, Wallpaper, white, type Draw, type Glyph } from "./drawing";
+import { alpha, black, drawCorner, drawWindow, Frost, glyph, inkOn, lighter, lightness, lightsRow, lineHeight, linkColor, mix, palette, rounded, softShadow, Stage, superellipse, svg, textMiddle, textTop, textWidth, Wallpaper, white, type Draw, type Glyph } from "./drawing";
 import type { PreviewMotion } from "./preview-motion";
 import { clamp, quakeMotion, quakeOutline, quakePanel, quakeRadius, quakeRamp } from "./quake";
 import { KATANA, katanaPieces, katanaSlash, WIPE, wipePieces, type Point } from "./shaders";
@@ -30,6 +30,8 @@ export interface PreviewProps {
   now: () => Date;
   user: string;
   battery: boolean;
+  quakeActive: () => boolean;
+  previewQuake: () => void;
   screen?: { width: number; height: number; consoleArea: number };
   gallery: Gallery;
   expanded: () => number[];
@@ -89,7 +91,7 @@ export function WallpaperGallery(p: PreviewProps) {
         {() =>
           items.length > perRow() ? (
             <BaseButton class="rounded-[4px] focus-visible:ring-2 focus-visible:ring-ring" onPress={() => p.expand(i)}>
-              <Text class="mb-0.5 text-[12px] text-primary">{p.expanded().includes(i) ? "Show Less" : `Show All (${items.length})`}</Text>
+              <Text class="mb-0.5 text-[12px] text-link">{p.expanded().includes(i) ? "Show Less" : `Show All (${items.length})`}</Text>
             </BaseButton>
           ) : null
         }
@@ -171,6 +173,7 @@ export function formatClock(now: Date, format: string) {
 const WIFI = "M1 4.5 Q8 -1.5 15 4.5 M3.5 7 Q8 3.5 12.5 7 M6 9.5 Q8 8 10 9.5";
 const wallpaperOf = (p: PreviewProps) => wallpaperImage(p.t.light, String(p.s.wallpaper_current));
 const stageProps = (p: PreviewProps) => ({ t: p.t, image: wallpaperOf(p), width: p.width, onWidth: p.onWidth, disabled: p.disabled });
+const stockCaption = (p: PreviewProps, key: string, name: string) => () => (on(p.s, key) ? "" : name);
 const glassPanels = (s: Settings) => on(s, "panels_translucent");
 const frosted = (s: Settings) => glassPanels(s) && on(s, "panels_blur");
 const panelAlpha = (s: Settings) => clamp(num(s, "panels_opacity") / 100, 0.3, 1);
@@ -203,13 +206,47 @@ function drawDesktops(cx: Draw, p: PreviewProps, right: number, from: "left" | "
   return total;
 }
 
+const STOCK_STATUS = ["cc_bar_bluetooth", "cc_bar_audio", "cc_bar_network", "cc_bar_monitor", "cc_bar_power"];
+
+const STOCK_BAR_LAYOUTS = [
+  { clock: "dddd HH:mm", desktop: 22, gap: 14 },
+  { clock: "dddd HH:mm", desktop: 18, gap: 8 },
+  { clock: "ddd HH:mm", desktop: 18, gap: 8 },
+  { clock: "HH:mm", desktop: 18, gap: 8 },
+];
+
+export function drawStockBar(cx: Draw, p: PreviewProps, w: number) {
+  const ink = p.t.foreground;
+  const icons = STOCK_STATUS.filter((id) => p.battery || id !== "cc_bar_power").reverse();
+  const fits = ({ clock, desktop, gap }: (typeof STOCK_BAR_LAYOUTS)[number]) => {
+    const half = textWidth(cx, formatClock(p.now(), clock), { size: 12 }) / 2 + 8;
+    return w / 2 - half >= 50 + 4 * desktop && w / 2 + half <= w - 13 - icons.length * (16 + gap) + gap;
+  };
+  const { clock, desktop, gap } = STOCK_BAR_LAYOUTS.find(fits) ?? STOCK_BAR_LAYOUTS[STOCK_BAR_LAYOUTS.length - 1];
+  glyph(cx, "arch", 13, 15.5, { size: 13, color: ink });
+  [1, 2, 3, 4, 5].forEach((n, i) => {
+    const x = 46 + i * desktop;
+    if (n === 2) rounded(cx, x - 4, 11.5, 8, 8, 2, ink);
+    else textMiddle(cx, String(n), x, 15.5, { size: 12, color: ink, align: "center", opacity: n === 1 || n === 4 ? 1 : 0.5 });
+  });
+  textMiddle(cx, formatClock(p.now(), clock), w / 2, 15.5, { size: 12, color: ink, align: "center" });
+  let right = w - 13;
+  for (const key of icons) {
+    right -= 16;
+    svg(cx, STATUS.find((item) => item.key === key)?.path ?? "", right, 9.5, { stroke: ink, width: 1.4 });
+    right -= gap;
+  }
+}
+
 export function BarPreview(p: PreviewProps) {
   return (
     <Stage
       {...stageProps(p)}
       label="Menu bar preview"
       height={150}
+      caption={stockCaption(p, "plugin_bar", "Omarchy's bar")}
       draw={(cx, w) => {
+        if (!on(p.s, "plugin_bar")) return drawStockBar(cx, p, w);
         const look = palette(p.t);
         const strip = w - 2;
         rounded(cx, 1, 1, strip, 29, [9, 9, 0, 0], alpha(p.t.background, num(p.s, "bar_opacity") / 100));
@@ -240,7 +277,22 @@ export function BarPreview(p: PreviewProps) {
   );
 }
 
+function drawStockDock(cx: Draw, p: PreviewProps, w: number, h: number) {
+  const ink = p.t.foreground;
+  const colors = ["", "#0a7aff", "#30a8c8", "#34c759", "#ff9f0a", "#af52de", "#ff375f"];
+  const slot = 26;
+  const x = (w - slot * colors.length) / 2;
+  const y = h - slot - 5;
+  rounded(cx, x, y, slot * colors.length, slot, slot * 0.2, alpha(p.t.background, 0.35));
+  colors.forEach((color, i) => {
+    const left = x + i * slot + 4;
+    if (color) return rounded(cx, left, y + 4, 18, 18, 4, color);
+    for (let cell = 0; cell < 9; cell++) rounded(cx, left + 2.5 + (cell % 3) * 5, y + 6.5 + Math.floor(cell / 3) * 5, 3.3, 3.3, 1, ink);
+  });
+}
+
 export function drawDock(cx: Draw, p: PreviewProps, w: number, h: number) {
+  if (!on(p.s, "plugin_dock")) return drawStockDock(cx, p, w, h);
   const dark = lightness(p.t.background) < 0.5;
   const tile = num(p.s, "dock_size") * 0.5;
   const grow = on(p.s, "dock_magnification") ? [1, 1.15, 1.4, 1.15] : [];
@@ -256,7 +308,6 @@ export function drawDock(cx: Draw, p: PreviewProps, w: number, h: number) {
   cx.beginPath();
   cx.roundRect(1, 1, w - 2, h - 2, 9);
   cx.clip();
-  cx.globalAlpha = on(p.s, "plugin_dock") ? 1 : 0.35;
   rounded(cx, x, y, panelW, panelH, r, dark ? "rgba(52,52,56,0.5)" : "rgba(246,246,246,0.5)", white(dark ? 0.16 : 0.6));
   let at = x + 5;
   tiles.forEach((color, i) => {
@@ -277,7 +328,7 @@ export function dockHover(p: PreviewProps) {
 
 export function DockPreview(p: PreviewProps) {
   cleanup(() => p.motion.moveDock(on(p.s, "dock_autohide"), false));
-  return <Stage {...stageProps(p)} {...dockHover(p)} label="Dock preview" height={150} draw={(cx, w, h) => drawDock(cx, p, w, h)} />;
+  return <Stage {...stageProps(p)} {...dockHover(p)} label="Dock preview" height={150} caption={stockCaption(p, "plugin_dock", "Omarchy's dock")} draw={(cx, w, h) => drawDock(cx, p, w, h)} />;
 }
 
 const MENU: { icon: Glyph; label: string; menu: boolean }[] = [
@@ -324,6 +375,7 @@ export function SearchPreview(p: PreviewProps) {
       {...stageProps(p)}
       label="Search preview"
       height={280}
+      caption={stockCaption(p, "plugin_search", "Omarchy's menu")}
       under={() => {
         const c = searchCard(p.s, p.width());
         return aresta() && frosted(p.s) ? <Frost x={c.x} y={c.y} w={c.w} h={c.h} r={c.r} image={wallpaperOf(p)} stage={{ width: p.width(), height: 280 }} /> : null;
@@ -434,9 +486,11 @@ interface PreviewWindow {
   h: number;
   focused: boolean;
   title: string;
+  id?: string;
+  label?: string;
 }
 
-const windowId = (o: PreviewWindow) => (o.focused ? "front" : "back");
+const windowId = (o: PreviewWindow) => o.id ?? (o.focused ? "front" : "back");
 
 type Hovered = ReturnType<typeof signal<string[]>>;
 
@@ -458,10 +512,16 @@ const lightsHover = (s: Settings, hovered: Hovered, windows: PreviewWindow[]) =>
       })
     : null;
 
-const titleBarWindows = (w: number): PreviewWindow[] => [
-  { x: Math.round(w * 0.06), y: 10, w: Math.floor(w * 0.5), h: 124, focused: false, title: "Files" },
-  { x: Math.round(w * 0.4), y: 42, w: Math.round(w * 0.54), h: 124, focused: true, title: "Terminal" },
+const TITLE_BAR_STATES = [
+  { id: "bar-focused", focused: true, title: "Terminal", label: "Focused" },
+  { id: "bar-hover", focused: true, title: "Settings", label: "Pointer over the buttons" },
+  { id: "bar-unfocused", focused: false, title: "Files", label: "Unfocused" },
 ];
+
+const titleBarWindows = (w: number): PreviewWindow[] => {
+  const x = w < 520 ? 16 : 40;
+  return TITLE_BAR_STATES.map((state, i) => ({ ...state, x, y: 20 + i * 76, w: Math.max(0, w - 2 * x), h: 56 }));
+};
 
 export function TitleBarPreview(p: PreviewProps) {
   const hovered = signal<string[]>([]);
@@ -469,18 +529,64 @@ export function TitleBarPreview(p: PreviewProps) {
     <Stage
       {...stageProps(p)}
       label="Title bar preview"
-      height={256}
+      height={248}
+      caption={stockCaption(p, "traffic_lights_enabled", "Omarchy's title bars")}
       draw={(cx, w, h) => {
         cx.save();
         cx.beginPath();
         cx.rect(0, 0, w, h);
         cx.clip();
-        for (const o of titleBarWindows(w)) drawWindow(cx, { s: p.s, t: p.t, ...o, hovered: hovered().includes(windowId(o)) });
+        for (const o of titleBarWindows(w)) {
+          drawWindow(cx, { s: p.s, t: p.t, ...o, hovered: o.id === "bar-hover" || hovered().includes(windowId(o)) });
+          textMiddle(cx, o.label ?? "", o.x + o.w / 2, o.y + 42, { size: 11, color: palette(p.t).textSecondary, align: "center" });
+        }
         cx.restore();
       }}
     >
       {() => lightsHover(p.s, hovered, titleBarWindows(p.width()))}
     </Stage>
+  );
+}
+
+export function windowLayout(w: number) {
+  const narrow = w < 520;
+  const area = narrow ? w : w - 196;
+  const loupe = { x: narrow ? Math.round((w - 148) / 2) : w - 172, y: narrow ? 224 : 24, size: 148 };
+  const windows: PreviewWindow[] = [
+    { x: 24, y: 28, w: Math.round(area * 0.52), h: 116, focused: false, title: "", label: "Unfocused" },
+    { x: Math.round(area * 0.38), y: 72, w: area - Math.round(area * 0.38) - 24, h: 116, focused: true, title: "", label: "Focused" },
+  ];
+  return { height: narrow ? 412 : 224, loupe, windows };
+}
+
+export function WindowPreview(p: PreviewProps) {
+  const middle = () => mix(p.t.background, p.t.foreground, p.t.light ? 0.22 : 0.42);
+  return (
+    <Stage
+      {...stageProps(p)}
+      image={null}
+      label="Window preview"
+      height={() => windowLayout(p.width()).height}
+      caption={stockCaption(p, "windows_enabled", "Omarchy's window style")}
+      draw={(cx, w, h) => {
+        const { loupe, windows } = windowLayout(w);
+        const surface = middle();
+        const ink = inkOn(surface);
+        rounded(cx, 0, 0, w, h, 10, surface);
+        cx.save();
+        cx.beginPath();
+        cx.roundRect(0, 0, w, h, 10);
+        cx.clip();
+        for (const o of windows) {
+          drawWindow(cx, { s: p.s, t: p.t, ...o, bare: true });
+          textMiddle(cx, o.label ?? "", o.focused ? o.x + o.w / 2 : o.x + 14, o.focused ? o.y + o.h / 2 : o.y + 20, { size: 12, weight: 500, color: p.t.foreground, align: o.focused ? "center" : "left" });
+        }
+        drawCorner(cx, { s: p.s, t: p.t, ...loupe, zoom: 4, ink: alpha(ink, 0.35) });
+        const rounding = on(p.s, "windows_enabled") && on(p.s, "corners_enabled") && num(p.s, "window_rounding") > 0;
+        textMiddle(cx, rounding ? "Corner at 4×, dashed circle" : "Corner at 4×", loupe.x + loupe.size / 2, loupe.y + loupe.size + 16, { size: 10, color: ink, align: "center" });
+        cx.restore();
+      }}
+    />
   );
 }
 
@@ -528,11 +634,13 @@ const STATUS = [
 
 export function ControlCenterPreview(p: PreviewProps) {
   const enabled = () => on(p.s, "control_center_enabled");
+  const stock = () => !enabled() && !on(p.s, "plugin_bar");
   return (
     <Stage
       {...stageProps(p)}
       label="Control Center preview"
       height={254}
+      caption={() => (enabled() ? "" : stock() ? "Omarchy's bar" : "Omarchy's individual bar icons")}
       under={() => {
         if (!enabled() || !frosted(p.s)) return null;
         const { pills, frame, halo } = controlCenter(p.s, p.width(), 254);
@@ -545,6 +653,7 @@ export function ControlCenterPreview(p: PreviewProps) {
         );
       }}
       draw={(cx, w, h) => {
+        if (stock()) return drawStockBar(cx, p, w);
         const look = palette(p.t);
         const ink = look.text;
         const dark = lightness(p.t.background) < 0.5;
@@ -630,54 +739,94 @@ function switcherStrip(w: number) {
   return { zoom, x: (w - 618 * zoom) / 2, y: (190 - 156 * zoom) / 2, w: 618 * zoom, h: 156 * zoom, r: 47 * zoom };
 }
 
+function drawStockSwitcher(cx: Draw, p: PreviewProps, w: number, h: number) {
+  const ink = p.t.foreground;
+  const sw = Math.min(190, Math.floor((w - 72) / 2));
+  const sh = Math.round(sw * 0.6);
+  const top = Math.round((h - sh - 38) / 2);
+  const left = Math.round(w / 2 - 20 - sw);
+  [1, 2].forEach((current, side) => {
+    const x = left + side * (sw + 40);
+    rounded(cx, x, top, sw, sh, 6, mix(p.t.background, ink, 0.18), current === 2 ? p.t.accent : mix(p.t.background, ink, 0.35), current === 2 ? 2 : 1);
+    [1, 2, 3, 4, 5].forEach((n, i) => {
+      const at = x + 12 + i * 12;
+      if (n === current) rounded(cx, at - 3, top + 7, 6, 6, 1.5, ink);
+      else textMiddle(cx, String(n), at, top + 10, { size: 9, color: ink, align: "center" });
+    });
+    const tiles = current === 1 ? 1 : 2;
+    const tw = (sw - 12 - (tiles - 1) * 5) / tiles;
+    for (let i = 0; i < tiles; i++) rounded(cx, x + 6 + i * (tw + 5), top + 20, tw, sh - 26, 0, p.t.background, i === 0 ? p.t.accent : "#595959", 1.5);
+  });
+  svg(cx, "M1 6 H17 M12 1 L17 6 L12 11", w / 2 - 9, top + sh / 2 - 6, { stroke: ink, width: 1.8 });
+  const keys = [{ label: "Super", width: 52 }, { label: "Tab", width: 40 }];
+  let x = w / 2 - 55;
+  keys.forEach(({ label, width }, i) => {
+    if (i) textMiddle(cx, "+", x + 9, top + sh + 26, { size: 12, color: ink, align: "center" });
+    x += i * 18;
+    rounded(cx, x, top + sh + 14, width, 24, 6, p.t.background, mix(p.t.background, ink, 0.3));
+    textMiddle(cx, label, x + width / 2, top + sh + 26, { size: 12, weight: 500, color: ink, align: "center" });
+    x += width;
+  });
+}
+
+export function drawSwitcher(cx: Draw, p: PreviewProps, w: number, h: number) {
+  if (!on(p.s, "switcher_enabled")) return drawStockSwitcher(cx, p, w, h);
+  const dark = lightness(p.t.background) < 0.5;
+  const ink = p.t.foreground;
+  const surface = mix(p.t.background, ink, 0.1);
+  const glass = glassPanels(p.s);
+  const strip = switcherStrip(w);
+  const z = strip.zoom;
+  const a = on(p.s, "panels_blur") ? Math.max(0.5, panelAlpha(p.s)) : panelAlpha(p.s);
+  cx.save();
+  cx.translate(strip.x, strip.y);
+  rounded(cx, 0, 0, strip.w, strip.h, strip.r, glass ? alpha(surface, a) : surface, glass ? (dark ? white(0.22) : black(0.14)) : alpha(ink, 0.12));
+  const sheen = cx.createLinearGradient(0, 1, 0, strip.h - 1);
+  sheen.addColorStop(0, white(dark ? 0.07 : 0.22));
+  sheen.addColorStop(0.45, white(0));
+  cx.beginPath();
+  cx.roundRect(1, 1, strip.w - 2, strip.h - 2, strip.r - 1);
+  cx.fillStyle = sheen;
+  cx.fill();
+  APPS.forEach((app, i) => {
+    const x = (26 + i * 116) * z;
+    const y = 27 * z;
+    if (i === 1) rounded(cx, x, y, 102 * z, 102 * z, 27 * z, alpha(ink, 0.28));
+    const tile = 78 * z;
+    const tx = x + 12 * z;
+    const ty = y + 12 * z;
+    const paint = cx.createLinearGradient(0, ty, 0, ty + tile);
+    paint.addColorStop(0, app.top);
+    paint.addColorStop(1, app.bottom);
+    cx.beginPath();
+    cx.roundRect(tx + 1, ty + 1, tile - 2, tile - 2, 18 * z - 1);
+    cx.fillStyle = paint;
+    cx.fill();
+    rounded(cx, tx, ty, tile, tile, 18 * z, undefined, black(0.12));
+    glyph(cx, app.icon, tx + tile / 2, ty + tile / 2, { size: Math.round(40 * z), color: "#ffffff", align: "center" });
+    if (i !== 1) return;
+    const size = Math.round(13 * z);
+    textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(1.069 * size), { size, weight: 500, color: ink, align: "center" });
+  });
+  cx.restore();
+}
+
 export function SwitcherPreview(p: PreviewProps) {
   return (
     <Stage
       {...stageProps(p)}
       label="App switcher preview"
       height={190}
-      under={() => (frosted(p.s) ? <Frost {...switcherStrip(p.width())} image={wallpaperOf(p)} stage={{ width: p.width(), height: 190 }} /> : null)}
-      draw={(cx, w, h) => {
-        const dark = lightness(p.t.background) < 0.5;
-        const ink = p.t.foreground;
-        const surface = mix(p.t.background, ink, 0.1);
-        const glass = glassPanels(p.s);
-        const strip = switcherStrip(w);
-        const z = strip.zoom;
-        const a = on(p.s, "panels_blur") ? Math.max(0.5, panelAlpha(p.s)) : panelAlpha(p.s);
-        cx.save();
-        cx.translate(strip.x, strip.y);
-        rounded(cx, 0, 0, strip.w, strip.h, strip.r, glass ? alpha(surface, a) : surface, glass ? (dark ? white(0.22) : black(0.14)) : alpha(ink, 0.12));
-        const sheen = cx.createLinearGradient(0, 1, 0, strip.h - 1);
-        sheen.addColorStop(0, white(dark ? 0.07 : 0.22));
-        sheen.addColorStop(0.45, white(0));
-        cx.beginPath();
-        cx.roundRect(1, 1, strip.w - 2, strip.h - 2, strip.r - 1);
-        cx.fillStyle = sheen;
-        cx.fill();
-        APPS.forEach((app, i) => {
-          const x = (26 + i * 116) * z;
-          const y = 27 * z;
-          if (i === 1) rounded(cx, x, y, 102 * z, 102 * z, 27 * z, alpha(ink, 0.28));
-          const tile = 78 * z;
-          const tx = x + 12 * z;
-          const ty = y + 12 * z;
-          const paint = cx.createLinearGradient(0, ty, 0, ty + tile);
-          paint.addColorStop(0, app.top);
-          paint.addColorStop(1, app.bottom);
-          cx.beginPath();
-          cx.roundRect(tx + 1, ty + 1, tile - 2, tile - 2, 18 * z - 1);
-          cx.fillStyle = paint;
-          cx.fill();
-          rounded(cx, tx, ty, tile, tile, 18 * z, undefined, black(0.12));
-          glyph(cx, app.icon, tx + tile / 2, ty + tile / 2, { size: Math.round(40 * z), color: "#ffffff", align: "center" });
-          if (i !== 1) return;
-          const size = Math.round(13 * z);
-          textTop(cx, app.name, x + 51 * z, 146 * z - Math.round(1.069 * size), { size, weight: 500, color: ink, align: "center" });
-        });
-        cx.restore();
-        if (!on(p.s, "switcher_enabled")) rounded(cx, 1, 1, w - 2, h - 2, 9, alpha(p.t.background, 0.5));
+      caption={stockCaption(p, "switcher_enabled", "Omarchy's workspace shortcuts")}
+      under={() => {
+        if (!on(p.s, "switcher_enabled") || !frosted(p.s)) return null;
+        return (
+          <View testID="switcher-frost" class="absolute inset-0">
+            <Frost {...switcherStrip(p.width())} image={wallpaperOf(p)} stage={{ width: p.width(), height: 190 }} />
+          </View>
+        );
       }}
+      draw={(cx, w, h) => drawSwitcher(cx, p, w, h)}
     />
   );
 }
@@ -686,7 +835,7 @@ export function QuakePreview(p: PreviewProps) {
   const screen = () => p.screen ?? { ...QUAKE_SCREEN, consoleArea: QUAKE_SCREEN.height - 29 };
   const free = () => p.s.quake_position === "free";
   const { motion } = p;
-  const active = () => on(p.s, "plugin_bar") && on(p.s, "quake_expand");
+  const active = p.quakeActive;
   const look = () => palette(p.t);
   const base = () => quakePanel(screen().width, screen().consoleArea, String(p.s.quake_position), num(p.s, "quake_width"), num(p.s, "quake_height"), num(p.s, "quake_center"));
   const pressed = signal(false);
@@ -751,7 +900,7 @@ export function QuakePreview(p: PreviewProps) {
     return { left: clamp((w * center) / 100 - 32, 5, Math.max(5, w - 69)), top: (h - bottom < 48 ? bottom : h) - 40 };
   };
   return (
-    <View class="px-3 pb-3 pt-1.5 items-center" accessibilityLabel="Quake preview">
+    <View class="px-3 pb-3 pt-1.5 items-center" style={{ opacity: p.disabled ? 0.4 : 1 }} accessibilityLabel="Quake preview">
       <View class="w-full" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
         <View class="relative overflow-hidden" style={{ width: layout().w || 1, height: layout().h || 1, borderRadius: 9, marginLeft: Math.max(0, Math.floor((p.width() - layout().w - 1) / 2)) }}>
           <Wallpaper src={wallpaperOf(p)} class="absolute inset-0 w-full h-full" />
@@ -807,6 +956,10 @@ export function QuakePreview(p: PreviewProps) {
           ) : null}
         </View>
       </View>
+      <View class="w-full flex-row items-center justify-between gap-3 h-[26px] px-2.5 mt-2.5">
+        <Text class="flex-1 mb-0.5 text-[12px] text-muted-foreground truncate">{on(p.s, "quake_expand") ? "Preview opens the console on your desktop" : "Omarchy's layout and slide"}</Text>
+        <ActionButton label="Preview" disabled={!active()} onPress={p.previewQuake} />
+      </View>
     </View>
   );
 }
@@ -848,6 +1001,19 @@ function drawScene(cx: Draw, p: PreviewProps, night: boolean, w: number, h: numb
   cx.restore();
 }
 
+function drawStockWipe(cx: Draw, p: PreviewProps, w: number, h: number) {
+  drawScene(cx, p, true, w, h, []);
+  for (const clip of wipePieces(w, h, 0.5)) {
+    cx.save();
+    cx.beginPath();
+    clip.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
+    cx.closePath();
+    cx.clip();
+    drawScene(cx, p, false, w, h, []);
+    cx.restore();
+  }
+}
+
 export function drawFallback(cx: Draw, p: PreviewProps, w: number, h: number, hovered: string[]) {
   const { motion } = p;
   const progress = 1 - motion.cover();
@@ -885,7 +1051,7 @@ export function AnimationPreview(p: PreviewProps) {
   const active = () => on(p.s, "transitions_enabled") && !p.disabled;
   const hovered = signal<string[]>([]);
   const stage = signal({ width: 0, height: 0 });
-  const caption = () => (active() ? (motion.dark() ? "Next: Dark to Light" : "Next: Light to Dark") : "Turn on Aresta transitions to preview them");
+  const caption = () => (active() ? (motion.dark() ? "Next: Dark to Light" : "Next: Light to Dark") : "Omarchy's default transitions");
   const height = () => Math.round(p.width() * stageRatio(p.screen)) || 1;
   const outgoingStyle = computed(() => (motion.playing() ? motion.playingStyle() : String(p.s.transitions_style)));
   const outgoing = () => {
@@ -905,12 +1071,12 @@ export function AnimationPreview(p: PreviewProps) {
       <View class="w-full" onLayout={(e) => p.onWidth(e.bounds.size.width)}>
         <View
           class="relative overflow-hidden w-full"
-          style={{ height: height(), borderRadius: 10, backgroundColor: look().controlSoft, borderWidth: 1, borderColor: look().separator, opacity: active() ? 1 : 0.55 }}
+          style={{ height: height(), borderRadius: 10, backgroundColor: look().controlSoft, borderWidth: 1, borderColor: look().separator }}
         >
           <View class="absolute" style={{ left: 0, top: 0, right: 0, bottom: 0 }} accessibilityLabel={active() && motion.playing() ? "Transition playing" : "Transition at rest"} onLayout={(e) => (e.bounds.size.width !== stage().width || e.bounds.size.height !== stage().height ? stage.set(e.bounds.size) : undefined)}>
-            <Canvas class="absolute inset-0" draw={(cx, size) => drawScene(cx, p, motion.dark(), size.width, size.height, hovered())} />
+            <Canvas class="absolute inset-0" draw={(cx, size) => (active() ? drawScene(cx, p, motion.dark(), size.width, size.height, hovered()) : drawStockWipe(cx, p, size.width, size.height))} />
             {outgoing}
-            {() => lightsHover(p.s, hovered, sceneWindows(false, stage().width, stage().height))}
+            {() => active() && lightsHover(p.s, hovered, sceneWindows(false, stage().width, stage().height))}
           </View>
         </View>
       </View>
@@ -920,19 +1086,6 @@ export function AnimationPreview(p: PreviewProps) {
       </View>
     </View>
   );
-}
-
-const contrast = (a: string, b: string) => {
-  const [x, y] = [luminance(a), luminance(b)];
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-};
-
-function linkColor(t: OmarchyTheme) {
-  for (let step = 0; step <= 10; step++) {
-    const color = mix(t.accent, t.foreground, step / 10);
-    if (contrast(color, t.background) >= 5) return color;
-  }
-  return t.foreground;
 }
 
 const AUTH_HEIGHT = 484;
@@ -1066,7 +1219,7 @@ export function AuthorizationPreview(p: PreviewProps) {
     );
   };
   return (
-    <Stage {...stageProps(p)} label="Authorization preview" top={6} height={AUTH_HEIGHT} draw={(cx, w) => (aresta() ? drawAuthorization(cx, p, w) : drawStockAuthorization(cx, p, w))}>
+    <Stage {...stageProps(p)} label="Authorization preview" top={6} height={AUTH_HEIGHT} caption={() => (aresta() ? "" : "Omarchy's dialog")} draw={(cx, w) => (aresta() ? drawAuthorization(cx, p, w) : drawStockAuthorization(cx, p, w))}>
       {badge}
     </Stage>
   );
@@ -1194,6 +1347,7 @@ export const PREVIEWS: Record<string, (p: PreviewProps) => unknown> = {
   dock: DockPreview,
   search: SearchPreview,
   titlebars: TitleBarPreview,
+  windows: WindowPreview,
   cc: ControlCenterPreview,
   switcher: SwitcherPreview,
   quake_preview: QuakePreview,
