@@ -1403,7 +1403,7 @@ html[data-theme="dark"] .hardware-base {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.desktop-frame .sim-switch-row input:checked + .mac-switch {
+.sim-switch-row input:checked + .mac-switch {
   background: var(--os-accent);
   box-shadow: inset 0 0 0 1px transparent;
 }
@@ -2541,7 +2541,8 @@ html[data-theme="dark"] .hardware-base {
     outline-offset: -2px;
   }
 
-  .mac-switch {
+  .mac-switch,
+  .desktop-frame[data-stage-theme="dark"] .mac-switch {
     border: 1px solid ButtonText;
     box-shadow: none;
     forced-color-adjust: none;
@@ -2555,6 +2556,7 @@ html[data-theme="dark"] .hardware-base {
   .sim-switch-row input:checked + .mac-switch {
     background: Highlight;
     border-color: Highlight;
+    box-shadow: none;
   }
 
   .sim-switch-row input:checked + .mac-switch::after {

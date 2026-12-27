@@ -30,7 +30,7 @@ import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProp
 import { pluginMissing } from "./plugins";
 import { createPreviewMotion } from "./preview-motion";
 import { createRefresh, sameValue } from "./refresh";
-import { atDefaults, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
+import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -95,7 +95,11 @@ export function App() {
     if (!transferring) failure.set(message.text);
   };
   const actions = hostActions();
-  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert: (values) => settings.set({ ...settings(), ...values }) }));
+  const revert = (values: Settings) => {
+    settings.set({ ...settings(), ...values });
+    undo.set(dropReverted(undo(), values));
+  };
+  const backend = actions.then((a) => createBackend(a, { say, rescan: () => void rescan(), revert }));
   let preferences = () => snapshot().settings;
   void backend.then((b) => (preferences = b.preferences));
   const showAuthorization = (state: AuthorizationState) => {

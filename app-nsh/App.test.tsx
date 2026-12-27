@@ -19,7 +19,7 @@ import { SECTION_ICONS } from "./section-icons";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
-import { atDefaults, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
+import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
 import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -3425,6 +3425,86 @@ describe("aresta-settings UX standard", () => {
       expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", nosferatu, DEFAULTS, first)).toEqual(first);
       expect(undoPlan(DEFAULTS, DEFAULTS, "appearance", FIXTURE_THEMES.find((t) => t.id === "aresta-light")!, DEFAULTS, first)).toBe(first);
       expect(undoPlan(DEFAULTS, DEFAULTS, "dock", nosferatu, DEFAULTS)).toBe(null);
+    });
+  });
+
+  describe("Undo with settings.toml", () => {
+    const own: Settings = { ...DEFAULTS, appearance_auto: true, appearance_auto_schedule: "custom", appearance_auto_light: "08:30", panels_opacity: 20 };
+    const home = "/aresta-test";
+    const file = `${home}/.config/aresta/settings.toml`;
+    const disk = (a: MemoryActions) => readSettings(String(a.files.get(file)));
+    const openSaved = async (settings: Settings) => {
+      const a = memoryActions(home, { [file]: serialize(settings) });
+      const app = await open("./App.tsx", {
+        width: 1280,
+        height: 860,
+        platform: "linux",
+        modules: {
+          os: { homedir: home },
+          "fs/promises": {
+            readFile: (path: string) => a.fs.text(path),
+            readdir: (path: string) => a.fs.list(path),
+            writeFile: (path: string, data: string) => a.fs.write(path, data),
+            rename: (from: string, to: string) => a.fs.rename(from, to),
+            mkdir: async () => undefined,
+            unlink: (path: string) => a.fs.remove(path),
+          },
+        },
+      });
+      return { app, a };
+    };
+
+    test("a saved time comes back when an unfinished one was on screen", async () => {
+      const { app, a } = await openSaved(own);
+      const time = () => app.value("label:Light at");
+      await app.waitFor("label:Light at");
+      await app.waitUntil(() => time() === "08:30");
+      await app.clear("label:Light at");
+      await app.type("label:Light at", "08:");
+      await app.waitUntil(() => time() === "08:");
+      expect(disk(a).appearance_auto_light).toBe("08:30");
+      await app.press("role:button[Restore Defaults]");
+      await app.waitFor("text:Defaults restored");
+      await app.waitUntil(() => disk(a).appearance_auto_light === "07:00");
+      await app.press("role:button[Undo]");
+      await app.waitUntil(() => disk(a).appearance_auto_light === "08:30");
+      expect(time()).toBe("08:");
+      expect(app.texts().includes("Defaults restored")).toBe(false);
+    });
+
+    test("only an unfinished time falls back to the saved one", () => {
+      const live = FIXTURE_THEMES.find((t) => t.id === DEFAULTS.light_theme)!;
+      const saves = (light: string, dark: string, saved: Settings) => undoPlan({ ...DEFAULTS, appearance_auto_light: light, appearance_auto_dark: dark }, DEFAULTS, "appearance", live, { ...DEFAULTS, ...saved })?.saves;
+      expect(saves("06:15", "2", { appearance_auto_light: "08:30", appearance_auto_dark: "21:00" })).toEqual({ appearance_auto_light: "06:15", appearance_auto_dark: "21:00" });
+      expect(saves("08:", "19:00", {})).toEqual({});
+    });
+
+    test("a restore that could not be saved brings the values back and drops Undo", async () => {
+      const { app, a } = await openSaved({ ...DEFAULTS, shadow_enabled: false });
+      const switched = (value: string) => app.waitUntil(() => node(app, "switch", "Show window shadows")?.checked === value);
+      await app.press("text:Windows");
+      await app.waitFor("text:Corners");
+      await switched("false");
+      let refused = 0;
+      a.fs.rename = async () => {
+        refused++;
+        throw new Error("disk full");
+      };
+      await app.press("role:button[Restore Defaults]");
+      await app.waitUntil(() => refused === 1);
+      await switched("false");
+      await app.waitUntil(() => !app.shows("text:Defaults restored"));
+      expect(app.shows("role:button[Undo]")).toBe(false);
+      expect(disk(a).shadow_enabled).toBe(false);
+    });
+
+    test("Undo keeps the settings that a failed save did not revert", () => {
+      const plan = { values: { panels_opacity: 20, light_theme: "tokyo-light" }, saves: { panels_opacity: 20, light_theme: "aresta-light" }, theme: "tokyo-light" };
+      const rest = dropReverted(plan, { light_theme: "aresta-light" });
+      expect(rest).toEqual({ values: { panels_opacity: 20 }, saves: { panels_opacity: 20 }, theme: null });
+      expect(dropReverted(plan, { appearance_mode: "light" })).toEqual(plan);
+      expect(dropReverted(rest, { panels_opacity: 20 })).toBe(null);
+      expect(dropReverted(null, { panels_opacity: 20 })).toBe(null);
     });
   });
 
