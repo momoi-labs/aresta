@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "dev.momoi-labs.aresta.polkit",
   "name": "Aresta Authorization",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "author": "Sebastian Webber",
   "description": "Confirm system requests with the Linux account that authorizes them.",
   "omarchy": {
