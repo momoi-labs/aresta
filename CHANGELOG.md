@@ -1,5 +1,40 @@
 # aresta
 
+## 0.8.0
+
+### Minor Changes
+
+- 032cc67: Add `aresta-update` (`~/.local/bin/aresta-update`) and Omarchy `post-update` and
+  `post-boot` hooks so `omarchy update` keeps Aresta up to date and automatically
+  rebuilds `aresta-windows.so` whenever Hyprland updates, deferring plugin load
+  until restart when the running compositor is still on the previous ABI.
+- a0ddedc: Replace the Qt version of Aresta Settings with a Linux GTK 4 app packaged
+  with nsh. The launcher, menu bar and dock now use the Aresta name and icon.
+  Auto switches themes with a Python helper without opening the app.
+
+### Patch Changes
+
+- 34006e4: Piping `install.sh` to Bash now installs or updates Aresta to the latest
+  published GitHub Release. All installs require mise. For local Settings
+  builds, mise installs the version of nsh pinned in `mise.toml`.
+- ec1d96d: Use a thinner focus ring on the authorization dialog's password field to match
+  the preview in Aresta Settings.
+- 6eb9554: Fix the Quake console freezing and closing on Hyprland 0.57.2 when it receives
+  a numeric monitor ID. Refresh the console settings when the menu bar changes.
+  Use an opaque fill for the Quake menu bar and curved shoulders so translucent
+  windows keep their background color without clipping bright colors to white.
+- a8505d0: Keep wide controls inside their card in narrow Aresta Settings windows, such as
+  the Quake Console animation and the Menu Bar desktops position.
+- a94e8ae: Settings: after you use Restore Defaults, an Undo button brings back the
+  previous values. Each sidebar icon has its own color, group titles stand out
+  from their rows, and off switches have an outline. When the Dock preview hides
+  itself, a handle and a caption show how to reveal it.
+- 42d38ba: Make every Aresta Settings page follow the same layout: the main switch, a
+  preview and titled groups. When a feature is off, its preview shows what
+  Omarchy uses instead. Control Center and Quake Console link to Menu Bar when
+  they need it. Search finds each Control Center item separately, and keyboard
+  focus and link text are easier to see.
+
 ## 0.7.1
 
 ### Patch Changes
