@@ -23,6 +23,8 @@ Item {
 
   readonly property string position: "top"
   readonly property bool vertical: false
+  property bool barHidden: false
+  property bool barHiddenPending: false
   readonly property var settings: {
     var values = { quake_expand: true, quake_position: "center", quake_style: "dynamic", quake_width: 60, quake_height: 60, quake_center: 50, quake_duration: 180, quake_radius: 24, quake_match_window: true, bar_height: 29, bar_opacity: 50, clock_format: "ddd d MMM  HH:mm", status_icon_scale: 120, status_item_space: 28, bar_desktops: false, bar_desktops_position: "menus", bar_desktops_style: "numbers", bar_desktops_occupied_only: false, panels_align_right: true, control_center_enabled: true, cc_wifi: true, cc_bluetooth: true, cc_focus: true, cc_display: true, cc_sound: true, cc_media: true, cc_bar_network: false, cc_bar_bluetooth: false, cc_bar_audio: false, cc_bar_monitor: false, cc_bar_power: true }
     var lines = settingsFile.text().split("\n")
@@ -130,6 +132,70 @@ Item {
     id: settingsRetry
     interval: 2000
     onTriggered: settingsFile.reload()
+  }
+
+  function syncBarHidden() {
+    if (barHiddenProbe.running) barHiddenPending = true
+    else barHiddenProbe.running = true
+  }
+
+  onBarHiddenChanged: {
+    if (!barHidden) return
+    if (activePopout) {
+      if ("closeForPopoutSwitch" in activePopout) activePopout.closeForPopoutSwitch()
+      else if ("close" in activePopout) activePopout.close()
+      activePopout = null
+    }
+    tooltipTimer.stop()
+    tooltipTarget = null
+    tooltipText = ""
+  }
+
+  Process {
+    id: barHiddenProbe
+    running: true
+    command: ["bash", "-c", "[[ -f $HOME/.local/state/omarchy/toggles/bar-off ]] && echo yes || echo no"]
+    stdout: SplitParser { onRead: function(line) { root.barHidden = String(line).trim() === "yes" } }
+    onRunningChanged: {
+      if (!running && root.barHiddenPending) {
+        root.barHiddenPending = false
+        running = true
+      }
+    }
+  }
+
+  FileView {
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/toggles"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: root.syncBarHidden()
+  }
+
+  ShellIpc {
+    target: "omarchy.bar"
+    function syncHidden(): void {
+      root.syncBarHidden()
+    }
+  }
+
+  function missingWidgets() {
+    if (!barWidgetRegistry || !barWidgetRegistry.widgets || !widgetSlots.length) return false
+    if (widgetSlots.some(slot => slot && slot.activeItem)) return false
+    return sectionOrder.some(section => Array.isArray(layout[section]) && layout[section].some(entry => {
+      var id = typeof entry === "string" ? entry : entry && entry.id
+      var widget = id && barWidgetRegistry.widgets[id]
+      return widget && !widget.component && widgetSlots.some(slot => slot && slot.moduleName === id)
+    }))
+  }
+
+  Timer {
+    property bool requested: false
+    interval: 350
+    running: !requested && root.missingWidgets()
+    onTriggered: {
+      requested = true
+      Quickshell.execDetached(["omarchy-shell", "shell", "rescanPlugins"])
+    }
   }
 
   property var activePopout: null
@@ -282,6 +348,7 @@ Item {
       fontFamily: root.fontFamily
       position: root.position
       vertical: root.vertical
+      barHidden: root.barHidden
       barSize: root.barSize
       activePopout: root.activePopout
       clickTargets: root.clickTargets
@@ -565,7 +632,9 @@ Item {
 
         screen: modelData
         anchors { top: true; left: true; right: true }
+        margins { top: root.barHidden ? -root.barSize : 0 }
         implicitHeight: root.barSize
+        exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Normal
         exclusiveZone: root.barSize
         color: "transparent"
         WlrLayershell.namespace: "aresta-bar"
@@ -667,7 +736,7 @@ Item {
         PopupWindow {
           id: tooltipWindow
 
-          visible: !tooltipTimer.running && root.tooltipText !== "" && root.targetBelongsToWindow(root.tooltipTarget, barWindow)
+          visible: !root.barHidden && !tooltipTimer.running && root.tooltipText !== "" && root.targetBelongsToWindow(root.tooltipTarget, barWindow)
           color: "transparent"
           implicitWidth: Math.ceil(tooltipLabel.implicitWidth + 20)
           implicitHeight: Math.ceil(tooltipLabel.implicitHeight + 12)
