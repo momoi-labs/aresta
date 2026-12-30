@@ -322,6 +322,19 @@ The optional Linux app uses GTK 4, nsh and kiso-nsh.
 | Shortcuts | Enable or change the Quit app and Cycle windows shortcuts. Omarchy's own bindings show as read-only. |
 | Doctor | Checks the Aresta setup and offers fixes where available. Backup & Restore exports and imports settings and plugin states in a TOML file. Imports validate the file, back up current settings to `~/.config/aresta/backups/` and keep your local Quake default app unchanged. The selected authorization agent is managed on the Authorization page. |
 
+**Doctor → Backup & Restore → Restore Omarchy defaults** switches to Tokyo
+Night and its first wallpaper, restores the stock bar layout and dock pins,
+and switches off Aresta features, including managed authorization and panel
+blur. It resets the preferences behind each switch so you can turn features
+back on one at a time with their original Aresta settings; panel blur has its
+own switch under Appearance. Other shell preferences stay in place.
+
+Settings saves the previous preferences and plugin choices in a TOML file and
+the bar and dock layouts in a matching `.shell.json` file under
+`~/.config/aresta/backups/`. **Undo** returns to the desktop from before
+the first reset, including its theme and wallpaper. You can use it after
+trying the switches, until you close Settings or import a file.
+
 Turning a part off restores Omarchy's own behavior. **Restore Defaults** resets
 a page's settings and is active when a resettable setting differs from its
 default. An **Undo** button lets you revert the reset.

@@ -447,7 +447,7 @@ export const SECTIONS: Section[] = [
       { type: "omarchy", label: "Minimize to the Dock", keys: ["Super", "M"] },
     ] },
   ] },
-  { id: "doctor", name: "Doctor", block: 3, groups: [], terms: ["Export settings", "Import settings", "Backup & Restore"] },
+  { id: "doctor", name: "Doctor", block: 3, groups: [], terms: ["Export settings", "Import settings", "Backup & Restore", "Restore Omarchy defaults", "Omarchy defaults"] },
 ];
 
 export const FIXTURE_CHECKS: DoctorCheck[] = [

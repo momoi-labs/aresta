@@ -4,6 +4,7 @@ import { DEFAULTS, safeThemeName, validTime, type Settings } from "./data";
 import { TOGGLES } from "./doctor";
 import { BAR_PLUGIN, pluginEnabled, themeSlug } from "./host";
 import { installedPlugins, PLUGIN_KEYS } from "./plugins";
+import { OMARCHY_SAVED_OFF, OMARCHY_THEME } from "./restore";
 import { HYPRLAND_KEYS, parseBackup, readSettings, renderBackup, SAVED_KEYS, serialize, TRANSFER_PLUGINS, withAutoThemes, type Backup } from "./toml";
 
 export interface Message {
@@ -36,13 +37,23 @@ export interface RevertedToggle {
   shown: string;
 }
 
+export interface OmarchyRestoreUndo {
+  settings: Settings;
+  plugins: [string, boolean][];
+  authorization: boolean;
+  backup: string;
+  theme: string;
+  wallpaper: string | null;
+  hidden: boolean;
+}
+
 export interface BackendEvents {
   say: (message: Message) => void;
   rescan: () => void;
   revert?: (values: Settings) => void;
 }
 
-const FLAG_PLUGINS: Record<string, string> = { switcher_enabled: `${BAR_PLUGIN}.switcher`, transitions_enabled: `${BAR_PLUGIN}.animations` };
+const FLAG_PLUGINS: Record<string, string> = { control_center_enabled: `${BAR_PLUGIN}.control-center`, switcher_enabled: `${BAR_PLUGIN}.switcher`, transitions_enabled: `${BAR_PLUGIN}.animations` };
 const QUAKE_REFRESH = 'local q = package.loaded["aresta.quake"]; if q and q.refresh then q.refresh() else hl.reload_config() end';
 const IMAGE = /\.(jpe?g|png|gif|bmp|webp)$/i;
 const SAVE_GAP = 120;
@@ -418,7 +429,18 @@ export function createBackend(a: HostActions, events: BackendEvents) {
   let picks = 0;
   const pickedAt: Record<string, number> = {};
 
-  const switchPlugin = (id: string, on: boolean) => (on ? run("omarchy-plugin-enable", id) : id === BAR_PLUGIN ? run("omarchy-plugin-enable", "omarchy.bar") : run("omarchy-plugin-disable", id));
+  const barFlag = `${state}/toggles/bar-off`;
+  const showBar = async () => {
+    if ((await fs.kind(barFlag)) !== "file") return;
+    await run("omarchy-toggle-bar", "off");
+    if ((await fs.kind(barFlag)) === "file") throw new Error("Omarchy did not show the bar.");
+  };
+
+  const switchPlugin = async (id: string, on: boolean) => {
+    if (id !== BAR_PLUGIN) return run(on ? "omarchy-plugin-enable" : "omarchy-plugin-disable", id);
+    await showBar();
+    await run("omarchy-plugin-enable", on ? BAR_PLUGIN : "omarchy.bar");
+  };
   const choosePlugin = (id: string, on: boolean) =>
     inOrder(async () => {
       await switchPlugin(id, on);
@@ -476,9 +498,9 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     }
   };
 
-  const write = async (path: string, settings: Settings) => {
+  const write = async (path: string, settings: Settings, states?: [string, boolean][]) => {
     try {
-      await writeAtomic(a, path, renderBackup(settings, [...(await installedPlugins(a, TRANSFER_PLUGINS))]));
+      await writeAtomic(a, path, renderBackup(settings, states ?? [...(await installedPlugins(a, TRANSFER_PLUGINS))]));
     } catch (error) {
       throw failedAt("write", path, error);
     }
@@ -557,6 +579,111 @@ export function createBackend(a: HostActions, events: BackendEvents) {
     const turn = transfers.then(work).finally(() => transferring--);
     transfers = turn.catch(() => undefined);
     return turn;
+  };
+
+  const captureDesktop = async (): Promise<OmarchyRestoreUndo> => {
+    const settings = await saved();
+    const plugins = [...(await installedPlugins(a, TRANSFER_PLUGINS))];
+    const { state: auth } = await readAuthorization(a);
+    const theme = await currentTheme();
+    const wallpaper = await currentWallpaper();
+    const hidden = (await fs.kind(barFlag)) === "file";
+    const backup = await freePath((suffix) => `${a.configHome}/aresta/backups/aresta-settings-${stamp(a.now())}${suffix}.toml`);
+    await write(backup, settings, plugins);
+    await run("aresta-shell-defaults", "backup", fileName(backup));
+    return { settings, plugins, authorization: auth === "on" || auth === "retry", backup, theme, wallpaper, hidden };
+  };
+
+  const desktopTheme = (mine: number, slug: string, wallpaper: string | null) =>
+    inTurnAfterSaves(async () => {
+      accept(mine);
+      if (!safeThemeName(slug)) return;
+      await autoDone();
+      if (replaced(mine)) return;
+      if ((await currentTheme()) !== slug) await run("aresta-shell-defaults", "theme", slug);
+      if (a.live && (await currentTheme()) !== slug) throw new Error(`Could not activate ${slug}.`);
+      if (wallpaper && !replaced(mine) && (await currentWallpaper()) !== wallpaper) await run("omarchy-theme-bg-set", await stagedPicture(wallpaper));
+    });
+
+  const restoreDesktop = (shown: () => Settings, previous?: OmarchyRestoreUndo) => {
+    if (transferring) {
+      fail("Wait for the current settings operation to finish, then try again.");
+      return Promise.resolve(null);
+    }
+    return track(
+      transfer(async () => {
+        const mine = claim();
+        const pickedBefore = picks;
+        const edits: Settings = {};
+        importing = { edits, since: settled };
+        batch = null;
+        const turn = saving.then(async () => {
+          await plugins;
+          const undo = previous ?? (await captureDesktop());
+          const next = previous ? previous.settings : { ...DEFAULTS, ...OMARCHY_SAVED_OFF };
+          await writeAtomic(a, settingsPath, serialize(next)).catch((error) => {
+            throw failedAt("save", settingsPath, error);
+          });
+          wrote(next);
+          settleKeys(SAVED_KEYS);
+          return { next, undo };
+        });
+        saving = turn.then(
+          () => true,
+          () => (release(mine), false),
+        );
+        try {
+          const { next, undo } = await turn;
+          const details = previous ? [] : [`Previous settings saved to ${short(undo.backup)}`];
+          const failures: string[] = [];
+          const attempt = async (label: string, work: Promise<unknown>) => {
+            try {
+              await work;
+              return true;
+            } catch (error) {
+              failures.push(`${label}: ${reason(error)}`);
+              return false;
+            }
+          };
+          const desired = new Map(undo.plugins);
+          const pluginStates: Settings = {};
+          await inOrder(async () => {
+            await attempt("Bar visibility did not change", showBar());
+            const now = await installedPlugins(a, TRANSFER_PLUGINS);
+            for (const id of TRANSFER_PLUGINS) {
+              const on = !!previous && desired.get(id) === true;
+              if (!now.has(id) || !desired.has(id) || (pickedAt[id] ?? 0) > pickedBefore) continue;
+              if (now.get(id) !== on && (await attempt("Plugin did not change", switchPlugin(id, on)))) now.set(id, on);
+            }
+            for (const [key, id] of Object.entries(PLUGIN_KEYS)) if (now.has(id)) pluginStates[key] = now.get(id) === true;
+            if (picks === pickedBefore) {
+              await attempt("Bar and dock layout did not change", run("aresta-shell-defaults", previous ? "undo" : "reset", fileName(undo.backup)));
+              if (previous?.hidden) await attempt("Bar visibility did not change", run("omarchy-toggle-bar", "on"));
+            }
+          });
+          const auth = previous ? (await readAuthorization(a)).state : undo.authorization ? "on" : "off";
+          const enable = !!previous && undo.authorization;
+          if (enable && auth === "retry") failures.push("Authorization did not change: retry the pending switch on the Authorization page");
+          else if (enable !== (auth === "on" || auth === "retry")) await attempt("Authorization did not change", switchAuthorization(a, enable));
+          await attempt("Hyprland did not reload", run("hyprctl", "reload"));
+          const wallpaper = previous ? previous.wallpaper : (await pictures(`${a.omarchyPath}/themes/${OMARCHY_THEME}/backgrounds`))[0] ?? null;
+          await attempt("Theme or wallpaper did not change", desktopTheme(mine, previous ? previous.theme : OMARCHY_THEME, wallpaper));
+          await savesDone();
+          const savedValues = Object.fromEntries(SAVED_KEYS.map((key) => [key, next[key]]));
+          const settings: Settings = { ...shown(), ...savedValues, ...pluginStates, ...edits };
+          if (!previous && !replaced(mine) && (!a.live || (await currentTheme()) === OMARCHY_THEME)) {
+            settings.appearance_mode = "dark";
+            settings.dark_theme = OMARCHY_THEME;
+          }
+          if (failures.length) fail("Settings were saved, but some changes were not applied", [...failures, ...details]);
+          else if (previous) say("Previous Aresta settings restored");
+          else say("Omarchy defaults restored", details, short(undo.backup));
+          return { settings, undo };
+        } finally {
+          importing = null;
+        }
+      }),
+    );
   };
 
   const togglePath = (toggle: string) => `${toggles}/${toggle}.lua`;
@@ -678,6 +805,8 @@ export function createBackend(a: HostActions, events: BackendEvents) {
         if (transferring) throw new Error(`${file.name} was not imported. Wait for the current import or export to finish, then try again.`);
         return transfer(() => importText(file.name, new TextDecoder().decode(file.data), shown));
       }),
+    restoreOmarchyDefaults: (shown: () => Settings) => restoreDesktop(shown),
+    undoOmarchyDefaults: async (undo: OmarchyRestoreUndo, shown: () => Settings) => (await restoreDesktop(shown, undo))?.settings,
     turnOff: (toggle: string) => track(turnOff(toggle)).finally(events.rescan),
     undoTurnOff: (entry: RevertedToggle) => track(undoTurnOff(entry)).finally(events.rescan),
     previewQuake: () => track(run("omarchy-shell", "aresta.quake", "preview")),

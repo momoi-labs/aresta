@@ -16,7 +16,7 @@ import { autoHint, autoStatusHint, canonicalChord, clampQuakeCenter, DEFAULTS, F
 import { activeTheme as liveTheme, bootState, emptySnapshot, FIXTURE_SNAPSHOT, loadAppSummary, loadDesktopApps, loadHostSnapshot, themeFor, type HostSnapshot } from "./host";
 import { hostActions } from "./actions";
 import { AUTHORIZATION_HINTS, createAuthorizationStatus, type AuthorizationState } from "./authorization";
-import { chooseMode, createBackend, type Gallery, type Message, type RevertedToggle } from "./backend";
+import { chooseMode, createBackend, type Gallery, type Message, type OmarchyRestoreUndo, type RevertedToggle } from "./backend";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, TOGGLES, type Scan } from "./doctor";
 import { alpha, badgeInk, elevatedSurface, linkColor, mix, mutedColor, palette, svg, Wallpaper, type Draw } from "./drawing";
 import find from "./assets/find.svg";
@@ -30,7 +30,7 @@ import { FIXTURE_GALLERY, PREVIEWS, ThemeStage, wallpaperImage, type PreviewProp
 import { pluginMissing } from "./plugins";
 import { createPreviewMotion } from "./preview-motion";
 import { createRefresh, sameValue } from "./refresh";
-import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
+import { atDefaults, atOmarchyDefaults, dropReverted, OMARCHY_PLUGIN_OFF, persistChanges, persistUndo, restorePlan, undoPlan, type UndoPlan } from "./restore";
 import { SectionIcon } from "./section-icons";
 import { ActionButton, AppPicker, Card, CompactSelect, InlineSlider, InlineStepper, KeyCaps, LiveCard, Recorder, Row, Segmented, ThemePicker, Toggle } from "./ui";
 
@@ -71,6 +71,8 @@ export function App() {
   const transfer = signal<Message | null>(null);
   const report = signal("");
   const reverted = signal<RevertedToggle[]>([]);
+  const omarchyUndo = signal<OmarchyRestoreUndo | null>(null);
+  const restoringOmarchy = signal(false);
 
   void loadHostSnapshot().then((snap) => {
     const boot = bootState(snap, DEFAULTS);
@@ -226,7 +228,7 @@ export function App() {
     cleanup(Application.on("quit", settle));
   }
   const refreshPage = (focused: boolean) => {
-    if (section() === "authorization") void refreshAuthorization();
+    if (section() === "authorization" || section() === "doctor") void refreshAuthorization();
     if (snapshot().source === "host" && (focused || section() === "doctor")) void rescan();
   };
   effect(() => {
@@ -500,8 +502,50 @@ export function App() {
     const b = await backend;
     const next = await moveSettings(() => b.importSettings(settings));
     if (!next) return;
+    omarchyUndo.set(null);
     settings.set(next);
     await rescan();
+  }
+
+  async function restoreOmarchyDefaults() {
+    if (restoringOmarchy()) return;
+    restoringOmarchy.set(true);
+    failure.set("");
+    try {
+      undo.set(null);
+      const before = settings();
+      const b = await backend;
+      const result = await moveSettings(() => b.restoreOmarchyDefaults(settings));
+      if (!result) return;
+      const fixture = snapshot().source !== "host";
+      const authWasOn = fixture && before.authorization_enabled === true;
+      settings.set(fixture ? { ...result.settings, ...OMARCHY_PLUGIN_OFF, authorization_enabled: false } : result.settings);
+      if (authWasOn) authorization.set("off");
+      if (!omarchyUndo()) omarchyUndo.set(fixture ? { ...result.undo, settings: before, authorization: authWasOn } : result.undo);
+      if (!fixture) await Promise.all([refreshAuthorization(), rescan()]);
+    } finally {
+      restoringOmarchy.set(false);
+    }
+  }
+
+  async function undoOmarchyDefaults() {
+    const last = omarchyUndo();
+    if (!last || restoringOmarchy()) return;
+    restoringOmarchy.set(true);
+    failure.set("");
+    try {
+      const fixture = snapshot().source !== "host";
+      const b = await backend;
+      const restored = await moveSettings(() => b.undoOmarchyDefaults(fixture ? { ...last, authorization: false } : last, settings));
+      if (!restored) return;
+      undo.set(null);
+      settings.set(fixture ? { ...restored, ...last.settings } : restored);
+      if (fixture) authorization.set(last.authorization ? "on" : "off");
+      if (!transfer()?.failed) omarchyUndo.set(null);
+      if (!fixture) await Promise.all([refreshAuthorization(), rescan()]);
+    } finally {
+      restoringOmarchy.set(false);
+    }
   }
 
   async function copyReport() {
@@ -913,7 +957,7 @@ export function App() {
         <Card
           title="Backup & Restore"
           rows={[
-            <View class="p-3 gap-3">
+            <View class="p-3">
               <View class={`gap-3.5 ${isPhoneViewport() ? "" : "flex-row items-center"}`}>
                 <View class={`min-w-0 gap-0.5 ${isPhoneViewport() ? "" : "flex-1"}`}>
                   <Text class="text-[13px] leading-[18px] font-medium text-foreground">Settings file</Text>
@@ -922,6 +966,26 @@ export function App() {
                 <View class="flex-row gap-2">
                   <ActionButton label="Export…" onPress={() => void backend.then((b) => moveSettings(() => b.exportSettings()))} />
                   <ActionButton label="Import…" onPress={() => void importSettings()} />
+                </View>
+              </View>
+            </View>,
+            <View class="p-3 gap-3">
+              <View class={`gap-3.5 ${isPhoneViewport() ? "" : "flex-row items-center"}`}>
+                <View class={`min-w-0 gap-0.5 ${isPhoneViewport() ? "" : "flex-1"}`}>
+                  <Text class="text-[13px] leading-[18px] font-medium text-foreground">Omarchy defaults</Text>
+                  <Text class="text-[12px] leading-[17px] text-muted-foreground">{omarchyUndo() ? "Undo returns to the setup before the first reset and discards later changes. Available until you close Settings or import a file." : "Switch to Tokyo Night, restore Omarchy’s bar and dock pins, and turn off Aresta features. Saves a backup and resets each feature to its original settings."}</Text>
+                </View>
+                <View class="flex-row flex-wrap gap-2 justify-end">
+                  {() =>
+                    omarchyUndo() ? (
+                      <ActionButton label="Undo" accessibilityLabel="Undo Restore Omarchy defaults" disabled={restoringOmarchy()} onPress={() => void undoOmarchyDefaults()} />
+                    ) : null
+                  }
+                  <ActionButton
+                    label="Restore Omarchy defaults"
+                    disabled={restoringOmarchy() || (!!omarchyUndo() && !transfer()?.failed && atOmarchyDefaults(settings(), snapshot(), authorization()))}
+                    onPress={() => void restoreOmarchyDefaults()}
+                  />
                 </View>
               </View>
               {() => {

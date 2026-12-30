@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+source omarchy-shell-config
+
+if [[ ${1:-} == theme ]]; then
+  export OMARCHY_THEME_WAIT=1
+  exec omarchy-theme-set "$2"
+fi
+
+name=${2:-}
+[[ $name =~ ^aresta-settings-[0-9]{8}-[0-9]{6}(-[0-9]+)?\.toml$ ]] || fail "invalid settings backup name"
+folder="${XDG_CONFIG_HOME:-$HOME/.config}/aresta/backups"
+backup="$folder/${name%.toml}.shell.json"
+
+case "${1:-}" in
+  backup)
+    umask 077
+    mkdir -p "$folder"
+    set -C
+    jq -e 'select(.version == 1) | {bar, dock}' "$(source_file)" > "$backup"
+    ;;
+  reset)
+    [[ -s $backup ]] || fail "missing bar and dock backup"
+    omarchy-bar defaults
+    omarchy-dock defaults
+    ;;
+  undo)
+    jq -e 'type == "object" and has("bar") and has("dock")' "$backup" >/dev/null
+    commit '
+      .bar = $before[0].bar | .dock = $before[0].dock
+      | if .bar == null then del(.bar) else . end
+      | if .dock == null then del(.dock) else . end
+    ' --slurpfile before "$backup"
+    omarchy-bar sync-glass
+    omarchy-dock sync-glass
+    ;;
+  *) fail "expected backup, reset or undo" ;;
+esac

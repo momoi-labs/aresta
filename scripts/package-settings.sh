@@ -12,6 +12,6 @@ fi
 dir="$out/Aresta Settings"
 rm -rf "$dir"
 nsh package --target linux app-nsh --icon assets/brand/icon.svg --out "$out"
-install -m755 scripts/aresta-auto scripts/aresta-settings "$dir/"
+install -m755 scripts/aresta-auto scripts/aresta-settings scripts/aresta-shell-defaults "$dir/"
 install -m644 LICENSE "$dir/"
 bash scripts/check-settings.sh "$dir"

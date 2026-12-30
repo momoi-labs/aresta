@@ -1,8 +1,43 @@
+import type { AuthorizationState } from "./authorization";
 import type { Backend } from "./backend";
 import { DEFAULTS, PAGES, restoreDefaults, validTime, type OmarchyTheme, type Settings } from "./data";
-import type { HostSnapshot } from "./host";
+import { themeSlug, type HostSnapshot } from "./host";
 import { PLUGIN_KEYS, pluginMissing } from "./plugins";
+import { SAVED_KEYS } from "./toml";
 import { sameValue } from "./refresh";
+
+export const OMARCHY_THEME = "tokyo-night";
+
+export const OMARCHY_SAVED_OFF: Settings = {
+  wallpaper_keep: false,
+  appearance_auto: false,
+  panels_blur: false,
+  traffic_lights_enabled: false,
+  windows_enabled: false,
+  control_center_enabled: false,
+  switcher_enabled: false,
+  quake_expand: false,
+  quake_enabled: false,
+  transitions_enabled: false,
+  quit_enabled: false,
+  cycle_enabled: false,
+};
+
+export const OMARCHY_PLUGIN_OFF: Settings = {
+  plugin_bar: false,
+  plugin_dock: false,
+  plugin_search: false,
+};
+
+export function atOmarchyDefaults(settings: Settings, snap: HostSnapshot, authorization: AuthorizationState): boolean {
+  const theme = snap.source === "host" ? themeSlug(snap.currentName ?? "") : settings.dark_theme;
+  if (theme !== OMARCHY_THEME) return false;
+  const defaults: Settings = { ...DEFAULTS, ...OMARCHY_SAVED_OFF, dark_theme: OMARCHY_THEME };
+  const savedOff = SAVED_KEYS.every((key) => sameValue(settings[key], defaults[key]));
+  const pluginsOff = Object.keys(PLUGIN_KEYS).every((key) => pluginMissing(snap, key) || settings[key] === false);
+  const authOff = snap.source === "host" ? authorization !== "on" && authorization !== "retry" : settings.authorization_enabled !== true;
+  return savedOff && pluginsOff && authOff;
+}
 
 export interface RestoreHost {
   snap: HostSnapshot;

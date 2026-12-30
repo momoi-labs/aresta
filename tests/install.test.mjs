@@ -118,6 +118,7 @@ function createFixture({
     "scripts/aresta-polkit",
     "scripts/aresta-auto",
     "scripts/aresta-settings",
+    "scripts/aresta-shell-defaults",
     "scripts/aresta-update",
     "scripts/package-settings.sh",
     "scripts/check-settings.sh",
@@ -374,7 +375,7 @@ exec "${resolveTool("uname")}" "$@"
       writeExecutable(join(pkgDir, "aresta-settings"), releaseBinary)
     } else {
       writePackage(pkgDir, releaseBinary)
-      for (const file of ["aresta-settings", "aresta-auto"]) cpSync(join(repo, "scripts", file), join(pkgDir, file))
+      for (const file of ["aresta-settings", "aresta-auto", "aresta-shell-defaults"]) cpSync(join(repo, "scripts", file), join(pkgDir, file))
       if (releaseOpts.noBundle) rmSync(join(pkgDir, "nsh/bundle.nshc"))
       if (releaseOpts.symlink) {
         rmSync(join(pkgDir, "aresta-auto"))

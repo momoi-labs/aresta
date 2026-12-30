@@ -19,7 +19,7 @@ import { SECTION_ICONS } from "./section-icons";
 import { activeTheme as liveTheme } from "./host";
 import { loadsAresta, optionLine } from "./lua";
 import { installedPlugins, pluginMissing, withPlugins } from "./plugins";
-import { atDefaults, dropReverted, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
+import { atDefaults, atOmarchyDefaults, dropReverted, OMARCHY_PLUGIN_OFF, OMARCHY_SAVED_OFF, persistChanges, persistUndo, restorePlan, themeOff, undoPlan } from "./restore";
 import settingsPackage from "./package.json";
 import rootPackage from "../package.json";
 import { doctorReport, effectiveValue, NO_SCAN, pageWarning, rowDisabled, scanChecks, scanHost } from "./doctor";
@@ -1359,6 +1359,15 @@ function backendOn(tree: Record<string, string> = {}, prepare: (a: MemoryActions
     a.files.set(THEME_NAME, `${slug}\n`);
     return {};
   };
+  a.replies["omarchy-toggle-bar off"] = () => {
+    a.files.delete(`${HOME}/.local/state/omarchy/toggles/bar-off`);
+    return {};
+  };
+  a.replies["aresta-shell-defaults"] = () => {
+    const line = a.log[a.log.length - 1];
+    if (line.startsWith("aresta-shell-defaults theme ")) a.files.set(THEME_NAME, line.split(" ")[2]);
+    return {};
+  };
   prepare(a);
   const said: Message[] = [];
   const reverts: Settings[] = [];
@@ -1483,6 +1492,7 @@ describe("aresta-settings host backend", () => {
     expect(await flip("plugin_bar", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta"]);
     expect(await flip("plugin_dock", false)).toEqual(["omarchy-plugin-disable dev.momoi-labs.aresta.dock"]);
     expect(await flip("plugin_search", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.menu"]);
+    expect(await flip("control_center_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.control-center"]);
     expect(await flip("switcher_enabled", false)).toEqual(["omarchy-plugin-disable dev.momoi-labs.aresta.switcher"]);
     expect(await flip("transitions_enabled", true)).toEqual(["omarchy-plugin-enable dev.momoi-labs.aresta.animations"]);
     a.replies["omarchy-plugin-enable"] = { code: 1, stderr: "no such plugin\n" };
@@ -3653,5 +3663,169 @@ describe("aresta-settings UX standard", () => {
       expect([page, ...values.filter((value) => !texts.includes(value))]).toEqual([page]);
       expect([page, ...texts.filter((text) => /\d(px|ms)\b|\d %/.test(text))]).toEqual([page]);
     }
+  });
+});
+
+describe("Restore Omarchy defaults and bar-off handling", () => {
+  test("switching the menu bar clears bar-off so the chosen bar stays visible", async () => {
+    expect(manifest.capabilities.process.execute.includes("omarchy-toggle-bar")).toBe(true);
+    const flag = `${HOME}/.local/state/omarchy/toggles/bar-off`;
+    const { a, b, commands } = backendOn({ [flag]: "", ...manifestOf(BAR) });
+    await b.change({ ...DEFAULTS, plugin_bar: false }, "plugin_bar");
+    await b.idle();
+    expect(a.files.has(flag)).toBe(false);
+    expect(commands()).toEqual(["omarchy-toggle-bar off", "omarchy-plugin-enable omarchy.bar", "hyprctl reload"]);
+
+    a.files.set(flag, "");
+    a.log.length = 0;
+    await b.change({ ...DEFAULTS, plugin_bar: true }, "plugin_bar");
+    await b.idle();
+    expect(a.files.has(flag)).toBe(false);
+    expect(commands()).toEqual(["omarchy-toggle-bar off", `omarchy-plugin-enable ${BAR}`, "hyprctl reload"]);
+  });
+
+  test("a layout backup failure leaves the desktop and the settings file alone", async () => {
+    const original = serialize({ ...DEFAULTS, dock_size: 46 });
+    const { a, b, commands, saved, said } = backendOn({ [SETTINGS_FILE]: original });
+    a.replies["aresta-shell-defaults"] = { code: 1, stderr: "backup failed" };
+    expect(await b.restoreOmarchyDefaults(() => DEFAULTS)).toBe(undefined);
+    expect(saved()).toBe(original);
+    expect(commands()).toEqual(["aresta-shell-defaults backup aresta-settings-20261222-140000.toml"]);
+    expect(said[0].failed).toBe(true);
+  });
+
+  test("Restore Omarchy defaults backs up, disables all Aresta features and plugins, and Undo brings them back", async () => {
+    const switcher = `${BAR}.switcher`;
+    const polkit = `${BAR}.polkit`;
+    const backupDir = `${HOME}/.local/state/aresta/polkit/backup-1`;
+    const flag = `${HOME}/.local/state/omarchy/toggles/bar-off`;
+    const custom: Settings = { ...DEFAULTS, dock_size: 46, bar_height: 34, appearance_auto: true, quake_enabled: true, dark_theme: "nosferatu", bar_desktops: true, shortcut_quit: "SUPER + X", search_position: ["DP-1:1,2"] };
+    const tree: Record<string, string> = {
+      [SETTINGS_FILE]: serialize(custom),
+      [THEME_NAME]: "nosferatu",
+      ["/usr/share/omarchy/themes/tokyo-night/backgrounds/0-liftoff.webp"]: "demo",
+      [`${HOME}/Pictures/current.webp`]: "old",
+      [SHELL_FILE]: JSON.stringify({ bar: { id: BAR }, plugins: [DOCK, MENU, switcher, ANIMATIONS], disabledPlugins: [] }),
+      [flag]: "",
+      ...manifestOf(BAR),
+      ...manifestOf(DOCK),
+      ...manifestOf(MENU),
+      ...manifestOf(switcher),
+      ...manifestOf(ANIMATIONS),
+      [`${backupDir}/aresta-polkit`]: "#!/bin/sh\n",
+      [`${backupDir}/plugin/manifest.json`]: "{}",
+    };
+    const { a, b, commands, saved, said } = backendOn(tree, (host) => {
+      host.links.set(`${HOME}/.local/state/omarchy/current/background`, `${HOME}/Pictures/current.webp`);
+      host.links.set(`${HOME}/.local/state/aresta/polkit/current`, backupDir);
+      host.links.set(`${PLUGINS}/${polkit}`, `${backupDir}/plugin`);
+      host.replies["omarchy-plugin-list --json"] = () => {
+        const enabled = (id: string) => {
+          if (id === polkit) return !a.log.includes("aresta-polkit disable") || a.log.lastIndexOf("aresta-polkit enable") > a.log.lastIndexOf("aresta-polkit disable");
+          return true;
+        };
+        return {
+          stdout: JSON.stringify([
+            { id: BAR, enabled: true },
+            { id: DOCK, enabled: true },
+            { id: MENU, enabled: true },
+            { id: switcher, enabled: true },
+            { id: ANIMATIONS, enabled: true },
+            { id: polkit, enabled: enabled(polkit), clonedFrom: "omarchy.polkit" },
+            { id: "omarchy.polkit", enabled: !enabled(polkit) },
+          ]),
+        };
+      };
+    });
+
+    const result = await b.restoreOmarchyDefaults(() => custom);
+    expect(result).toBeTruthy();
+    expect(a.files.has(flag)).toBe(false);
+
+    const written = readSettings(saved());
+    for (const key of Object.keys(OMARCHY_SAVED_OFF)) expect([key, written[key]]).toEqual([key, false]);
+    expect(written).toEqual(readSettings(serialize({ ...DEFAULTS, ...OMARCHY_SAVED_OFF })));
+    expect(a.files.get(THEME_NAME)).toBe("tokyo-night");
+    expect(result!.settings.dark_theme).toBe("tokyo-night");
+    expect(written.dark_theme).toBe("aresta-dark");
+
+    const backupFile = `${HOME}/.config/aresta/backups/aresta-settings-20261222-140000.toml`;
+    const backup = parseBackup(String(a.files.get(backupFile)));
+    expect("errors" in backup ? backup.errors : [backup.settings.dock_size, backup.settings.windows_enabled, backup.settings.appearance_auto]).toEqual([46, true, true]);
+
+    expect(commands().filter((cmd) => !cmd.startsWith("omarchy-plugin-list"))).toEqual([
+      "aresta-shell-defaults backup aresta-settings-20261222-140000.toml",
+      "omarchy-toggle-bar off",
+      "omarchy-plugin-enable omarchy.bar",
+      `omarchy-plugin-disable ${DOCK}`,
+      `omarchy-plugin-disable ${MENU}`,
+      `omarchy-plugin-disable ${switcher}`,
+      `omarchy-plugin-disable ${ANIMATIONS}`,
+      "aresta-shell-defaults reset aresta-settings-20261222-140000.toml",
+      "aresta-polkit disable",
+      "hyprctl reload",
+      "aresta-shell-defaults theme tokyo-night",
+      "omarchy-theme-bg-set /usr/share/omarchy/themes/tokyo-night/backgrounds/0-liftoff.webp",
+    ]);
+    expect(said[said.length - 1].text).toBe("Omarchy defaults restored");
+    expect(result!.undo.authorization).toBe(true);
+
+    a.links.delete(`${HOME}/.local/state/omarchy/current/background`);
+    a.log.length = 0;
+    a.replies["omarchy-plugin-list --json"] = () => ({
+      stdout: JSON.stringify([
+        { id: BAR, enabled: false },
+        { id: DOCK, enabled: false },
+        { id: MENU, enabled: false },
+        { id: switcher, enabled: false },
+        { id: ANIMATIONS, enabled: false },
+        { id: polkit, enabled: false, clonedFrom: "omarchy.polkit" },
+        { id: "omarchy.polkit", enabled: true },
+      ]),
+    });
+
+    const undone = await b.undoOmarchyDefaults(result!.undo, () => result!.settings);
+    expect(undone).toBeTruthy();
+    const restored = readSettings(saved());
+    expect([restored.windows_enabled, restored.traffic_lights_enabled, restored.panels_blur, restored.appearance_auto, restored.dock_size]).toEqual([true, true, true, true, 46]);
+    expect(commands().filter((cmd) => !cmd.startsWith("omarchy-plugin-list"))).toEqual([
+      `omarchy-plugin-enable ${BAR}`,
+      `omarchy-plugin-enable ${DOCK}`,
+      `omarchy-plugin-enable ${MENU}`,
+      `omarchy-plugin-enable ${switcher}`,
+      `omarchy-plugin-enable ${ANIMATIONS}`,
+      "aresta-shell-defaults undo aresta-settings-20261222-140000.toml",
+      "omarchy-toggle-bar on",
+      "aresta-polkit enable",
+      "hyprctl reload",
+      "aresta-shell-defaults theme nosferatu",
+      `omarchy-theme-bg-set ${HOME}/Pictures/current.webp`,
+    ]);
+    expect(said[said.length - 1].text).toBe("Previous Aresta settings restored");
+  });
+
+  test("Doctor exposes Restore Omarchy defaults, finds it in search, and supports Undo", async () => {
+    expect(searchHits("Restore Omarchy defaults", () => true).some((hit) => hit.section === "doctor")).toBe(true);
+    expect(atOmarchyDefaults(DEFAULTS, FIXTURE_SNAPSHOT, "on")).toBe(false);
+    expect(atOmarchyDefaults({ ...DEFAULTS, ...OMARCHY_SAVED_OFF, ...OMARCHY_PLUGIN_OFF, dark_theme: "tokyo-night", authorization_enabled: false }, FIXTURE_SNAPSHOT, "off")).toBe(true);
+
+    const app = await open("App.tsx", DESKTOP);
+    await app.press("text:Doctor");
+    await app.waitFor("role:button[Restore Omarchy defaults]");
+    expect(app.enabled("role:button[Restore Omarchy defaults]")).toBe(true);
+    expect(app.shows("label:Undo Restore Omarchy defaults")).toBe(false);
+
+    await app.press("role:button[Restore Omarchy defaults]");
+    await app.waitFor("label:Undo Restore Omarchy defaults");
+    expect(app.enabled("role:button[Restore Omarchy defaults]")).toBe(false);
+
+    await app.press("text:Menu Bar");
+    await app.press("role:switch[Use the Aresta menu bar]");
+    await app.press("text:Doctor");
+    await app.waitFor("label:Undo Restore Omarchy defaults");
+    await app.press("label:Undo Restore Omarchy defaults");
+    await app.waitFor("text:Previous Aresta settings restored");
+    expect(app.enabled("role:button[Restore Omarchy defaults]")).toBe(true);
+    expect(app.shows("label:Undo Restore Omarchy defaults")).toBe(false);
   });
 });
