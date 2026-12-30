@@ -59,10 +59,12 @@
         "omarchy-plugin-list",
         "omarchy-shell",
         "omarchy-toggle-animations",
+        "omarchy-toggle-bar",
         "omarchy-hyprland-corners",
         "omarchy-hyprland-toggle",
         "zenity",
         "aresta-settings",
+        "aresta-shell-defaults",
         "aresta-polkit"
       ]
     },

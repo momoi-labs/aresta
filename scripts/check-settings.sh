@@ -14,7 +14,7 @@ version=$(jq -er .version "$package") || fail "$package" "cannot read version"
 [[ -d $dir && ! -L $dir ]] || fail "$dir" "missing package directory or symlinked path"
 unexpected=$(find "$dir" ! -type f ! -type d -print -quit) || fail "$dir" "cannot inspect package"
 [[ -z $unexpected ]] || fail "$unexpected" "expected a regular file or directory"
-for file in ArestaSettings aresta-settings aresta-auto; do
+for file in ArestaSettings aresta-settings aresta-auto aresta-shell-defaults; do
   [[ -f $dir/$file && -s $dir/$file && -x $dir/$file ]] || fail "$dir/$file" "expected a nonempty executable"
 done
 for file in nsh/bundle.nshc nsh/capabilities.json nsh/assets/assets/icons/appearance.svg \
